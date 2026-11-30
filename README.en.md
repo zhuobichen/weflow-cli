@@ -487,6 +487,9 @@ One day's digest costs on the order of **$0.05–0.10**. Prices follow each prov
 ## Documentation & Feedback
 
 - [Operations & Troubleshooting Guide](./OPERATIONS.md): initialization, NT keys, environment issues, common errors.
+- [Agent Capabilities, Tools & Permissions](./docs/AGENT.md): full tool inventory, three-tier memory, two-layer knowledge base, and red-line guards.
+- [Agent Self-Test and Tuning Guide](./docs/AGENT_TUNING.en.md): measure with `assistant rsi` → change one mechanism per failure bucket → re-measure; includes five experimental rules.
+- [Agent Experiment Log](./docs/AGENT_EXPERIMENTS.md): hypotheses, data, conclusions, and reproduction commands for EXP-001 ~ EXP-006.
 - [Cross-machine Deployment Guide](./docs/SETUP.md): full installation on a new Windows PC.
 - [MCP Integration Guide](./docs/MCP.md): client configuration, tool scopes, security boundaries.
 - [Detailed Architecture](./ARCHITECTURE.md): modules, data flow, implementation boundaries.

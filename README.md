@@ -549,6 +549,9 @@ AI 是**可选**的：不配任何 key 时，查询、导出、收藏、朋友�
 
 - [操作与排障手册](./OPERATIONS.md)：初始化、NT 密钥、环境问题和常见错误。
 - [跨电脑部署指南](./docs/SETUP.md)：从新 Windows 电脑完成完整安装。
+- [Agent 能力、工具与权限](./docs/AGENT.md)：完整工具清单、三层记忆、知识库两层检索与红线守卫。
+- [Agent 自测与调优指南](./docs/AGENT_TUNING.md)：用 `assistant rsi` 量一次 → 按失败桶改一处 → 同条件复测；附五条实验纪律。
+- [Agent 实验记录](./docs/AGENT_EXPERIMENTS.md)：EXP-001~006 的假设、数据、结论与复现命令。
 - [MCP 集成指南](./docs/MCP.md)：客户端配置、工具范围与安全边界。
 - [详细架构说明](./ARCHITECTURE.md)：模块、数据流与实现边界。
 - [项目维护状态](./docs/PROJECT_STATE.md)：当前能力、限制、优先级与交接入口。

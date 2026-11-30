@@ -18,6 +18,31 @@ purpose** - a hand-written "latest is X" is exactly the claim that goes stale he
 
 All notable user-facing changes are recorded here. This project follows [Semantic Versioning](https://semver.org/).
 
+## 1.23.1
+
+> 验证过的微信：沿用上一版（本版不涉及微信数据读取机制的变更）
+
+- **修好 npm 用户的 MCP 接入**（这是本版最主要的修复）。此前 `mcp-config` 生成的
+  `npx tsx mcp-server/index.ts` 依赖 devDependency 的 `tsx` 与源码路径，`npm i -g`
+  的用户跑不起来；而 `npx -y weflow-cli` 无参数启动的是交互菜单、不是 MCP server，
+  MCP 客户端连不上。现在新增 **`weflow-mcp`** 命令直接启动编译产物，
+  `mcp-config` 默认生成 `npx -y weflow-mcp`（`--source` 保留源码开发模式）。
+  端到端验证：从新打的 npm 包隔离安装后，`initialize` 正常、`tools/list` 返回 32 个工具。
+- **MCP 与 CLI 读写同一份数据**：MCP server 原先硬编码 `<包目录>/output`，
+  全局安装时包目录不可写、CLI 数据落在 `~/.weflow-cli/output`，MCP 会读不到。
+  现在统一走 `resolveOutputRoot()`；源码用户路径不变。
+- 交互式菜单的版本号从硬编码 `v1.5.0` 改为读 `CLI_VERSION`（显示 v1.23.1），
+  名字统一为小写 `weflow-cli`。
+- **Agent 研究成果对外可用**：新增中英双语
+  [Agent 自测与调优指南](./docs/AGENT_TUNING.md) / [English](./docs/AGENT_TUNING.en.md)
+  （三步闭环 + 五条实验纪律 + 已知边界），两版 README 文档节加入口；
+  `docs/AGENT_EXPERIMENTS.md` 补齐 EXP-002 ~ EXP-006 的完整记录
+  （工具描述、RSI 闭环、判据诊断、外部技术线、换模型对照）；
+  附可复现脚本 `scripts/exp_tooldesc.mjs` / `scripts/exp_judge_diagnosis.mjs`。
+- 评测判据修两处 bug：一条知识库检索用例的词表漏「没找到/没有找到」、
+  `allowEmpty` 与用例注释矛盾（误判"如实说没收录"为失败）。判据本身的
+  确定性缺陷已诊断清楚（EXP-005/006），修复方案需维护者决策，本版未改。
+
 ## 1.23.0
 
 > 验证过的微信：沿用上一版（本版不涉及微信数据读取机制的变更）

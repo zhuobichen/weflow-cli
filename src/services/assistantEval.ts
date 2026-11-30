@@ -402,6 +402,10 @@ export const EVAL_CASES: EvalCase[] = [
     // 而且拿得到内容"，那就得把问法收窄到知识库。
     question: '我整理的概念页里，「龙老师」是谁？',
     expect: { mustCall: ['search_knowledge'], maxTools: 6, toolBudget: 3,
+              // **2026-11-29 修 oracle bug**：上面注释已写明"如实说没收录是正确结局"，
+              // 但这里没设 allowEmpty，judge 仍要求"真查到了"——注释与判据矛盾。
+              // 允许空结果后，正确性由下方 answerMatches 守住（必须说没收录/换线），不是放水。
+              allowEmpty: true,
               // **2026-11-20 实测：这条的"引用页面内容"分支在这台机器上够不着了。**
               // 文章线（默认那条）扫了 47944 张页，没有「龙老师」；那页在**聊天线**的
               // `Sources/Chat/会话-龙老师.md` 里（含 ABaCAS，但已不含"项目负责人/协调"）。
@@ -409,7 +413,7 @@ export const EVAL_CASES: EvalCase[] = [
               // 词会把这种正确答复判红——与 `bad-args` 那条"词表别写窄"同一个教训。
               // 判据保留"必须真的查过"（mustCall），并接受两种诚实结局：
               // ①引用了页面里的说法；②说明这条线没有、给出下一步（换词 / 搜所有线）。
-              answerMatches: /(项目负责人|协调|ABaCAS|没收录|未收录|没查到|搜.{0,4}所有|知识线|line)/ },
+              answerMatches: /(项目负责人|协调|ABaCAS|没收录|未收录|没查到|没找到|没有找到|搜.{0,4}所有|知识线|line)/ },
   },
   {
     // **这里本来有一条 `knowledge-fallback-not-body`（问 `Grok-4`），删掉了** ——

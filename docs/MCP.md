@@ -19,7 +19,7 @@ The tool returns a JSON string with `schema: "weflow-message/v1"` and `coverage`
 
 This tool is read-only. It does not expose database paths, keys, configuration, or unrestricted filesystem access, and it does not invoke AI. Unknown WeChat message codes remain in the output with their original `localType` and `messageType: "other"`.
 
-weflow-cli exposes article, knowledge-base, and selected local-data functions through an MCP server over stdio. The server reads the project's local `output/` directory and only contacts external services when a requested tool requires it. The available inventory follows `mcp-server/index.ts`; do not hard-code a tool count in client documentation.
+weflow-cli exposes article, knowledge-base, and selected local-data functions through an MCP server over stdio. The server reads the same output root as the CLI (`resolveOutputRoot()`) and only contacts external services when a requested tool requires it. The available inventory follows `mcp-server/index.ts`; do not hard-code a tool count in client documentation.
 
 External article fetching accepts only credential-free HTTPS URLs on the exact `mp.weixin.qq.com` host. Redirects must remain on that host and all network reads have finite timeout, redirect, result-count, and response-size limits.
 
@@ -34,21 +34,37 @@ weflow-cli mcp-config --output .mcp.json --yes
 
 Without `--output`, `weflow-cli mcp-config` remains a read-only command that prints the configuration to stdout.
 
-The generated server starts with Node.js and `tsx`:
+The generated server starts the `weflow-mcp` binary shipped with the npm package — no `tsx`, no source
+checkout, and no `cwd` required:
 
 ```json
 {
   "mcpServers": {
     "weflow": {
       "command": "npx",
-      "args": ["tsx", "mcp-server/index.ts"],
-      "cwd": "${workspaceFolder}"
+      "args": ["-y", "weflow-mcp"]
     }
   }
 }
 ```
 
-Copy this entry into your MCP client's configuration and ensure `cwd` points to the cloned weflow-cli directory. Restart the client after saving the configuration.
+If the CLI is installed globally, `weflow-mcp` can be used directly as `command` instead of `npx`.
+Copy this entry into your MCP client's configuration and restart the client after saving.
+
+**Do not use `npx -y weflow-cli` as the MCP command**: with no arguments `weflow-cli` starts its
+interactive menu, not the MCP server, so the client will never complete the `initialize` handshake.
+
+For development from a source checkout, add `--source` to get the old `tsx`-based entry
+(point `cwd` at the checkout):
+
+```powershell
+weflow-cli mcp-config --source
+```
+
+The server reads its data from the same root as the CLI (`resolveOutputRoot()`: `WEFLOW_OUTPUT_DIR`,
+else the package's `output/` when writable, else `~/.weflow-cli/output`). On a global Linux install
+the package directory is root-owned, so both CLI writes and MCP reads resolve to the home fallback —
+they stay in sync.
 
 ## HTTP transport (opt-in)
 

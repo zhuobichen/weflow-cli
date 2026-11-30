@@ -19,7 +19,7 @@ import { readFileSync, readdirSync, existsSync, statSync } from 'fs'
 import { join } from 'path'
 import { pathToFileURL } from 'node:url'
 import { safeChildPath, safeDate } from '../src/utils/mcpSecurity.js'
-import { resolvePackageRoot } from '../src/utils/packageRoot.js'
+import { resolveOutputRoot } from '../src/utils/outputRoot.js'
 import { chatService } from '../src/services/chatService.js'
 import { createWeFlowEnvelope } from '../src/services/messageContract.js'
 import { resolveHttpOptions } from './httpConfig.js'
@@ -53,20 +53,24 @@ const ASSISTANT_TOOLS = MCP_TOOL_DEFS
     inputSchema: t.function.parameters,
   }))
 
-const PKG_ROOT = resolvePackageRoot(import.meta.url)
-const BIZ_DAILY = join(PKG_ROOT, 'output', 'biz-daily')
+// **与 CLI 写数据用同一个根**：全局安装时包目录属于 root、不可写，CLI 会退回
+// `~/.weflow-cli/output`；MCP 若仍读 `<包>/output` 就会读不到任何用户数据。
+// `resolveOutputRoot()` 的顺序是：WEFLOW_OUTPUT_DIR > 包内 output（可写时）> home 回退，
+// 所以源码用户的路径完全不变，只有全局安装时才纠正到与 CLI 一致的位置。
+const OUTPUT_ROOT = resolveOutputRoot()
+const BIZ_DAILY = join(OUTPUT_ROOT, 'biz-daily')
 // **两个概念目录**：`Wiki/Concepts` 是公众号文章线的，`Chat/Concepts` 是聊天线的
 // （用户要求两条线分开）。这里必须两个都带上——只留一个的话，另一半概念页会**静默地查不到**，
 // 工具照样返回"未找到概念"。与 `src/services/assistantTools.ts` 的 `VAULT_WIKI_DIRS`、
 // 以及 `scripts/_utils.py` 的 `CONCEPT_DIRS` 是同一份清单，`test/concept-dirs-agreement.test.ts` 钉住。
 const VAULT_WIKI_DIRS = [
-  join(PKG_ROOT, 'output', 'wechat-vault', 'Wiki', 'Concepts'),
-  join(PKG_ROOT, 'output', 'wechat-vault', 'Chat', 'Concepts'),
+  join(OUTPUT_ROOT, 'wechat-vault', 'Wiki', 'Concepts'),
+  join(OUTPUT_ROOT, 'wechat-vault', 'Chat', 'Concepts'),
 ]
 const VAULT_WIKI = VAULT_WIKI_DIRS[0]
-const VAULT_INDEX = join(PKG_ROOT, 'output', 'wechat-vault', 'Wiki', '00-Overview.md')
-const VAULT_CHAT_INDEX = join(PKG_ROOT, 'output', 'wechat-vault', 'Chat', '00-Overview.md')
-const REVIEWS = join(PKG_ROOT, 'output', 'reviews', 'Daily')
+const VAULT_INDEX = join(OUTPUT_ROOT, 'wechat-vault', 'Wiki', '00-Overview.md')
+const VAULT_CHAT_INDEX = join(OUTPUT_ROOT, 'wechat-vault', 'Chat', '00-Overview.md')
+const REVIEWS = join(OUTPUT_ROOT, 'reviews', 'Daily')
 const MCP_MESSAGE_LIMIT_DEFAULT = 100
 const MCP_MESSAGE_LIMIT_MAX = 1000
 
@@ -355,7 +359,8 @@ export function buildServer(): Server {
  * 传输在这里选。**默认 stdio**（与以前逐字相同）；给 `--http` 或 `WEFLOW_MCP_HTTP` 才走 HTTP。
  * 判定的规则在 `httpConfig.ts`（纯函数、有测试）：必须带令牌、只绑回环、默认不开。
  */
-async function main() {
+/** 显式启动入口：给 `mcp-entry.mjs` 这类薄包装用（它们不是"被当脚本跑"，下面的 guard 不成立）。 */
+export async function startServer() {
   // 插件是**子进程**：本服务退出时不关，它们会留在后台。所以两条传输都在这里收尾。
   let closing = false
   const shutdown = async (code: number) => {
@@ -384,7 +389,7 @@ async function main() {
 // 只在**被当脚本跑**时启动。被 `import`（测试要 `buildServer`）就只拿工厂，别顺手起一个服务 ——
 // 否则 `npm test` 会挂在一个等 stdin 的 stdio 服务上。
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main().catch((error) => {
+  startServer().catch((error) => {
     process.stderr.write(`启动失败: ${error?.message ?? error}\n`)
     process.exit(1)
   })

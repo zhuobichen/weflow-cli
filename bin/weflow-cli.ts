@@ -9925,17 +9925,31 @@ program
   .option('--dry-run', '仅预览文件写入，不修改文件')
   .option('--yes', '确认写入配置文件')
   .option('--json-result', '写入模式输出 JSON 结果，不返回本地路径')
+  .option('--source', '生成源码开发模式配置（npx tsx mcp-server/index.ts）；默认是 npm 安装模式')
   .action(async (opts) => {
     const { writeFileSync } = await import('fs')
-    const config = {
-      mcpServers: {
-        weflow: {
-          command: 'npx',
-          args: ['tsx', 'mcp-server/index.ts'],
-          cwd: '${workspaceFolder}',
-        },
-      },
-    }
+    // 默认走 npm 安装模式：`weflow-mcp` 这个 bin 直接启动编译产物，不需要 devDependency 的
+    // tsx，也不依赖 cwd 指向源码目录——旧配置对 `npm i -g weflow-cli` 的用户根本跑不起来
+    // （`npx -y weflow-cli` 无参数启动的是交互菜单，不是 MCP server）。
+    // `--source` 保留原来的源码开发模式给仓库内开发用。
+    const config = opts.source
+      ? {
+          mcpServers: {
+            weflow: {
+              command: 'npx',
+              args: ['tsx', 'mcp-server/index.ts'],
+              cwd: '${workspaceFolder}',
+            },
+          },
+        }
+      : {
+          mcpServers: {
+            weflow: {
+              command: 'npx',
+              args: ['-y', 'weflow-mcp'],
+            },
+          },
+        }
     const json = JSON.stringify(config, null, 2)
     if (opts.output) {
       const preview = { success: true, dryRun: true, action: 'mcp-config.write', overwrite: existsSync(opts.output) }
@@ -10523,7 +10537,7 @@ async function showInteractiveMenu() {
   choices.push({ name: '  重新初始化', value: 'init' })
 
   // 显示状态摘要
-  console.log(chalk.cyan('\n🚀 WeFlow CLI v1.5.0\n'))
+  console.log(chalk.cyan(`\n🚀 weflow-cli v${CLI_VERSION}\n`))
   const statusParts: string[] = []
   statusParts.push(hasNtKey ? chalk.green('✓ 数据库') : chalk.yellow('○ 数据库'))
   statusParts.push(hasLogin ? chalk.green('✓ 消息通道') : chalk.gray('○ 消息通道'))
