@@ -1853,8 +1853,15 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
         const byTopic: Record<string, number> = {}
         for (const a of all) byTopic[a.topic] = (byTopic[a.topic] || 0) + 1
         const topicStat = Object.entries(byTopic).map(([t, n]) => `${t}${n}篇`).join(' ')
-        return `${date} 日报共 ${all.length} 篇 (${topicStat}), 匹配 ${list.length} 篇:\n` +
-          list.slice(0, limit).map(fmt).join('\n')
+        // **把"只覆盖这一天"写进工具结果**（EXP-012）：原来返回里只有日期和篇数，
+        // 模型于是自己补了一个"覆盖几天"的说法——实测「帮我把这几天的日报整合成一份」
+        // 调了 `get_daily_report` 三次（都不带 date），拿到同一期的三份数据，
+        // 答复却说「已为你整合最近 7 天的日报内容」。每一篇都是真的，只有"多少天"是编的（D-181）。
+        // 守卫的事后顶回救不回这条（EXP-009 补充：单开 crossPeriod 两轮都红），
+        // 所以在**工具结果**里直接写清覆盖范围——让模型没有"自己补天数"的空间。
+        return `${date} 日报共 ${all.length} 篇 (${topicStat}), 匹配 ${list.length} 篇。`
+          + `**本次只覆盖 ${date} 这一天**（要看多天：带 days + keyword/topic 查，或分别用不同 date；重复调用同一期不会累加天数）:\n`
+          + list.slice(0, limit).map(fmt).join('\n')
       }
       case 'get_sns': {
         HANDLED_TOOL_NAMES.add('get_sns')

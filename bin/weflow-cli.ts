@@ -6503,8 +6503,13 @@ program
           opts.fetchMissing === true ? '3' : String(opts.fetchMissing)] : []),
         ...(opts.mmr ? ['--mmr'] : [])]
       try {
+        // 超时给足：语义检索要扫 4.8 万页 + 调 embedding，**60 秒根本不够**——
+        // 实测本机冷跑一次要 120 秒以上，60 秒会把它杀在"执行超时或被终止"，
+        // 而用户看到那句话完全不知道是"页面太多/机器慢"。`wiki_lint`（同样扫 4.8 万页）
+        // 和 `search-index` 都已经是 600 秒，唯独这里没跟上（EXP-016 顺手修的）。
+        const VAULT_SEARCH_TIMEOUT_MS = 600_000
         const { stdout } = await execFileAsync(getPythonCommand(), args, {
-          timeout: 60_000, maxBuffer: 10 * 1024 * 1024,
+          timeout: VAULT_SEARCH_TIMEOUT_MS, maxBuffer: 10 * 1024 * 1024,
           env: {
             ...pythonProcessEnv(opts.apiKey, 'DASHSCOPE_API_KEY'),
             WEFLOW_SEARCH_QUERY: query,

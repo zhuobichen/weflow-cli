@@ -61,25 +61,31 @@ at all under multi-case × repeats=3, and was withdrawn.
    a perfect verifier can push 40% to near 100%, but that is an ensemble score, not model
    capability (verified in EXP-005). Any judge change must ship with **negative examples**
    proving a genuinely fabricated answer is still rejected — otherwise it is grade inflation.
-5. **Base judges on deterministic facts, not regex over natural-language phrasing.** The
-   current `answerMatches` checks whether the answer contains certain words, so it both
-   rejects honest answers phrased differently and accepts fabrications that happen to use
-   those words. `node scripts/exp_judge_diagnosis.mjs` is a pure-function probe for this
-   defect (it feeds constructed answers to `judge()` without changing the judge).
+5. **Base judges on deterministic facts, not regex over natural-language phrasing.**
+   The three judges that shipped all read the tool trace: `answerForbidsWhenEmpty` (tools
+   produced nothing yet the answer cites specifics = fabrication), `answerForbidsUnlessCrossPeriod`
+   (a genuine cross-period lookup may say "the last N days"), and `SUGGESTS_NOT_FOUND` /
+   `SUGGESTS_TOOL_EMPTY` (a shared regex covering the word-order variants of "not found" and
+   "nothing returned"). Every changed judge ships with a **negative example**
+   (`test/assistant-eval.test.ts`). `node scripts/exp_judge_diagnosis.mjs` is still useful as
+   a pure-function probe.
 
 ## Known limits today
 
-- On qwen-flash, temperature 0.4, 53 cases, the score is roughly **90%–94%**, and the
-  failing set changes every run.
+- **Measure with `eval --repeats N`.** One run (or 3 repeats) shows direction only — the same
+  configuration produced 0/3, 1/3 and 2/3 in three different rounds; judge effects need
+  **≥10 repeats** (EXP-014 / EXP-017).
+- On qwen-flash, temperature 0.4, 56 cases, `--repeats 3`: **96.23%–98.18%** with
+  **0 stable failures**; what remains rotates randomly (EXP-014 / EXP-016).
 - Levers **verified not to reach 100%**: temperature 0 (+1.9pp), all guards on (+1.9pp),
   switching to qwen-plus (two rounds reversed; +0.94pp average is inside the noise),
-  richer tool descriptions (not reproduced under the wider case set).
-- The root cause is **judge design**, not model capability: both EXP-005's pure-function
-  probe and EXP-006's "2 models × 2 rounds, 4/4 honest answers all rejected" point there.
-- **Route B (replacing the `answerMatches` regex with a trajectory-based deterministic
-  judge) is not implemented.** It changes the evaluation judge, so it needs a maintainer's
-  decision plus negative-example verification. Until then, do not treat the absolute rsi
-  score as a verdict on model capability.
+  richer tool descriptions (not reproduced), red-line guards decoupled from the switch
+  (−2.8 to −3.8pp, reverted).
+- **Route B is implemented** (EXP-008 / 010 / 013): making `answerMatches` deterministic moved
+  92.45% → 96.23% over two consistent rounds. The judge layer has no stable defect left.
+- **A real defect remains**: when the user asserts a false premise ("you said last time…"),
+  the model accepts it about half the time (EXP-016 / 017: a prompt section moved it 20% → 50%,
+  and a first-turn injection added nothing). Going further needs a different model or architecture.
 
 ## Prerequisites
 

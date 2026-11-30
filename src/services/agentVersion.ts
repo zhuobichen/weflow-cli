@@ -14,7 +14,7 @@
  * 单一真相源：`capabilities --json` 从这里读，用户与脚本都能查询当前安装的版本。
  */
 export const AGENT_VERSION = {
-  version: '1.0.0',
-  released: '2026-11-27',
-  note: '首次建立 Agent 版本序列：词法路由零依赖兜底、Jev 可选、wiki+RAG 双层检索、D-202~217 可靠性红线。',
+  version: '1.0.2',
+  released: '2026-11-30',
+  note: '系统提示新增「不许认领没说过的话」：用户声称我说过某事时先核对记录，没有就否认（EXP-016）。',
 } as const

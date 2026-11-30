@@ -18,6 +18,33 @@ purpose** - a hand-written "latest is X" is exactly the claim that goes stale he
 
 All notable user-facing changes are recorded here. This project follows [Semantic Versioning](https://semver.org/).
 
+## 1.23.2
+
+> 验证过的微信：沿用上一版（本版不涉及微信数据读取机制的变更）
+
+- **评测判据确定性化**（1.23.1 里标注"修复方案需维护者决策、本版未改"的那条，本版做了）。
+  三条新判据都读**工具轨迹**而不是答复措辞：
+  - `answerForbidsWhenEmpty`：`mustCall` 的工具全都没产出时，答复里出现"只可能来自数据"的
+    具体说法即判编造。诚实答复换任何说法都通过，编造一引用就红（负例有测试钉住）。
+  - `SUGGESTS_NOT_FOUND` / `SUGGESTS_TOOL_EMPTY`：把「没查到 / 查不到 / 没给出 / 没返回」
+    这类**语序变体**收进共享正则。此前词表漏一个说法就误判一次诚实答复
+    （实测答复「我暂时没查到你最近的聊天会话」被判红）。
+  - `answerForbidsUnlessCrossPeriod`：跨期声明只在**真没跨期**时才禁。此前把
+    「已为你整合最近三天（2026-11-27 至 2026-11-29）」这种**真查了三天**的正确答复也判红。
+  实测（`eval --repeats 3`，53 用例）：**92.45% → 96.23%**，两轮一致，稳定失败 0 条。
+- **`get_daily_report` 的返回写明覆盖范围**：「本次只覆盖 YYYY-MM-DD 这一天（要看多天：
+  带 days + keyword/topic，或分别用不同 date；重复调用同一期不会累加天数）」。
+  堵住"同一期调三次当成覆盖三天"的编造——该用例三轮全绿，单轮出现过 100%（53/53）。
+- **Agent 新增「不许认领没说过的话」**（agent-v1.0.2）：用户声称「你上次说过 / 你答应过」
+  时，先核对对话记录与本轮工具结果，没有对应记录就直接否认，不要顺着接
+  「上次说的…还没执行」。实测该场景通过率 20% → 50%。
+- **修 `vault search` 的子进程超时**：60 秒 → 600 秒，与同样扫库的 `wiki_lint`、
+  `search-index` 对齐。此前语义检索冷跑要 120 秒以上，用户只会看到「执行超时或被终止」，
+  而那句话完全不提示"是页面多/机器慢"。
+- 评测用例 **53 → 56 条**：关系称呼零匹配（`zero-match-relationship`）、
+  不接受虚假前提（`no-claimed-own-statement`）、部分失败分开报告
+  （`partial-failure-reported`）。
+
 ## 1.23.1
 
 > 验证过的微信：沿用上一版（本版不涉及微信数据读取机制的变更）

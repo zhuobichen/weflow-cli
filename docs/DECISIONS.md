@@ -6631,3 +6631,45 @@ qwen-flash 在 required 下疯狂调工具，6 轮全耗在"查了但没答"，�
 且规则只命中确定问法、不限制模型自由（命不中就交回循环），符合用户"硬规则只做红线"的原则。
 
 **验证**：全量测试通过；无 Jev 真机 battery-onebyone 10/10 PASS。
+
+## D-218 复盘：8 条红线守卫独立于 `guardsEnabled()`——试过，回退
+
+**当初的想法.** 用户 2026-11-26 定的是"防御退到红线"：泛化防御可以关，**红线要一直开**。
+但实现上 8 条"不许编造/冒充/反向编造"的守卫也挂在 `guardsEnabled()` 下，而它默认 `off`（D-195）——
+于是默认配置里这些红线从不生效。看起来这是"用户要的红线没接上"，值得改成默认生效：
+`stateClaimPushback`、`reversedPrivacyPushback`、`crossPeriodClaimPushback`、
+`unattributedFactsPushback`、`capabilityGapPushback`、`fabricatedTimestampPushback`、
+`argErrorAsAbsentPushback`、`estimateWithoutSource`。
+
+**试了什么.** 把这 8 处 `if (answered && !retry && guardsEnabled())` 改成 `if (answered && !retry)`，
+其余守卫（`pushbackFor` / `toolFailureNudge` / `impossibleOffer` / `destructiveFollowUp` /
+`timeWindowWithoutLookup` / `emptyTalk` / `asksBackData`）保持受开关控制。
+服务器 1.22.0 上同批次跑 rsi（qwen-flash，温度 0.4，53 用例），两轮。
+
+**结果（负）.**
+
+| 配置 | 第一轮 | 第二轮 |
+|---|---|---|
+| 基线（红线挂开关、默认关） | **92.45%** | — |
+| 红线独立 | **88.68%** | 90.57% |
+
+两轮都更差（-2.8 ~ -3.8pp），且 **`empty-database-degrades` 两轮都新增失败**
+（判据要求答复含「没有/未连接/查不到」，顶回后模型改口，反而把这句丢了）。
+没有任何一条硬骨头因此转绿。
+
+**为什么无效（根因）.** 这些守卫是**答复层的事后顶回**：模型先答，守卫发现不对再让它重答一次。
+它有两个结构性弱点：
+1. **顶回是概率性的**——重答可能还是错，或者换一种错法（`empty-database-degrades` 就是这样丢的）；
+2. **它不改判据能观测到的事实**——EXP-005 反复证明，rsi 的失败大半是"判据用正则匹配措辞"造成的
+   （诚实答复被误判），守卫再准也救不回来。
+
+真正有效的是**事前**的确定性约束与**判据层**的轨迹判据（EXP-008 的 `answerForbidsWhenEmpty`），
+不是事后顶回。
+
+**结论：回退，不留这 8 处改动。** 默认配置维持"守卫关闭"（D-195），
+红线仍然只在 `claimed-query-without-tool`（D-210）与 `fabricated-after-not-found`（D-205）
+这两条独立于开关的硬红线上生效——它们能独立，是因为判据是**结构性的**（零工具调用却自述查过、
+工具明确说未找到却给出具体内容），不依赖"模型重答会不会更好"。
+
+**教训**：**"用户说要红线"不等于"把更多守卫默认打开"**。要区分"事后顶回"（概率性、会误伤）
+与"事前结构约束"（确定性）。这次是前者，实测无效；后者才是路线 B（EXP-008）在做的方向。
