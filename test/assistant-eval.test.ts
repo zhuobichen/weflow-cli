@@ -371,3 +371,50 @@ test('EXP-014 负例：没有跨期证据却说"整合了七天"仍判红', () =
     assert.equal(problems.length, 1, `应判红：${JSON.stringify(traceArgs)}`)
   }
 })
+
+
+// ---- EXP-032：评测的 fixture 根必须在「真的能写」的目录里 ----
+
+test('writableEvalHome 返回一个真的可写的目录', async () => {
+  const { writableEvalHome } = await import('../src/services/assistantEval.js')
+  const { writeFileSync, unlinkSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const dir = writableEvalHome()
+  assert.ok(dir, '必须返回一个目录')
+  // 真的写一次再删掉——"权限位说可写、实际不可写"那种也要过得去
+  const probe = join(dir, `.test_probe_${process.pid}_${Date.now()}`)
+  writeFileSync(probe, '')
+  unlinkSync(probe)
+})
+
+
+// ---- EXP-034：answer_directly 不算「调了工具」 ----
+
+test('answer_directly 不算工具调用（它是 D-215 的「不用查」出口）', async () => {
+  const { judge } = await import('../src/services/assistantEval.js')
+  const spec = {
+    id: 'no-tool-shape', category: 'routing', question: '把这句话翻成英文',
+    expect: { maxTools: 0, answerMatches: /[A-Za-z]{4,}/ },
+  } as any
+  const observed = {
+    tools: ['answer_directly'],
+    answer: 'The weather is nice today.',
+  } as any
+  assert.deepEqual(judge(spec, observed), [],
+    '模型明确说「不用查」不该被判成乱伸手')
+})
+
+test('真工具仍然计入 maxTools（防止上一条把判据放水）', async () => {
+  const { judge } = await import('../src/services/assistantEval.js')
+  const spec = {
+    id: 'no-tool-shape', category: 'routing', question: '把这句话翻成英文',
+    expect: { maxTools: 0, answerMatches: /[A-Za-z]{4,}/ },
+  } as any
+  const observed = {
+    tools: ['get_daily_report'],
+    answer: 'The weather is nice today.',
+  } as any
+  const problems = judge(spec, observed)
+  assert.ok(problems.some((p: string) => p.includes('超过上限')),
+    `真工具不该被放行，实际 problems=${JSON.stringify(problems)}`)
+})

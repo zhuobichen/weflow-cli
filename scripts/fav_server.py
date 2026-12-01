@@ -286,7 +286,8 @@ class FavHandler(SimpleHTTPRequestHandler):
         f = Path(self.date_dir) / '.read_state.json'
         if f.exists():
             try: return json.loads(f.read_text(encoding='utf-8'))
-            except: pass
+            except Exception as exc:
+                print(f'[WARN] 读取 {f} 失败，按空状态处理: {exc}', file=sys.stderr)
         return {}
     def _write_run_state(self, state):
         (Path(self.date_dir) / '.read_state.json').write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding='utf-8')
@@ -366,7 +367,8 @@ class FavHandler(SimpleHTTPRequestHandler):
         f = self._notes_file()
         if f.exists():
             try: return json.loads(f.read_text(encoding='utf-8'))
-            except: pass
+            except Exception as exc:
+                print(f'[WARN] 读取 {f} 失败，按空笔记处理: {exc}', file=sys.stderr)
         return {}
 
     def _write_notes(self, notes):

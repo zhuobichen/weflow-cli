@@ -131,6 +131,9 @@ client-local config that is not in version control.
 | `wechat.search_favorites` | Search WeChat favorites (official-account articles, notes, links). | Decrypted WeChat database |
 | `wechat.read_favorite` | Fetch and read the body of a favorited article. | Decrypted WeChat database, network access |
 | `wechat.get_daily_report` | Filter daily reports by topic/keyword with AI summaries. | `output/biz-daily/` |
+| `wechat.read_article` | Read the full text of one daily-report article by its source id (`YYYY-MM-DD-title`), i.e. a name from a concept page's “sources” list. | `output/biz-daily/` |
+| `wechat.trace_concepts` | How two concepts are connected: shortest path along the concept pages' "related concepts" links. | `output/wechat-vault/` |
+| `wechat.concept_bridges` | Concepts that are common neighbours of two concepts (what they share), with each side's hop distance. | `output/wechat-vault/` |
 | `wechat.get_sns` | Read the Moments timeline or statistics. | Decrypted WeChat database |
 | `wechat.get_weread` | Read WeRead shelf, notebooks, or search books. | `wereadApiKey` config |
 | `wechat.get_todos` | List todos extracted from chat history. | `scripts/extract_todos.py`, Python |

@@ -14,7 +14,7 @@
  * 单一真相源：`capabilities --json` 从这里读，用户与脚本都能查询当前安装的版本。
  */
 export const AGENT_VERSION = {
-  version: '1.0.2',
-  released: '2026-11-30',
-  note: '系统提示新增「不许认领没说过的话」：用户声称我说过某事时先核对记录，没有就否认（EXP-016）。',
+  version: '1.0.12',
+  released: '2026-12-01',
+  note: 'get_daily_report 描述收窄：只在问公众号/日报时用，不要拿它给别的话题凑材料（EXP-033；实测对「有数据就伸手」无效，仅措辞更准）。',
 } as const

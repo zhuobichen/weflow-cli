@@ -2564,7 +2564,10 @@ def main():
         if args.usernames:
             try:
                 usernames = json.loads(args.usernames)
-            except: pass
+            except Exception as exc:
+                # **别静默**：参数给了却被忽略，出来的是「全部」而不是「筛选后的」，
+                # 这种"接受但不生效"比报错更贵（EXP-037）。
+                print(f'[WARN] --usernames 不是合法 JSON，已忽略: {exc}', file=sys.stderr)
         result = get_sns_timeline(conn.cursor(), args.limit, args.offset,
                                    usernames, args.keyword,
                                    args.start_time, args.end_time)

@@ -2664,7 +2664,10 @@ def _load_existing_manifest(manifest_path, out_dir):
     try:
         with open(manifest_path, 'r', encoding='utf-8') as handle:
             data = json.load(handle)
-    except (OSError, ValueError):
+    except (OSError, ValueError) as exc:
+        # **别静默**：读不到清单会被当成「没有清单」，然后**覆盖写**——
+        # 本函数注释里那次事故（585 条被 150 条盖掉）就是这个形状。
+        print(f'[WARN] 读取已有清单失败，将从头写（可能覆盖已有条目）: {exc}', file=sys.stderr)
         return {}
     messages = data.get('messages') if isinstance(data, dict) else None
     if not isinstance(messages, dict):

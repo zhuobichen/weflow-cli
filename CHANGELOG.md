@@ -18,6 +18,34 @@ purpose** - a hand-written "latest is X" is exactly the claim that goes stale he
 
 All notable user-facing changes are recorded here. This project follows [Semantic Versioning](https://semver.org/).
 
+## 1.24.0
+
+> 验证过的微信：沿用上一版（本版不涉及微信数据读取机制的变更）
+
+- **Agent 新增三个工具**（agent-v1.0.4 ~ v1.0.12 连续迭代）：
+  - `read_article`：按「日期-标题」读公众号文章原文，同时搜 `biz-daily` 与 `wechat-vault` 两个根。
+    实测 60 条真实样本命中率 **0% → 93%**（原实现只扫 `biz-daily`，而它只保留约 33 天，
+    且 vault 的文件名会截断长标题）。
+  - `trace_concepts`：两个概念之间的最短路径（按需读页，带最大文件数兜底）。
+  - `concept_bridges`：两个概念的共同邻居（按「两侧最远距离」排序）。
+  - 三者共用一套 `[[链接]]` 解析；顺带修了解析器对 `[[X|显示名]]` 的漏匹配。
+- **`search_knowledge`**：返回页面前去掉 YAML frontmatter；**命中多个时按「精确同名 > 更短 > 名字序」排序**——
+  此前取目录序第一个，实测 10 个中文查询里 6 个选错页（问「机器学习」拿到「200个机器学习模型」，
+  而库里明明有精确同名的页）。
+- **评测（`assistant eval`）**：
+  - **修 Windows 上整轮跑不了**：fixture 原先铺在 `homedir()` 下，而 Windows 的 `os.homedir()`
+    读 `USERPROFILE`、不跟 `HOME`，写进不可写目录就以 EPERM 退出。改为探测可写目录
+    （`WEFLOW_EVAL_HOME` → `TMPDIR` → `TEMP` → `TMP` → `tmpdir()`）。
+  - **`answer_directly` 不再算「调了工具」**：它是 required 模式的「不用查」出口，计入 `maxTools`
+    会把「明确说不用查」判成「乱伸手」。
+  - `strict-draft-refused` 的判据补上中文「严格」——此前只认英文 `strict`，合规答复被判红。
+- **参数错误提示**：15 处参数超限报错补上字段名——此前一律说「limit 必须是…」，
+  而用户传的可能是 `max_hops` / `days` / `max_chars`。
+- **日报与导出的降级路径补上警告**：`biz_daily`（活跃会话 / 浏览记录 / 信息流）、
+  `chat_report`（联系人名）、`export_chat_html`（已有清单）、`fav_server`（状态 / 笔记）、
+  `nt_decrypt`（`--usernames`）失败时不再静默变成「没有内容」——用户此前分不清
+  「确实没有」和「读失败了」。
+
 ## 1.23.2
 
 > 验证过的微信：沿用上一版（本版不涉及微信数据读取机制的变更）

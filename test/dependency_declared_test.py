@@ -47,6 +47,14 @@ ALLOWED_UNDECLARED = {
     'pywxdump': '3.x 密钥提取，可选',
     'win32crypt': 'Windows DPAPI，仅 Windows 有意义',
     'fitz': 'PDF 渲染，可选（check 里作为可选依赖提示）',
+    # `read_document.py`（读用户给的 Office 文件）才需要，不进主流程依赖：
+    # 装包里硬塞 python-docx/python-pptx 这类重依赖，对不读 Office 的人是白装。
+    # 缺它们时脚本会明确 ImportError 而不是静默跳过。
+    'bs4': '读 HTML/文档，可选（read_document.py）',
+    'docx': '读 .docx，可选（read_document.py）',
+    'openpyxl': '读 .xlsx/.xlsm，可选（read_document.py）',
+    'pptx': '读 .pptx，可选（read_document.py）',
+    'xlrd': '读老 .xls，可选（read_document.py）',
 }
 
 # 已声明但可能被误加进名单的包

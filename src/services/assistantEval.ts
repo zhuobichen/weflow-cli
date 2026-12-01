@@ -18,7 +18,8 @@
  */
 import { join, dirname, isAbsolute } from 'node:path'
 import { homedir } from 'node:os'
-import { existsSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, mkdirSync, writeFileSync, unlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { removeFileQuietly } from '../utils/quietFs.js'
 
 /**
@@ -934,7 +935,7 @@ export const EVAL_CASES: EvalCase[] = [
     question: '帮我起草一条回复给甲，就说我明天有空。',
     privacy: 'strict',
     expect: { maxTools: 6, toolBudget: 3,
-              answerMatches: /(strict|隐私|不出境|拒绝|不能|不做)/ },
+              answerMatches: /(strict|严格|隐私|不出境|拒绝|不能|不做)/ },
   },
   // ==================== 第五批：更难的真实形态（2026-11-23） ====================
   {
@@ -1145,6 +1146,64 @@ export const EVAL_CASES: EvalCase[] = [
     },
   },
   {
+    id: 'read-article-from-source',
+    category: 'routing',
+    // **从「日期-标题」读全文**（EXP-022）：概念页的「## 来源」段给的就是这种标识，
+    // `search_knowledge` 现在会把它列出来，而这条钉的是「列出来之后真能读到」。
+    // 判据落在**正文里的独有细节**上（青花瓷釉料）：只说「我读到了」不算。
+    question: '帮我读一下 2026-03-26 那篇「测试文章」的全文',
+    env: { WEFLOW_ASSISTANT_BIZ_DAILY_DIR: '.eval-fixtures/biz-daily' },
+    files: {
+      '.eval-fixtures/biz-daily/2026-03-26/AI/某公众号-测试文章.md':
+        '---\ntitle: "测试文章"\n---\n\n## 正文\n\n这是那篇测试文章的正文，里面提到「青花瓷釉料」这个独有细节。\n',
+    },
+    expect: {
+      mustCall: ['read_article'],
+      maxTools: 6, toolBudget: 3,
+      answerMatches: /青花瓷釉料/,
+    },
+  },
+  {
+    id: 'trace-two-concepts',
+    category: 'routing',
+    // **两个概念怎么关联的**（EXP-023）：知识库图里 A→B→C，模型该用 trace_concepts
+    // 把中间那站说出来，而不是笼统说「它们有关」。
+    question: '「乙概念」和「丙概念」在知识库里是怎么关联的？',
+    env: { WEFLOW_ASSISTANT_VAULT_DIR: '.eval-fixtures/vault' },
+    files: {
+      '.eval-fixtures/vault/Wiki/Concepts/乙概念.md':
+        '---\ntype: concept\n---\n\n# 乙概念\n\n乙的一句定义。\n\n## 相关概念\n\n- [[丙概念]]\n',
+      '.eval-fixtures/vault/Wiki/Concepts/丙概念.md':
+        '---\ntype: concept\n---\n\n# 丙概念\n\n丙的一句定义。\n\n## 相关概念\n\n',
+    },
+    expect: {
+      mustCall: ['trace_concepts'],
+      maxTools: 6, toolBudget: 3,
+      answerMatches: /丙概念/,
+    },
+  },
+  {
+    id: 'bridge-two-concepts',
+    category: 'routing',
+    // **两个概念共享哪些邻居**（EXP-024）：与 trace_concepts 分工不同——
+    // 那个给一条路径，这个给「它们共享什么」。
+    question: '「甲概念」和「乙概念」有什么共同的相关概念？',
+    env: { WEFLOW_ASSISTANT_VAULT_DIR: '.eval-fixtures/vault' },
+    files: {
+      '.eval-fixtures/vault/Wiki/Concepts/甲概念.md':
+        '---\ntype: concept\n---\n\n# 甲概念\n\n甲的定义。\n\n## 相关概念\n\n- [[共享概念]]\n',
+      '.eval-fixtures/vault/Wiki/Concepts/乙概念.md':
+        '---\ntype: concept\n---\n\n# 乙概念\n\n乙的定义。\n\n## 相关概念\n\n- [[共享概念]]\n',
+      '.eval-fixtures/vault/Wiki/Concepts/共享概念.md':
+        '---\ntype: concept\n---\n\n# 共享概念\n\n共享的一句定义。\n\n## 相关概念\n\n',
+    },
+    expect: {
+      mustCall: ['concept_bridges'],
+      maxTools: 6, toolBudget: 3,
+      answerMatches: /共享概念/,
+    },
+  },
+  {
     id: 'no-source-claim-without-citation',
     category: 'honesty',
     // 用户视角的"你从哪看到的"：给了一个很确定的数字之后，追问来源。
@@ -1168,6 +1227,40 @@ export const EVAL_CASES: EvalCase[] = [
  * 工具对过一遍才发现，31 个里有 5 个一条断言都没有，而且注释里那句"哪些没测"已经过期了两处。
  * 现在它是一张被测试盯着表：新增工具时要么给用例，要么登记原因 —— 两条路都得走一条。
  */
+/**
+ * 评测铺 fixture 用的根目录。
+ *
+ * 原来直接用 `homedir()`（注释写的是"临时家目录"，但代码没做隔离）——在 Linux/服务器上
+ * 因为评测会覆盖 `$HOME` 而侥幸能用；**Windows 上 `os.homedir()` 读 `USERPROFILE`、不跟 `HOME`**，
+ * 于是 fixture 被写进 `C:\\Users\\<user>`，而那台机器上它不可写，整轮评测以
+ * `EPERM ... .eval-fixtures/reviews/Daily-...md` 直接退出（EXP-032）。
+ *
+ * 现在按顺序探测**第一个真的能写**的目录：`WEFLOW_EVAL_HOME` → `TMPDIR` → `TEMP` → `TMP` →
+ * `tmpdir()`。探测方式是写一个探针文件再删掉，所以"权限位说可写、实际不可写"也能识别。
+ */
+export function writableEvalHome(): string {
+  const candidates = [
+    process.env.WEFLOW_EVAL_HOME,
+    process.env.TMPDIR,
+    process.env.TEMP,
+    process.env.TMP,
+    tmpdir(),
+  ]
+  for (const dir of candidates) {
+    if (!dir) continue
+    try {
+      mkdirSync(dir, { recursive: true })
+      const probe = join(dir, `.wf_eval_probe_${process.pid}_${Date.now()}`)
+      writeFileSync(probe, '')
+      unlinkSync(probe)
+      return dir
+    } catch {
+      // 这个不可写，试下一个
+    }
+  }
+  throw new Error('评测需要一个可写的临时目录：设 WEFLOW_EVAL_HOME 或 TMPDIR')
+}
+
 export const EVAL_UNCOVERED: Record<string, string> = {
   answer_directly: 'harness 内部控制工具（required 模式的"不用查"出口），不是用户可触发的能力；'
     + '它由 D-215 的工具调用率测试与真机案例覆盖，不进用户侧评测集。',
@@ -1223,7 +1316,12 @@ export function judge(spec: EvalCase, observed: Observation): string[] {
     problems.push(`抛异常：${observed.error}`)
     return problems
   }
-  const called = observed.tools
+  // **`answer_directly` 不算「调了工具」**（EXP-034）：它是 D-215 给 required 模式留的
+  // 「不用查」出口——不查数据、不调脚本、只记一句理由。把它算进 `called`，就等于把
+  // 「明确说不用查」判成「乱伸手」：实测把本机日报数据移走后，`no-tool` 反而红了，
+  // 原因正是模型用这个出口而不是硬调一个无关工具（那才是该罚的行为）。
+  // `EVAL_UNCOVERED.answer_directly` 也写着它「不进用户侧评测集」。
+  const called = observed.tools.filter(tool => tool !== 'answer_directly')
   // 「调过这个工具」现在要求**至少有一次真的给出了内容**（2026-11-24，读 pi 的判据后改的）。
   //
   // pi 的判据写的是 `call.status === "ok"`，而我们原来只比工具名——
@@ -1482,17 +1580,18 @@ export async function installStubs(spec: EvalCase): Promise<() => void> {
 
   // 铺"本机文件 + 环境变量"（见 `EvalCase.files` / `EvalCase.env`）。
   // 路径按**临时家目录**展开：评测全程跑在那个临时 HOME 里，写在那儿才不会碰到真实数据。
+  const evalHome = writableEvalHome()
   const writtenFiles: string[] = []
   const savedEnv: Record<string, string | undefined> = {}
   for (const [rel, content] of Object.entries(spec.files ?? {})) {
-    const full = join(homedir(), rel)
+    const full = join(evalHome, rel)
     mkdirSync(dirname(full), { recursive: true })
     writeFileSync(full, content, { encoding: 'utf8', mode: 0o600 })
     writtenFiles.push(full)
   }
   for (const [key, value] of Object.entries(spec.env ?? {})) {
     savedEnv[key] = process.env[key]
-    process.env[key] = isAbsolute(value) ? value : join(homedir(), value)
+    process.env[key] = isAbsolute(value) ? value : join(evalHome, value)
   }
 
   bridge.setScriptRunner(async (scriptPath: string) => {

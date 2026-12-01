@@ -240,7 +240,9 @@ def session_activity(config, biz_db_path, days=3):
             result[day] = result.get(day, 0) + 1
         conn.close()
         return result
-    except Exception:
+    except Exception as exc:
+        # **别静默**：这一段直接决定日报里「当天活跃会话统计」有没有内容；吞掉就是「看起来没有」而不是「读失败了」。
+        print(f'[WARN] 当天活跃会话统计读取失败: {exc}', file=sys.stderr)
         return {}
 
 
@@ -304,7 +306,9 @@ def browser_history_articles(date_str, tz, limit=300):
                 'timestamp': int(when.timestamp()),
             })
         return out
-    except Exception:
+    except Exception as exc:
+        # **别静默**：这一段直接决定日报里「浏览记录」有没有内容；吞掉就是「看起来没有」而不是「读失败了」。
+        print(f'[WARN] 浏览记录读取失败: {exc}', file=sys.stderr)
         return []
 
 
@@ -365,7 +369,9 @@ def feed_memory_articles(date_str, tz, limit=500):
                 'timestamp': ts,
             })
         return out
-    except Exception:
+    except Exception as exc:
+        # **别静默**：这一段直接决定日报里「信息流」有没有内容；吞掉就是「看起来没有」而不是「读失败了」。
+        print(f'[WARN] 信息流读取失败: {exc}', file=sys.stderr)
         return []
 
 

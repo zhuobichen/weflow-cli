@@ -12,7 +12,8 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { conceptNeighbors, conceptBrief, safeConceptFile, pageBody, conceptSubgraph } from '../src/services/assistantTools.js'
+import { conceptNeighbors, conceptBrief, safeConceptFile, pageBody, conceptSubgraph,
+  sourceLinks } from '../src/services/assistantTools.js'
 
 function vault(files: Record<string, string>): string {
   const dir = mkdtempSync(join(tmpdir(), 'wiki-'))
@@ -212,3 +213,37 @@ test('传字符串照样抛（同 conceptNeighbors）', () => {
   assert.throws(() => conceptSubgraph('甲', 2, 30, 'x' as unknown as string[]), /数组/)
 })
 
+
+// ---- EXP-021：概念页的「来源」段（原文锚点） ----
+
+test('sourceLinks 只取「## 来源」段，不混入「## 相关概念」', () => {
+  const page = [
+    '---', 'title: "X"', '---', '',
+    '# X', '',
+    '一段定义。', '',
+    '## 相关概念', '',
+    '- [[邻居甲]]',
+    '- [[邻居乙]]', '',
+    '## 来源', '',
+    '- [[2026-03-26-某篇文章]] — 某篇文章',
+    '- [[2026-04-28-另一篇]] — 另一篇', '',
+  ].join('\n')
+  assert.deepEqual(sourceLinks(page), ['2026-03-26-某篇文章', '2026-04-28-另一篇'],
+    '来源段里的文章名要原样取出，且不能把邻居概念混进来')
+})
+
+test('sourceLinks：没有来源段时给空数组（不是报错）', () => {
+  const page = '# Y\n\n只有定义，没有来源段。\n'
+  assert.deepEqual(sourceLinks(page), [])
+})
+
+test('sourceLinks：带 .md 后缀与管道符的链接要消毒', () => {
+  const page = '## 来源\n\n- [[2026-05-01-标题.md|显示名]]\n'
+  assert.deepEqual(sourceLinks(page), ['2026-05-01-标题'])
+})
+
+test('pageBody 与 sourceLinks 互不重叠：正文里不能出现来源段内容', () => {
+  const page = '# Z\n\n正文定义。\n\n## 相关概念\n\n- [[邻居]]\n\n## 来源\n\n- [[2026-01-01-文章]]\n'
+  assert.ok(!pageBody(page).includes('2026-01-01-文章'), '正文判定必须排除来源段')
+  assert.deepEqual(sourceLinks(page), ['2026-01-01-文章'], '来源段由 sourceLinks 负责')
+})

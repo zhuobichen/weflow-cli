@@ -68,7 +68,10 @@ def get_name_map(contact_db, contact_key, contact_salt):
         c.execute("SELECT username, COALESCE(NULLIF(remark,''), NULLIF(nick_name,''), username) FROM contact")
         for r in c.fetchall(): name_map[r[0]] = r[1]
         conn.close()
-    except: pass
+    except Exception as exc:
+        # **别静默**：读不到联系人名时后面会一律显示 wxid，用户只会觉得"名字丢了"。
+        # 返回值不变（仍退回空映射），但把原因说出来（EXP-037）。
+        print(f'[WARN] 读取联系人名失败，将退回 wxid 显示: {exc}', file=sys.stderr)
     return name_map
 
 

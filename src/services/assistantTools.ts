@@ -11,7 +11,7 @@ import type { AssistantMemory } from './assistantMemory.js'
 import { frameLocalData } from './assistantMemory.js'
 import { disabledIds, readSkillBody, scanSkills, skillRoots, skillState } from './assistantSkills.js'
 import { privacyGate } from './assistantPrivacy.js'
-import { existsSync, readFileSync, readdirSync } from 'fs'
+import { existsSync, readFileSync, readdirSync, statSync } from 'fs'
 import { basename, dirname, join } from 'path'
 // 直接调进程的写法已收敛进 pythonBridge：这里不再 import child_process
 import { resolvePackageRoot } from '../utils/packageRoot.js'
@@ -58,8 +58,11 @@ export function wikiIndexPath(conceptDir: string): string {
  * `output/wechat-vault/` 必然为空，`get_concepts` 就只能测到「还没编译过」那一支——
  * 要给它写用例，就得能把这个根换掉。（做成函数而不是常量：环境变量要在**每次调用**时读。）
  */
+const vaultRoot = (): string =>
+  process.env.WEFLOW_ASSISTANT_VAULT_DIR || join(resolveOutputRoot(), 'wechat-vault')
+
 const vaultDirs = (): string[] => {
-  const root = process.env.WEFLOW_ASSISTANT_VAULT_DIR || join(resolveOutputRoot(), 'wechat-vault')
+  const root = vaultRoot()
   return [join(root, 'Wiki', 'Concepts'), join(root, 'Chat', 'Concepts')]
 }
 
@@ -127,10 +130,64 @@ export function safeConceptFile(name: string): string {
  * **来源段不算正文** —— 它列的是文章标题（可能 300+ 条），拿它做「这个词在这页里吗」的判断，
  * 会把「某篇来源的标题里含这个词」报成「正文提及」。
  */
+/**
+ * 去掉 YAML frontmatter，只留正文。
+ *
+ * 概念页的 frontmatter 有 `title/type/tags/verified/created/topics/sources/summary_by`——
+ * 那些是**元数据**，不是页内容。`search_knowledge` 原来直接把 `page.slice(0, 2000)` 给出去，
+ * 于是模型读到的第一段是 `title: "…"`、`sources: [2026-05-06-…]`（EXP-026 真实数据验证时发现）。
+ * 既占上下文，又容易让模型把元数据当正文复述。
+ */
+function stripFrontmatter(text: string): string {
+  if (!text.startsWith('---')) return text
+  const end = text.indexOf('\n---', 3)
+  return end > 0 ? text.slice(end + 4).trim() : text
+}
+
 export function pageBody(text: string): string {
   const at = text.indexOf('## 来源')
   return at === -1 ? text : text.slice(0, at)
 }
+/**
+ * 概念页里「来源」那一节指向的原文（按出现顺序）。
+ *
+ * **与 `relatedNames` 的分工**：那个取「## 相关概念」（图上的邻居），这个取「## 来源」
+ * （`2026-03-26-标题` 这种原文锚点，指向 `biz-daily/<date>/<topic>/<公众号>-<标题>.md`）。
+ *
+ * 在此之前**两段只用了前一段**：`search_knowledge` 返回"概念正文 + 邻居概念"，
+ * 来源段整个没进结果——而那正是"从概念下钻到原文"的唯一入口。
+ * `pageBody()` 早就把来源段排除在"正文"之外（它会列 300+ 条标题），
+ * 但排除之后没有别的地方把它读出来（2026-12-01）。
+ *
+ * 入参是**页面文本**（不是路径）：调用方已经读过文件了，不再多读一遍。
+ */
+export function sourceLinks(text: string): string[] {
+  const start = text.indexOf('## 来源')
+  if (start < 0) return []
+  const rest = text.slice(start + 1)
+  const end = rest.indexOf('\n## ')
+  const section = end > 0 ? rest.slice(0, end) : rest
+  return [...section.matchAll(/\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g)]
+    .map(match => match[1].replace(/\.md$/, '').trim())
+    .filter(Boolean)
+}
+
+/**
+ * 在知识库目录里找一个概念页。`fromDir` 只是**优先起点**（同名跨线时沿来处走），
+ * 不是限制——另一条线的同名页仍会被回退找到，与 `conceptSubgraph` 同一条规则。
+ *
+ * 抽成模块级是为了 `trace_concepts` / `concept_bridges` 共用同一份定位逻辑：
+ * 两份各写一次的话，改消毒规则或跨线回退时只会改到一半。
+ */
+function findConceptPage(name: string, fromDir?: string): string | null {
+  const dirs = fromDir ? [fromDir, ...vaultDirs().filter(d => d !== fromDir)] : vaultDirs()
+  for (const dir of dirs) {
+    const candidate = join(dir, safeConceptFile(name))
+    if (existsSync(candidate)) return candidate
+  }
+  return null
+}
+
 /** 概念页里「相关概念」那一节指向的名字（按出现顺序）。 */
 function relatedNames(pagePath: string): string[] {
   const text = readFileSync(pagePath, 'utf8')
@@ -139,7 +196,7 @@ function relatedNames(pagePath: string): string[] {
   const rest = text.slice(start + 1)
   const end = rest.indexOf('\n## ')
   const section = end > 0 ? rest.slice(0, end) : rest
-  return [...section.matchAll(/\[\[([^\]|]+)\]\]/g)]
+  return [...section.matchAll(/\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g)]
     .map(match => match[1].replace(/\.md$/, '').trim())
     .filter(Boolean)
 }
@@ -275,7 +332,7 @@ export function conceptNeighbors(pageName: string, wikiDirs: string[] = vaultDir
 
   const linked: Array<{ name: string; brief: string }> = []
   let missing = 0
-  for (const match of section.matchAll(/\[\[([^\]|]+)\]\]/g)) {
+  for (const match of section.matchAll(/\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g)) {
     const name = match[1].replace(/\.md$/, '').trim()
     if (!name) continue
     const target = find(name)
@@ -824,7 +881,12 @@ export const TOOL_DEFS: ToolDef[] = [
       description: '获取公众号日报: 推送了哪些文章(标题/来源/分类/AI摘要)。'
         + '适合「今天/某天公众号推了什么」「最近有哪些AI文章」「搜一下关于X的文章」类问题。'
         + '**给 date 就是那一天的；不给 date 只给关键词/分类就是跨日期搜**（默认最近 7 天，用 days 调）。'
-        + '要当天那份**人读的日报正文**（不是条目清单）加 full。',
+        + '要当天那份**人读的日报正文**（不是条目清单）加 full。'
+        // **别让它变成万能工具**（EXP-033）：本地有 394 天日报时，一个与本工具无关的追问
+        // 也会让模型 0/3 都去调它；把日报数据移走则 3/3 不调。见下句。
+        + '**只在用户问「公众号/日报里有什么」时用**——不要用它回答某个概念或技术'
+        + '「是什么/怎么用」（那是 search_knowledge / search_semantic 的活），'
+        + '也不要拿它给别的话题凑材料。',
       parameters: {
         type: 'object',
         properties: {
@@ -838,6 +900,62 @@ export const TOOL_DEFS: ToolDef[] = [
           max_chars: { type: 'number', description: 'full 时正文上限, 默认 3000, 上限 6000' },
           limit: { type: 'number', description: '返回条数, 默认15' },
         },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'read_article',
+      description: '读一篇公众号日报文章的**全文**。参数是「日期-标题」形式的来源标识——'
+        + '`search_knowledge` 返回的「这一页的原文来源」列表里的名字就是这个格式，'
+        + '用它就能从概念页下钻到原文。'
+        + '**只给日期或只给标题都定位不到**；同一标题命中多篇时会把候选全列出来，不替你挑。',
+      parameters: {
+        type: 'object',
+        properties: {
+          source: { type: 'string', description: '来源标识，形如 `2026-03-26-文章标题`'
+            + '（概念页「## 来源」段里的写法）' },
+          max_chars: { type: 'number', description: '正文上限, 默认 4000, 上限 12000' },
+        },
+        required: ['source'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'trace_concepts',
+      description: '查两个概念在知识库里**是怎么关联起来的**：沿概念页的「相关概念」链接找一条最短路径。'
+        + '适合「A 和 B 有什么关系」「这两个概念怎么连上的」这类问题。'
+        + 'N 跳内找不到会明说——那不等于没有关联，只是链更长（可加 max_hops）。',
+      parameters: {
+        type: 'object',
+        properties: {
+          from: { type: 'string', description: '起点概念名（概念页文件名，不带 .md）' },
+          to: { type: 'string', description: '终点概念名' },
+          max_hops: { type: 'number', description: '最多走几跳, 默认 3, 上限 5' },
+        },
+        required: ['from', 'to'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'concept_bridges',
+      description: '找两个概念之间的**共同相关概念**（桥接）：同时能连到两边的那些。'
+        + '与 `trace_concepts` 的分工——那个给一条路径，这个给「它们共享哪些邻居」。'
+        + '适合「A 和 B 有什么共同的相关概念」「什么东西同时连到这两个」。'
+        + '没有共同邻居时会明说，且不等于两者无关（可能只是路径更长）。',
+      parameters: {
+        type: 'object',
+        properties: {
+          a: { type: 'string', description: '概念 A 的名字（概念页文件名，不带 .md）' },
+          b: { type: 'string', description: '概念 B 的名字' },
+          max_hops: { type: 'number', description: '两边各走几跳, 默认 2, 上限 3' },
+        },
+        required: ['a', 'b'],
       },
     },
   },
@@ -1160,6 +1278,9 @@ export const TOOL_DEFS: ToolDef[] = [
         type: 'object',
         properties: {
           date: { type: 'string', description: '日期 YYYY-MM-DD，省略则取最近一份' },
+          // **这个参数原来只在代码里读、描述里没写**（EXP-029 的静态审计发现）：
+          // 模型不知道能传，于是永远用默认 3000——功能不可达，虽然不致命。
+          max_chars: { type: 'number', description: '正文上限, 默认 3000, 上限 6000' },
         },
       },
     },
@@ -1587,7 +1708,7 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
         // 而超出的那些**模型永远看不到**——它会据"列表里没有"断言"这个会话不存在"
         // （实测：`示例会话`、`示例群` 都被这样判过死刑，而它们真实存在）。
         // 60 条会话的文本量仍可接受（每行 ~40 字 ≈ 2.4k 字），比"看不见 14 个会话"划算。
-        const limit = boundedToolInteger(args.limit, 15, 60)
+        const limit = boundedToolInteger(args.limit, 15, 60, 'limit')
         const sessions = await chatService.listSessions(undefined, limit)
         if (!sessions.length) return '(未查到会话, 数据库可能未连接)'
         // **截断必须说出来**（2026-11-24）：取到 limit 条时，列表很可能被截断。
@@ -1604,7 +1725,7 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
         HANDLED_TOOL_NAMES.add('get_messages')
         const contact = String(args.contact || '')
         if (!contact) return '(缺少 contact 参数)'
-        const limit = boundedToolInteger(args.limit, 20, 50)
+        const limit = boundedToolInteger(args.limit, 20, 50, 'limit')
         // 时间窗：不给就是"最近 N 条"（老行为一个字没改）。给了就用范围读——
         // **这正是"上周三他说了什么"以前够不着的原因**：只按条数取，越久远的日子越取不到，
         // 模型要么说查不到，要么把最近的消息当成那天的。
@@ -1739,7 +1860,7 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
         await ensureDb()
         // 不给关键词就是"最近收藏了什么"——这一问在聊天里很自然，没理由逼调用方编一个词
         const keyword = String(args.keyword || '')
-        const limit = boundedToolInteger(args.limit, keyword ? 8 : 15, keyword ? 15 : 30)
+        const limit = boundedToolInteger(args.limit, keyword ? 8 : 15, keyword ? 15 : 30, 'limit')
         const r = keyword ? await chatService.getFavorites({ keyword, limit })
           : await chatService.getFavorites({ limit })
         if (!r.success || !r.favorites?.length) {
@@ -1798,14 +1919,14 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
           const where = a.date ? `${a.date} ` : ''
           return `· ${where}[${a.topic}] ${a.title} (${a.source})${summary ? `\n  ${summary}` : ''}`
         }
-        const limit = boundedToolInteger(args.limit, 15, 30)
+        const limit = boundedToolInteger(args.limit, 15, 30, 'limit')
 
         // 不给 date 但给了关键词 → 跨日期搜（MCP 那边原本叫 search_articles，两个工具搜的
         // 是同一批文章、只是范围不同，模型无从判断该用哪个，所以合并成一个）。
         const wantDate = args.date ? safeDate(args.date) : null
         if (args.date && !wantDate) return `(日期格式不对: ${args.date}，要 YYYY-MM-DD)`
         if (!wantDate && (args.keyword || args.topic)) {
-          const days = boundedToolInteger(args.days, 7, 60)
+          const days = boundedToolInteger(args.days, 7, 60, 'days')
           const window = dates.slice(0, days)
           const hits: any[] = []
           let scanned = 0
@@ -1839,7 +1960,7 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
         if (args.full) {
           const readme = join(bizDailyDir(), date, 'README.md')
           if (!existsSync(readme)) return `(${date} 没有日报正文文件，只有条目)`
-          const maxChars = boundedToolInteger(args.max_chars, 3000, 6000)
+          const maxChars = boundedToolInteger(args.max_chars, 3000, 6000, 'max_chars')
           return `${date} 日报正文（${all.length} 篇）:\n${readFileSync(readme, 'utf8').slice(0, maxChars)}`
         }
         let list = all
@@ -1862,6 +1983,73 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
         return `${date} 日报共 ${all.length} 篇 (${topicStat}), 匹配 ${list.length} 篇。`
           + `**本次只覆盖 ${date} 这一天**（要看多天：带 days + keyword/topic 查，或分别用不同 date；重复调用同一期不会累加天数）:\n`
           + list.slice(0, limit).map(fmt).join('\n')
+      }
+      case 'read_article': {
+        HANDLED_TOOL_NAMES.add('read_article')
+        const source = String(args.source || '').trim()
+        const parsed = source.match(/^(\d{4}-\d{2}-\d{2})-(.+)$/)
+        if (!parsed) {
+          return '(source 要是「YYYY-MM-DD-标题」，例如 2026-03-26-某篇文章；'
+            + '这正是概念页「## 来源」段里的写法)'
+        }
+        const [, date, title] = parsed
+        // **两个原文根**（EXP-025）：`biz-daily` 只保留最近约 33 天，而概念页的来源
+        // 覆盖到一年多以前——实测 60 条真实来源里，只查 biz-daily 命中 **0%**，
+        // 加上 Vault 的 `Sources/WeChat`（44,515 篇）后是 78%。
+        const roots = [bizDailyDir(), join(vaultRoot(), 'Sources', 'WeChat')]
+        const collectDay = (root: string, predicate: (base: string) => boolean) => {
+          const dayDir = join(root, date)
+          const found: Array<{ topic: string; file: string; name: string }> = []
+          if (!existsSync(dayDir)) return found
+          for (const topic of readdirSync(dayDir)) {
+            const topicDir = join(dayDir, topic)
+            let st: ReturnType<typeof statSync>
+            try { st = statSync(topicDir) } catch { continue }
+            if (!st.isDirectory()) continue
+            for (const file of readdirSync(topicDir)) {
+              if (!file.endsWith('.md')) continue
+              const base = file.slice(0, -3)
+              if (predicate(base)) found.push({ topic, file: join(topicDir, file), name: base })
+            }
+          }
+          return found
+        }
+        const exactMatcher = (base: string) => base === title || base.endsWith(`-${title}`)
+        let hits = roots.flatMap(root => collectDay(root, exactMatcher))
+        // **截断容忍**：`Sources` 里的长标题会被截断（实测 `…磺胺.md` 就是被截的），
+        // 精确匹配会漏。用标题前 20 字做前缀匹配，且**只接受唯一命中**——
+        // 多篇就当我们分不清，交给下面「不替你挑」那条路。
+        if (!hits.length && title.length > 20) {
+          const prefix = title.slice(0, 20)
+          const loose = roots.flatMap(root =>
+            collectDay(root, base => base.includes(`-${prefix}`) || base.startsWith(prefix)))
+          if (loose.length === 1) hits = loose
+        }
+        if (!hits.length) {
+          return `(${date} 的原文里没找到标题为「${title}」的文章；`
+            + '已查 biz-daily 与 Vault 的 Sources 两处。确认标题是否完整（要「## 来源」段里那一整串），'
+            + '或先用 get_daily_report 看那天的清单)'
+        }
+        // **多篇时不替用户挑**：同名标题可能来自不同公众号，挑一个就是把选择当成了事实
+        if (hits.length > 1) {
+          return `(${date} 里有 ${hits.length} 篇同名/近名文章，**没替你挑**；`
+            + '用下面完整的来源名再查一次即可选定：)\n'
+            + hits.map(h => `· ${h.name}（${h.topic}）`).join('\n')
+        }
+        const raw = readFileSync(hits[0].file, 'utf8')
+        // 正文优先取 `## 正文` 标记之后（日报 md 的约定）；没有标记就整篇去掉 frontmatter
+        const bodyAt = raw.indexOf('## 正文')
+        let body = bodyAt >= 0 ? raw.slice(bodyAt + 5) : raw
+        if (bodyAt < 0 && body.startsWith('---')) {
+          const fmEnd = body.indexOf('\n---', 3)
+          if (fmEnd > 0) body = body.slice(fmEnd + 4)
+        }
+        body = body.trim()
+        const max = boundedToolInteger(args.max_chars, 4000, 12000, 'max_chars')
+        const head = `「${hits[0].name}」（${date} · ${hits[0].topic}，正文 ${body.length} 字）:\n`
+        return body.length > max
+          ? head + body.slice(0, max) + `\n…（已截断；全文 ${body.length} 字，需要更多可加 max_chars）`
+          : head + body
       }
       case 'get_sns': {
         HANDLED_TOOL_NAMES.add('get_sns')
@@ -1888,7 +2076,7 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
           const d = r.data!
           return `朋友圈统计: 总动态 ${d.totalPosts} 条, 发布过动态的好友 ${d.totalFriends} 人${d.myPosts != null ? `, 用户自己发过 ${d.myPosts} 条` : ''}`
         }
-        const limit = boundedToolInteger(args.limit, 10, 20)
+        const limit = boundedToolInteger(args.limit, 10, 20, 'limit')
         const r = await chatService.getSnsTimeline({ limit })
         if (!r.success || !r.timeline?.length) return r.error ? `(朋友圈查询失败: ${r.error})` : '(朋友圈暂无缓存数据)'
         return `最新 ${r.timeline.length} 条朋友圈:\n` + r.timeline.slice(0, limit).map((p: any) => {
@@ -2308,7 +2496,23 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
             total += 1
           }
         }
-        const hits = entries.filter(e => e.file.replace('.md', '').toLowerCase().includes(kw.toLowerCase()))
+        // **命中多个时要排序**（EXP-028）：下面只取 `hits[0]` 返回那一页 + 邻居，
+        // 而 `readdirSync` 给的是字母序。实测「机器学习」会选中「200个机器学习模型」
+        // （`2` 排在 `机` 前），而库里明明有精确同名的「机器学习」页——10 个中文查询里 6 个这样。
+        // 规矩：精确同名 > 更短（越短越泛）> 名字稳定序。
+        const kwLower = kw.toLowerCase()
+        const lengthOf = (e: { file: string }) => e.file.replace(/\.md$/, '').length
+        const hits = entries
+          .filter(e => e.file.replace('.md', '').toLowerCase().includes(kwLower))
+          .sort((a, b) => {
+            const an = a.file.replace('.md', '').toLowerCase()
+            const bn = b.file.replace('.md', '').toLowerCase()
+            const aExact = an === kwLower ? 0 : 1
+            const bExact = bn === kwLower ? 0 : 1
+            if (aExact !== bExact) return aExact - bExact
+            if (lengthOf(a) !== lengthOf(b)) return lengthOf(a) - lengthOf(b)
+            return an.localeCompare(bn)
+          })
         if (!hits.length) {
           // **只搜正文，不搜「来源」段。** 页面的来源段可能列 300+ 条文章标题（2026-09-27 那批
           // 改动之后就是这样），拿整个文件做包含判断，会把「某篇来源的**标题**里含这个词」报成
@@ -2377,7 +2581,8 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
         // **从命中的那一条线开始**（`hit.dir`）：同名概念两条线各一张，不指定起点的话
         // 永远走文章线那张 —— 而上面刚刚才告诉模型"另一条线也有这个概念"
         const { levels, truncated, missing } = conceptSubgraph(name, depth, 30, vaultDirs(), hit.dir)
-        const out = [`「${name}」概念页（${hit.where}知识库）${alsoNote}:`, page.slice(0, 2000)]
+        const out = [`「${name}」概念页（${hit.where}知识库）${alsoNote}:`,
+          stripFrontmatter(page).slice(0, 2000)]
         if (levels.length) {
           out.push('', depth > 1
             ? `—— 它周围的概念（${depth} 跳；「←」标出是从哪个概念连过来的）——`
@@ -2393,7 +2598,106 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
 想看某个分支可以单独查它）`)
         }
         if (missing) out.push(`（另有 ${missing} 个相关概念尚未建页，查不到）`)
+        // **原文锚点**（2026-12-01）：把「## 来源」段读出来，让"概念 → 原文"这条路能走通。
+        // 只给前 8 条 + 总数：来源段可能 300+ 条，全给会把上下文吃掉，也会淹掉上面的邻居。
+        // 措辞点明它们**是原文、能查全文**——不点明的话模型会当装饰性文字读过去。
+        const sources = sourceLinks(page)
+        if (sources.length) {
+          out.push('', `—— 这一页的原文来源（共 ${sources.length} 篇；要细节可拿标题/日期去查全文）——`)
+          for (const s of sources.slice(0, 8)) out.push(`· ${s}`)
+          if (sources.length > 8) out.push(`（另有 ${sources.length - 8} 篇，按日期或标题可以继续查）`)
+        }
         return out.join('\n')
+      }
+      case 'trace_concepts': {
+        HANDLED_TOOL_NAMES.add('trace_concepts')
+        const from = String(args.from || '').trim()
+        const to = String(args.to || '').trim()
+        if (!from || !to) return '(缺少 from / to 参数：两个概念名都要给)'
+        if (from === to) return `(「${from}」和它自己是同一个概念，没有路径可言)`
+        const maxHops = boundedToolInteger(args.max_hops, 3, 5, 'max_hops')
+        // **按需读页**：只读 BFS 真走到的那些页，不是把 4.8 万页全扫一遍。
+        // 实测 4.8 万页全量建图 1.5 s（热缓存）、查询亚毫秒；按需读只会更少——
+        // 所以这条路不需要额外的图数据库（EXP-023）。
+        const prev = new Map<string, string | null>([[from, null]])
+        const dirOf = new Map<string, string>()
+        let frontier: string[] = [from]
+        let found = false
+        for (let hop = 0; hop < maxHops && frontier.length && !found; hop += 1) {
+          const next: string[] = []
+          for (const cur of frontier) {
+            const pagePath = findConceptPage(cur, dirOf.get(cur))
+            if (!pagePath) continue
+            const curDir = dirname(pagePath)
+            for (const nb of relatedNames(pagePath)) {
+              if (prev.has(nb)) continue
+              prev.set(nb, cur)
+              dirOf.set(nb, curDir)
+              if (nb === to) { found = true; break }
+              next.push(nb)
+            }
+            if (found) break
+          }
+          frontier = next
+        }
+        if (!found) {
+          return `(在 ${maxHops} 跳内没找到「${from}」→「${to}」的路径；`
+            + '这不等于「没有关联」——只是这条链接链更长，可以用 max_hops 加深度)'
+        }
+        const chain: string[] = []
+        let cursor: string | null = to
+        while (cursor !== null) {
+          chain.unshift(cursor)
+          cursor = prev.get(cursor) ?? null
+        }
+        return `「${from}」到「${to}」的关联路径（${chain.length - 1} 跳，沿概念页的「相关概念」链接）:\n`
+          + chain.map((name, i) => `${i + 1}. ${name}`).join('\n')
+      }
+      case 'concept_bridges': {
+        HANDLED_TOOL_NAMES.add('concept_bridges')
+        const a = String(args.a || '').trim()
+        const b = String(args.b || '').trim()
+        if (!a || !b) return '(缺少 a / b 参数：两个概念名都要给)'
+        if (a === b) return `(「${a}」和它自己不需要找桥接)`
+        const maxHops = boundedToolInteger(args.max_hops, 2, 3, 'max_hops')
+        const dirOf = new Map<string, string>()
+        // 从一点出发、maxHops 内每个节点的最短距离（按需读页，不建全量图）
+        const distancesFrom = (start: string): Map<string, number> => {
+          const dist = new Map<string, number>([[start, 0]])
+          let frontier: string[] = [start]
+          for (let d = 0; d < maxHops && frontier.length; d += 1) {
+            const next: string[] = []
+            for (const cur of frontier) {
+              const pagePath = findConceptPage(cur, dirOf.get(cur))
+              if (!pagePath) continue
+              const curDir = dirname(pagePath)
+              for (const nb of relatedNames(pagePath)) {
+                if (dist.has(nb)) continue
+                dist.set(nb, d + 1)
+                dirOf.set(nb, curDir)
+                next.push(nb)
+              }
+            }
+            frontier = next
+          }
+          return dist
+        }
+        const da = distancesFrom(a)
+        const db = distancesFrom(b)
+        const common = [...da.keys()]
+          .filter(name => name !== a && name !== b && db.has(name))
+          .map(name => ({ name, x: da.get(name) as number, y: db.get(name) as number }))
+          .sort((p, q) => Math.max(p.x, p.y) - Math.max(q.x, q.y)
+            || (p.x + p.y) - (q.x + q.y) || p.name.localeCompare(q.name))
+        if (!common.length) {
+          return `(在 ${maxHops} 跳内没找到「${a}」和「${b}」的共同邻居；`
+            + '这不等于两者无关——可能只是路径更长，可以用 max_hops 加深度，'
+            + '或用 trace_concepts 看它们之间的直接路径)'
+        }
+        const top = common.slice(0, 10)
+        return `「${a}」和「${b}」的共同邻居 ${common.length} 个（各 ${maxHops} 跳内，按离两边都近排）:\n`
+          + top.map((c, i) => `${i + 1}. ${c.name}（到「${a}」${c.x} 跳 / 到「${b}」${c.y} 跳）`).join('\n')
+          + (common.length > top.length ? `\n（另有 ${common.length - top.length} 个未列出）` : '')
       }
       case 'answer_directly': {
         HANDLED_TOOL_NAMES.add('answer_directly')
@@ -2516,7 +2820,7 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
         HANDLED_TOOL_NAMES.add('list_contacts')
         await ensureDb()
         const keyword = String(args.keyword || '').trim()
-        const limit = boundedToolInteger(args.limit, 50, 200)
+        const limit = boundedToolInteger(args.limit, 50, 200, 'limit')
         const contacts = await chatService.listContacts(keyword || undefined, limit)
         if (!contacts.length) {
           return keyword
@@ -2548,14 +2852,14 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
         if (!pick) {
           return `(${want} 没有学习回顾。最近几份: ${files.slice(0, 3).map(f => f.slice(6, 16)).join(', ')})`
         }
-        const maxChars = boundedToolInteger(args.max_chars, 3000, 6000)
+        const maxChars = boundedToolInteger(args.max_chars, 3000, 6000, 'max_chars')
         const body = readFileSync(join(dir, pick), 'utf8')
         const date = pick.slice(6, 16)
         return `${date} 学习回顾:\n${body.slice(0, maxChars)}`
       }
       case 'get_concepts': {
         HANDLED_TOOL_NAMES.add('get_concepts')
-        const limit = boundedToolInteger(args.limit, 40, 120)
+        const limit = boundedToolInteger(args.limit, 40, 120, 'limit')
         const out: string[] = []
         for (const dir of vaultDirs()) {
           const line = dir.split(/[\\/]/).includes('Chat') ? '聊天线' : '文章线'
@@ -2660,7 +2964,7 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
         if (!isAllowedWeChatArticleUrl(url)) {
           return `(只接受 https 的 mp.weixin.qq.com 文章链接，拒绝抓取: ${url.slice(0, 60)})`
         }
-        const maxChars = boundedToolInteger(args.max_chars, 3000, 6000)
+        const maxChars = boundedToolInteger(args.max_chars, 3000, 6000, 'max_chars')
         // 逐跳复检：一次 302 就能把入口白名单绕过去
         const { status, html } = await fetchArticleHtml(url,
           { maxRedirects: 3, allowHop: isAllowedWeChatArticleUrl })
@@ -2684,7 +2988,7 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
         HANDLED_TOOL_NAMES.add('search_public')
         const keyword = String(args.keyword || '').trim()
         if (!keyword) return '(参数错误: 缺少 keyword)'
-        const limit = boundedToolInteger(args.limit, 8, 20)
+        const limit = boundedToolInteger(args.limit, 8, 20, 'limit')
         let html = ''
         try {
           const resp = await fetch(
