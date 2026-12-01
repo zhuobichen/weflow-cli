@@ -70,6 +70,10 @@
 | EXP-040 | 静默「return 空值」审计 | 2026-12-01 | 结论：97 处里抽空容器（{} / []）与高频脚本，抓到 **biz_daily.py 3 处**——日报会静默少「活跃会话/浏览记录/信息流」三段；已加 WARN，Python 1588 passed |
 | EXP-041 | export_chat_html.py 13 处逐个看 | 2026-12-01 | 结论：**12 处合理**（单个媒体/表情缺失），**1 处真问题**—— 读失败返回 {} → 覆盖写 → 丢条目（正是注释里 2026-10-13 那次事故的路径）；已加 WARN |
 | EXP-042 | 测试覆盖清单：24 个脚本从未被测试碰过 | 2026-12-01 | 结论：97 个脚本里 73 个被提到、**24 个没有**；其中 **10 个被 CLI 调用**（用户会碰）。抽最小的 manage_cache 判断为薄包装（核心 DatabaseCache 有测试），其余 9 个未逐个判断 |
+| EXP-043 | 给 `rag_chat` 补 9 条测试 | 2026-12-01 | 结论：`format_context` 的空结果必须带线路名（否则"这条线没有"被说成"知识库没有"是事实性错误）；**测试当场抓到我写错断言**（`article` vs `公众号文章`） |
+| EXP-044 | 给 `chat_report` 补 8 条测试 | 2026-12-01 | 结论：钉住 `has_tasks` 的"每条只取前 100 字"这个不显然的边界；时区测试抓到我算错（86400-1 是 01-02 不是 01-01） |
+| EXP-045 | 用户视角核对 `check` 与 `safety` 声明 | 2026-12-01 | 结论：`check` 的输出诚实（版本未知不瞎猜），`safety` 与 `docs/MCP.md:186` 一致——文档自己记着"这行以前写错了"；**没找到缺陷** |
+| EXP-046 | 补 `opinion_timeline` / `generate_review` 测试 | 2026-12-01 | 结论：11 条（5+6），钉住 frontmatter 解析 / 四种跳过规则 / 摘要截断；Python 1605 → 1616 passed。踩坑：heredoc 里的 `\n` 被 JSON 层吃成真换行，改用 write 工具 + `chr(10)` 拼 |
 
 ---
 
@@ -2719,4 +2723,55 @@ python -m pytest test/chat_report_test.py -q
 ```
 node --import tsx bin/weflow-cli.ts check
 node --import tsx bin/weflow-cli.ts capabilities --json    # 看 safety 段
+```
+
+---
+
+## EXP-046 · 补 `opinion_timeline` / `generate_review` 测试（11 条）2026-12-01
+
+**动机**：EXP-042 清单里剩下的脚本中，这两个有可测的纯逻辑（其余 `annual_report` /
+`replay` 要构造 SQLCipher 夹具库，成本高一个量级）。
+
+### 一、钉住什么
+
+| 脚本 | 条数 | 钉的 |
+|---|---|---|
+| `opinion_timeline.parse_md` | 5 | frontmatter 解析、引号去除、无 frontmatter 仍找摘要、摘要截 200、坏文件返回 `None`（不毁整条时间线） |
+| `generate_review.scan_today_articles` | 6 | 日期目录不存在、README.md 跳过、`.` 开头跳过、无 frontmatter 跳过、摘要截 300、正常一条 |
+
+`scan_today_articles` 的 `source` 可注入，所以用临时目录造夹具，不碰真实 `output/`。
+
+### 二、踩到一个"转义被吃了"的坑
+
+第一版是用 bash heredoc 写测试文件：
+
+```
+python - <<'PY'
+content = '''... '---\ntitle: 甲\n' ...'''
+PY
+```
+
+本以为 `<<'PY'` 不解释，`\n` 会原样进文件。**实际报 SyntaxError**——因为 **tool call 的 JSON
+层先把 `\\n` 解成了 `\n`**，于是 Python 三引号里的 `\n` 变成**真换行**，字符串就断了。
+
+修法两条，这次都用上了：
+
+1. 测试文件改用 **`write` 工具**直接写（不经 shell，没有转义层）；
+2. 构造多行文本用 **`NL = chr(10)`** 拼接，不再依赖字面 `\n`。
+
+这条与 AGENTS.md 里"Python heredoc 会把 `\n` 变成真换行"是同一个坑的另一面。
+
+### 三、验证与版本
+
+- 两个测试文件：**5 + 6 = 11 passed**
+- Python 全量：**1605 → 1616 passed / 3 skipped**
+- `ARCHITECTURE.md` 计数：259→261 文件 / 110→112 Python（`architecture-counts` 4/4）
+- **Agent 版本不 bump**（只加测试）
+
+**边界**：`annual_report` / `replay`（各 800 行）仍未测，它们的取数入口要构造 SQLCipher 库，
+是另一个成本档位；`leads` / `sync_weread` / `linux_capture` 未逐个看。
+
+**复现**：
+```
+python -m pytest test/opinion_timeline_test.py test/generate_review_test.py -q
 ```
