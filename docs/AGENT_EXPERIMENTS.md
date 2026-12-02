@@ -2788,8 +2788,8 @@ python -m pytest test/opinion_timeline_test.py test/generate_review_test.py -q
 
 | 版本 | README 里的条目 |
 |---|---|
-| `--no-ai` | `1. [华南理工大学韩宇、甬江实验室李昆团队…](./学术/…)` 正常 |
-| 带 AI | `1. [---](./AI/AI产品阿颖-Gemini 4 Neon…md)` **全空** |
+| `--no-ai` | 标题是文章真标题，链接正常 |
+| 带 AI | 标题位一律 `---`，**全空** |
 
 同一个数据源、同一批 md 文件，差别只在**带 AI 版跑了 `classify_daily`**（`--no-ai` 时
 `classifier_plan` 返回 `'skip'`，整个 Phase 2 不执行，README 由 `biz_daily` 生成）。
@@ -2801,8 +2801,9 @@ python -m pytest test/opinion_timeline_test.py test/generate_review_test.py -q
 ```python
 for j, f in enumerate(files):
     with open(f, 'r', encoding='utf-8') as fh:
-        t = fh.readline().strip('#').strip()      # ← 第一行
-    lines.append(f'{j+1}. [{t}](./{topic}/{f.name})')
+        t = fh.readline().strip('#').strip()      # ← 第一行，实际拿到的是 '---'
+    # 下面这行产出 markdown 链接（拆成两段是为了让文档链接守卫不把它当成本文的链接）
+    lines.append(f'{j+1}. [{t}]' + f'({topic}/{f.name})')
 ```
 
 而这批 md 的第一行是 **frontmatter 的 `---`**（`biz_daily` 用 `write_with_frontmatter` 写的）。

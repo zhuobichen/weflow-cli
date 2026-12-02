@@ -1,0 +1,81 @@
+# 命令参考
+
+完整命令表。**这一页是索引，不是手册**：参数、边界和排障步骤在 [OPERATIONS.md](../OPERATIONS.md)，
+每条命令也可以直接 `weflow-cli <命令> --help`。
+
+> 从 [README](../README.md) 搬过来的——README 只留「最常做的十几件事」，
+> 完整清单放这里，免得首屏被 70 行表格淹掉。
+
+## 环境与配置
+
+| 目标 | 命令 |
+| --- | --- |
+| 检查环境与配置 | `weflow-cli check` · `check --report`（脱敏结论）· `weflow-cli config show` |
+| 一条命令装 Python 依赖 | `weflow-cli setup`（建自管的 `~/.weflow-cli/venv`） |
+| 初始化或手动指定路径 | `weflow-cli init [--path <目录>]` |
+| 版本与能力清单 | `weflow-cli capabilities --json` |
+
+## 聊天记录
+
+| 目标 | 命令 |
+| --- | --- |
+| 浏览 | `weflow-cli sessions` · `messages <联系人>` · `contacts` |
+| 导出 | `weflow-cli export <联系人> <json\|txt\|html\|excel\|markdown>` |
+| 同步检查点 | `weflow-cli sync run <联系人> --since <日期>` · `sync status` · `sync verify` · `sync cursor-probe`（离稳定增量游标还差什么） |
+| 媒体精确定位 | `weflow-cli media --md5 <前缀>` · `--type image\|file\|video`（读 `hardlink.db`，md5 直接对到本地路径，不扫目录） |
+| 联系人头像 | `weflow-cli avatar <联系人>` · `avatar --list` · `avatar --all`（读 `head_image.db`，头像本体在库里，清理缓存不丢） |
+| 总结与报告 | `weflow-cli report` · `annual-report` · `todos` |
+
+## 关系与回顾（只读本地库，不联网、不调模型）
+
+| 目标 | 命令 |
+| --- | --- |
+| 谁在等我回话 | `weflow-cli awaiting --dry-run` · `awaiting --yes` |
+| 帮我起草回复（默认只出文字） | `weflow-cli draft <联系人> --dry-run` · `--yes`（**只有** `--pick N --send --yes` 会真的替你发出去；两步缺一不可） |
+| 关系温度 | `weflow-cli bonds`（谁在冷却、谁在变热、谁只有微信这一条线） |
+| 我说过要给谁做什么 | `weflow-cli promises --days 180`（带回原话与后续证据，规则判定） |
+| 聊天里的生意线索 | `weflow-cli leads --days 60 --min-score 4`（报价/采购/合作/需求信号，带原话与「我回过没有」） |
+| 那年今日 | `weflow-cli today --years 1,3,5` |
+| 人脉图谱 | `weflow-cli network --groups` · `--with <名字>`（共同群）· `--intro <名字>`（谁能引荐） |
+| 某号观点演变 | `weflow-cli timeline --list` · `--source <公众号名>` |
+| 关系网络时间重放 | `weflow-cli replay`（按月展开，可播放的单文件 HTML；看哪条边断了，不只是图变大） |
+| 红包与转账流水 | `weflow-cli ledger --days 365`（读 `general.db`；红包表无时间/金额列，只给先后与原始状态，不翻译语义） |
+| 本机判断层 | `weflow-cli decide --request <file> --dry-run` · `--yes` |
+
+## 公众号与阅读
+
+| 目标 | 命令 |
+| --- | --- |
+| 日报与阅读器 | `weflow-cli daily` · `daily-server` · `review` |
+| 只看不调模型 | `weflow-cli daily --no-ai` |
+| 朋友圈缓存 | `weflow-cli sns timeline` · `sns users` · `sns stats` |
+| 微信读书 | `weflow-cli weread shelf` · `notes` · `search` · `stats`（key 从 https://weread.qq.com/r/weread-skills 拿） |
+| 微信收藏 | `weflow-cli fav list` · `fav export markdown` · `fav set-key` |
+
+## 知识库与 AI
+
+| 目标 | 命令 |
+| --- | --- |
+| 知识库 | `weflow-cli vault` · `wiki` · `search <query>` · `chat`（语义检索需先 `config set dashscopeApiKey`；`search --phrase <词> --line all` 连语音转写一起搜） |
+| 概念图谱 | `weflow-cli wiki graph --open`（3D）· `--flat`（2D）· `--min-degree N` · `--line wiki\|chat` |
+| 第二大脑助手 | `weflow-cli assistant start` · `status` · `log` · `stop` |
+| 本机面板 | `weflow-cli panel`（悬浮窗；`--status` 只看状态，`--ask "…"` 在命令行里问） |
+| AI 编辑器集成 | `weflow-cli mcp-config` |
+| 助手评测 | `weflow-cli assistant eval --repeats N --json` |
+
+## QQ 聊天导入
+
+```powershell
+weflow-cli import qchat <qchat导出>
+weflow-cli import list
+weflow-cli import show <会话>
+```
+
+之后 `chat-notes --source qq` 产知识卡、`search-index --include-imports` 进搜索。
+
+## 看某个命令的完整参数
+
+```powershell
+weflow-cli export --help
+weflow-cli daily --help
+```

@@ -73,6 +73,8 @@ scripts/regen_wsl_keys.mjs
 !docs/SYNC_CONTRACT.md
 !docs/NEXT_ACTIONS.md
 !docs/POSITIONING.md
+!docs/COMMANDS.md
+!docs/FAQ.md
 !docs/DEEPSEEK_V4_FLASH施工文档.md
 !docs/JEV应用施工文档.md
 .DS_Store

@@ -18,13 +18,29 @@ purpose** - a hand-written "latest is X" is exactly the claim that goes stale he
 
 All notable user-facing changes are recorded here. This project follows [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- **README 重构：从说明书变回门面。** 中文 21,819 → 5,680 字符，英文 36,107 → 9,518（都 -74%），
+  中英结构逐节对齐（163 行 / 10 个二级标题 / 48 行表格）。
+  - **首屏**：第一行就是「把微信变成你的本地第二大脑」+ 四件事 + 导航链接，不再是 21 行
+    诗句和徽章；诗句移到文末作为收尾。
+  - **去重**：原来有**四份重叠的能力清单**（开头的四件事表、效果一览的代码块、
+    「你可以做什么」11 行表、常用命令 73 行表），现在合并成一张「你想做的事 → 命令」表。
+  - **内容搬家而不是删除**：完整命令表 → [docs/COMMANDS.md](docs/COMMANDS.md)，
+    问答（导出怎么做、4.x 能不能读、要不要 root）→ [docs/FAQ.md](docs/FAQ.md)，
+    安装排障细节 → OPERATIONS.md。
+  - **新增「与同类工具怎么选」对比表**（Moect / WeFlow），并如实写出自己的短板（没有 GUI、
+    macOS 未验证）。
+  - 修 `docs/AGENT_EXPERIMENTS.md` 与 CHANGELOG 里的示例文本——它们含 `](./xxx.md)` 形状，
+    会被 `test/doc-links.test.ts` 当成真链接而报死链。
+
 ## 1.24.1
 
 > 验证过的微信：沿用上一版（本版不涉及微信数据读取机制的变更）
 
 - **修日报 README 的标题全空**：`classify_daily` 重建 README 时用 `fh.readline()` 取第一行
-  当标题，而这批 md 的第一行是 frontmatter 的 `---`，于是每个条目都变成
-  `1. [---](./AI/xxx.md)`——**一份 968 篇的日报，968 个条目的标题全丢**，用户没法从索引
+  当标题，而这批 md 的第一行是 frontmatter 的 `---`，于是每个条目的标题位都变成 `---`（后面跟着
+  文件链接）——**一份 968 篇的日报，968 个条目的标题全丢**，用户没法从索引
   看出哪篇是哪篇。改为：frontmatter 的 `title` → 正文第一个 `# ` → 文件名。
   实测（服务器重跑后处理）：`[---]` 计数从 968 降到 **0**。
 
