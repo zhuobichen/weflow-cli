@@ -18,6 +18,16 @@ purpose** - a hand-written "latest is X" is exactly the claim that goes stale he
 
 All notable user-facing changes are recorded here. This project follows [Semantic Versioning](https://semver.org/).
 
+## 1.24.1
+
+> 验证过的微信：沿用上一版（本版不涉及微信数据读取机制的变更）
+
+- **修日报 README 的标题全空**：`classify_daily` 重建 README 时用 `fh.readline()` 取第一行
+  当标题，而这批 md 的第一行是 frontmatter 的 `---`，于是每个条目都变成
+  `1. [---](./AI/xxx.md)`——**一份 968 篇的日报，968 个条目的标题全丢**，用户没法从索引
+  看出哪篇是哪篇。改为：frontmatter 的 `title` → 正文第一个 `# ` → 文件名。
+  实测（服务器重跑后处理）：`[---]` 计数从 968 降到 **0**。
+
 ## 1.24.0
 
 > 验证过的微信：沿用上一版（本版不涉及微信数据读取机制的变更）

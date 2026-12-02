@@ -74,6 +74,7 @@
 | EXP-044 | 给 `chat_report` 补 8 条测试 | 2026-12-01 | 结论：钉住 `has_tasks` 的"每条只取前 100 字"这个不显然的边界；时区测试抓到我算错（86400-1 是 01-02 不是 01-01） |
 | EXP-045 | 用户视角核对 `check` 与 `safety` 声明 | 2026-12-01 | 结论：`check` 的输出诚实（版本未知不瞎猜），`safety` 与 `docs/MCP.md:186` 一致——文档自己记着"这行以前写错了"；**没找到缺陷** |
 | EXP-046 | 补 `opinion_timeline` / `generate_review` 测试 | 2026-12-01 | 结论：11 条（5+6），钉住 frontmatter 解析 / 四种跳过规则 / 摘要截断；Python 1605 → 1616 passed。踩坑：heredoc 里的 `\n` 被 JSON 层吃成真换行，改用 write 工具 + `chr(10)` 拼 |
+| EXP-047 | 日报 README 标题全是 `---` | 2026-12-02 | 结论：`classify_daily` 重建 README 时用 `fh.readline()` 取标题，而这批 md 第一行是 frontmatter 的 `---` → **整份日报条目全空**。**对照才发现**：`--no-ai` 那版标题正常（跳过 classify），带 AI 那版全 `---`。抽成 `extract_title_from_file`（frontmatter → `# ` → 文件名），5 条测试钉住 |
 
 ---
 
@@ -2775,3 +2776,64 @@ PY
 ```
 python -m pytest test/opinion_timeline_test.py test/generate_review_test.py -q
 ```
+
+---
+
+## EXP-047 · 日报 README 的标题全是 `---`（2026-12-02）
+
+**背景**：在 Linux 服务器上重登微信后生成 2026-12-01 的日报。第一次用 `--no-ai` 快速验证
+数据能读通，第二次带 AI 生成完整版。
+
+### 一、对照出来的 bug
+
+| 版本 | README 里的条目 |
+|---|---|
+| `--no-ai` | `1. [华南理工大学韩宇、甬江实验室李昆团队…](./学术/…)` 正常 |
+| 带 AI | `1. [---](./AI/AI产品阿颖-Gemini 4 Neon…md)` **全空** |
+
+同一个数据源、同一批 md 文件，差别只在**带 AI 版跑了 `classify_daily`**（`--no-ai` 时
+`classifier_plan` 返回 `'skip'`，整个 Phase 2 不执行，README 由 `biz_daily` 生成）。
+
+所以问题在 `classify_daily.py` 的 README 重建段。
+
+### 二、根因：读第一行当标题
+
+```python
+for j, f in enumerate(files):
+    with open(f, 'r', encoding='utf-8') as fh:
+        t = fh.readline().strip('#').strip()      # ← 第一行
+    lines.append(f'{j+1}. [{t}](./{topic}/{f.name})')
+```
+
+而这批 md 的第一行是 **frontmatter 的 `---`**（`biz_daily` 用 `write_with_frontmatter` 写的）。
+`readline()` 拿到 `---`，`.strip('#')` 不动它 → 每个条目都变成 `[---]`。
+
+**整份日报 968 个条目的标题全空**，用户没法从 README 看出哪篇是哪篇。
+
+### 三、修复
+
+抽成一个函数（原来逻辑埋在 `main()` 里，没法测）：
+
+```python
+def extract_title_from_file(content: str, stem: str = '') -> str:
+    # 优先 frontmatter 的 title，其次正文第一个 '# '，都没有才退回文件名
+```
+
+**测试** `test/classify_daily_title_test.py` 5 条，其中第一条就是钉死这个 bug：
+`extract_title_from_file('---\ntitle: 真标题\n---\n…')` 必须返回 `真标题`，且**不能**返回 `---`。
+
+### 四、验证
+
+- 本地：5 passed；Python 全量 **1621 passed / 3 skipped**
+- **服务器实跑**：打补丁后重跑 `daily --date 2026-12-01` 的后处理（0.7 分钟），
+  拉回 975 个文件，`Select-String '\[---\]'` 计数 **0**
+
+### 五、这条的教训
+
+**两次生成的差异本身就是诊断工具**：`--no-ai` 正常 / 带 AI 不正常，直接把范围缩小到
+`classify_daily`。如果只看带 AI 那一版，会以为"日报功能坏了"，而不是"重建 README 那一行读错了行"。
+
+**Agent 版本**：无改动，**不 bump**（改的是日报脚本，不是 Agent 行为）。
+
+**边界**：修的是 README 的**标题取自哪里**；`classify_daily` 的其它步骤（广告清洗、深度摘要、
+行动建议）没动，也没测。

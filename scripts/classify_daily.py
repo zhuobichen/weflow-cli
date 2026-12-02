@@ -161,6 +161,31 @@ def extract_tags_from_file(content: str) -> list[str]:
     return fm.get('tags', [])
 
 
+def extract_title_from_file(content: str, stem: str = '') -> str:
+    """从一篇文章的 md 文本里取标题（EXP-047）。
+
+    **不能取第一行**：这些 md 以 frontmatter 的 `---` 开头，而重建 README 的代码原来写的是
+    `fh.readline().strip('#').strip()`，拿到的是 `---`，于是 README 里每个条目都变成
+    `1. [---](./AI/xxx.md)`——整份日报的标题全空，条目没法点开看是哪篇。
+
+    所以：优先 frontmatter 的 `title`，其次正文第一个 `# `，都没有才退回文件名。
+    """
+    title = ''
+    body = content
+    try:
+        fm, body = parse_frontmatter(content)
+        if fm.get('title'):
+            title = str(fm['title']).strip()
+    except Exception:
+        pass
+    if not title:
+        for line in body.splitlines():
+            if line.startswith('# '):
+                title = line[2:].strip()
+                break
+    return title or stem
+
+
 def _deep_summary_one(idx: int, fpath, total: int, engine, api_key: str) -> bool:
     """给一篇打深度解析。返回是否成功。
 
@@ -432,7 +457,8 @@ def main():
         lines.append('')
         for j, f in enumerate(files):
             with open(f, 'r', encoding='utf-8') as fh:
-                t = fh.readline().strip('#').strip()
+                content = fh.read()
+            t = extract_title_from_file(content, f.stem)
             lines.append(f'{j+1}. [{t}](./{topic}/{f.name})')
         lines.append('')
 
