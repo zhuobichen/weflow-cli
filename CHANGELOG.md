@@ -18,6 +18,13 @@ purpose** - a hand-written "latest is X" is exactly the claim that goes stale he
 
 All notable user-facing changes are recorded here. This project follows [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- **扫描保存时补 `contactKey`/`contactSalt`。** 联系人库走的是独立密钥字段，**不查 `dbKeyMap`**；
+  少了这两个，`contacts` 的昵称与 `sessions` 的显示名会静默退回成 wxid / 群 id，
+  MCP 侧按群名检索随之全部失效。现在 `dbkey --scan --save`（以及 `init` 的扫描兜底）
+  会用 contact.db 的盐从扫描结果里取钥匙一并写入。
+
 ## 1.24.4
 
 > 验证过的微信：4.2.1.11（2026-12-03，维护者机器 T3：26/26 库扫描命中 + 逐库只读实开读表成功）。

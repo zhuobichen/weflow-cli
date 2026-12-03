@@ -3397,6 +3397,21 @@ function applyScannedKeys(r: any): number {
       if (existsSync(contact)) configService.set('contactDbPath', contact)
     }
   }
+  // 联系人库走的是 contactKey/contactSalt 这条独立路径，**不查 dbKeyMap**：
+  // 少了这两个字段，contacts 与 sessions 的昵称会静默退回成 wxid/群 id。
+  if (!configService.get('contactKey') || !configService.get('contactSalt')) {
+    const contactPath = configService.get('contactDbPath')
+    if (contactPath && existsSync(contactPath)) {
+      try {
+        const salt = readFileSync(contactPath).subarray(0, 16).toString('hex')
+        const key = (r.keys as Record<string, string>)[salt]
+        if (key) {
+          configService.set('contactSalt', salt)
+          configService.set('contactKey', key)
+        }
+      } catch { /* 读不到库头就交给后面的命令自己报 */ }
+    }
+  }
   return count
 }
 
@@ -3439,32 +3454,10 @@ program
           process.exit(1)
         }
         if (opts.save && r.keys && typeof r.keys === 'object') {
-          // 只存 {盐: 密钥}，读库时 derive_database_key 按 salt 精确命中；不命中就退回 passphrase
-          configService.set('dbKeyMap', JSON.stringify(r.keys))
-          console.log(chalk.gray(`  已写入配置 dbKeyMap（${Object.keys(r.keys).length} 个库的密钥，lock: 加密）`))
-          // NT 分支要求 ntKey/ntSalt 存在才走；全新机器上它们通常是空的。
-          // 用 message_0.db 那一组补位（已有值不覆盖），各分片的真实密钥仍由 dbKeyMap 提供。
-          if (r.primary && !configService.get('ntKey') && !configService.get('ntSalt')) {
-            configService.set('ntSalt', String(r.primary.salt))
-            configService.set('ntKey', String(r.primary.key))
-            console.log(chalk.gray('  已用 message_0.db 的密钥补上 ntKey/ntSalt（原来为空）'))
-          }
-          // 光有密钥还不够：NT 读库分支要求 ntDbPath 指向 message_0.db。
-          // init 从没成功过的机器上它通常是空的，这里按 dbPath + wxid 推出来。
-          if (!configService.get('ntDbPath')) {
-            const dbPath = configService.get('dbPath')
-            const wxid = configService.get('wxid')
-            if (dbPath && wxid) {
-              const msg0 = join(dbPath, wxid, 'db_storage', 'message', 'message_0.db')
-              if (existsSync(msg0)) {
-                configService.set('ntDbPath', msg0)
-                console.log(chalk.gray('  已把 ntDbPath 指向 message_0.db（原来为空）'))
-              }
-              const contact = join(dbPath, wxid, 'db_storage', 'contact', 'contact.db')
-              if (!configService.get('contactDbPath') && existsSync(contact)) {
-                configService.set('contactDbPath', contact)
-              }
-            }
+          const applied = applyScannedKeys(r)
+          console.log(chalk.gray(`  已写入配置 ${applied} 个库的密钥（dbKeyMap，lock: 加密）`))
+          if (configService.get('contactKey')) {
+            console.log(chalk.gray('  已补上联系人库密钥（原来为空）'))
           }
         }
         console.log(chalk.green(`✓ 扫描到密钥（${r.path}）`))

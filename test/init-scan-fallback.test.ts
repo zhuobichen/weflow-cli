@@ -60,3 +60,20 @@ test('scanKeysViaMemory 失败时带回真实原因，不许吞成 null', () => 
   assert.ok(catchBody.includes('pythonFailureMessage'), 'spawn 级失败（缺 Python 等）没有翻译成可读原因')
   assert.ok(catchBody.includes('ok: false'), '失败返回不带 ok:false，调用方会当成"没扫到"而不是"没跑成"')
 })
+
+test('扫到的密钥要补 contactKey/contactSalt，否则昵称静默退回 wxid', () => {
+  // 联系人库走 contactKey/contactSalt 这条独立路径，**不查 dbKeyMap**。
+  // 少了这两个字段：contacts 的"昵称/备注"、sessions 的昵称都会变成 id，
+  // 而 MCP 侧按群名检索就全部失效——没有任何报错，只有 silient 的降级。
+  const fn = BIN.slice(BIN.indexOf('function applyScannedKeys'))
+  assert.ok(fn.includes("configService.set('contactKey'"), '没有补 contactKey：昵称会退回成 wxid')
+  assert.ok(fn.includes("configService.set('contactSalt'"), '没有补 contactSalt')
+  assert.ok(fn.includes('contactDbPath'), 'contact 路径没参与推导')
+})
+
+test('dbkey --scan --save 复用 applyScannedKeys，不另写一份', () => {
+  const start = BIN.indexOf("if (opts.save && r.keys && typeof r.keys === 'object')")
+  assert.ok(start > 0)
+  const window = BIN.slice(start, start + 400)
+  assert.ok(window.includes('applyScannedKeys'), '保存逻辑又被写成内联块：两处会漂移')
+})
