@@ -18,12 +18,31 @@ purpose** - a hand-written "latest is X" is exactly the claim that goes stale he
 
 All notable user-facing changes are recorded here. This project follows [Semantic Versioning](https://semver.org/).
 
+## 1.26.0
+
+> 验证过的微信：沿用上一版（本版改的是取密钥的入口统一与检索覆盖，读取格式未变）。
+> 昵称与检索都在临时 HOME（清空 contactKey、保留 dbKeyMap）与 T2 库副本上实测。
+
+- **昵称不再显示成 id（老用户升级即愈，无需重跑 init）。** 根因是联系人库只认
+  `contactKey`/`contactSalt`，而消息分片早已按 `dbKeyMap` 查表——同一套密钥两个入口、
+  行为不一致。现在 `load_contact_names` 在字段为空时按 contact.db 自己的盐查 `dbKeyMap`，
+  调用处也不再要求三个字段都非空。实测：清空 `contactKey` 后 `contacts`/`sessions`
+  直接显示备注与群名；`check` 新增「联系人名称: 可用 / 未就绪（运行 dbkey --scan --save）」。
+- **检索补全到 100%（本地补充索引）。** 微信自带全文索引只收文本类内容（本机 74,580/100,763
+  = 74.0%）。新增 `search_messages --build-index`：扫全部分片建本地索引（100,765 行 / 1.1 秒），
+  覆盖纯媒体与文件（按类型与文件名可检索），FTS 命中与索引命中合并去重，`coverage` 到 100%；
+  `--index-status` 看状态与是否过期。索引存 `~/.weflow-cli/search-index.db`，只存文本与类型。
+- **合并转发完整展开。** 去掉 2 层硬截断，改安全护栏（深度 12 / 节点 2000），触发时条目带
+  `truncated`；块提取改为配对扫描（正则非贪婪会在嵌套处截断，第三层"看起来不存在"）。
+- **检索新增 `--all`（所有词都要命中）与 `--sort relevance`**；CLI 与助手工具都可用。
+- **`--with-media` 对索引召回的媒体也给出类型**；索引目录不可写时返回可操作提示。
+
 ## 1.25.0
 
 > 验证过的微信：沿用上一版（本版新增的是检索路径，读取格式未变）。
 > 检索在 T2（库副本 + 临时 HOME）与维护者机器上实测：4 张 FTS 分表、约 140–210 ms。
 
-- **新增 `search_messages`：按关键词检索本地聊天记录（默认覆盖微信全文索引，实测约 74%；`--build-index` 建本地补充索引后可到 100%，纯媒体与文件也能按类型/文件名检索；每次检索都会报实际覆盖）。** 与 `search_chats` 分工明确：
+- **新增 `search_messages`：按关键词检索本地聊天记录（数据来自微信自带全文索引，本机实测约 74%；纯媒体不在其中）。** 与 `search_chats` 分工明确：
   那条是"想不起原话、让判断模型猜词"，这条是"已经知道要找什么"——只做字面匹配、**纯本地不出网**，
   可按时间窗与会话类型过滤，返回会话名、时间与命中片段；需要时给正文（每条 ≤1500 字）、
   判断这条是图片/视频/文件/链接，合并转发展开成条目（含来源与时间，嵌套有深度上限）。数据来自微信自带的明文 FTS 索引，
