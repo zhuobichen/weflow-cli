@@ -327,30 +327,56 @@ def scan(pid, db_paths, time_budget=120.0, progress=None):
 def resolve_db_storage(explicit='', cfg=None):
     """从显式参数或配置推出 db_storage 目录。返回 (path | None, error)。
 
-    接受三种形态：db_storage 本身 / 账号目录 / xwechat_files 根。
-    账号目录**按"里面有没有 db_storage"认，不按 wxid_ 前缀认**——自定义微信号的
-    目录名不是 wxid_*，按前缀 glob 会在这类账号上直接推空；旧写法还假设 dbPath
-    的父目录下必有 xwechat_files，自定义数据目录（init --path / 客户端自报）
-    同样推空。两条叠加就是 issue #9/#13 第二轮"内存扫描也没命中: 未知原因"
-    的来源：脚本在这里就 exit 1，根本没扫内存。
+    不要求任何标准目录名/标准位置，按**结构**认：
+    - db_storage 本身，或它里面的任意子目录 / .db 文件（向上找 db_storage 祖先）
+    - 账号目录（里面有 db_storage；目录名不必是 wxid_*，自定义微信号就长这样）
+    - 数据根（里面有账号目录；名字不必叫 xwechat_files，位置任意盘任意深度）
+    - 根的上一级（再往下找一层，如 D:\\...\\Wechat 而不是 ...\\Wechat\\xwechat_files）
+    多账号时按配置 wxid 精确选中。
+
+    旧写法只认 `wxid_*` 前缀 + 默认布局，自定义微信号/自定义数据目录上直接推空，
+    脚本没扫内存就 exit 1 —— issue #9/#13 第二轮"内存扫描也没命中: 未知原因"
+    的来源。
     """
     cfg = cfg if cfg is not None else {}
+
+    def accounts_under(p):
+        try:
+            return sorted(c for c in p.iterdir()
+                          if c.is_dir() and (c / 'db_storage').is_dir())
+        except OSError:
+            return []
 
     def from_root(root):
         if not root:
             return None
         p = pathlib.Path(root)
+        if p.is_file():
+            p = p.parent
         if not p.is_dir():
             return None
-        if p.name == 'db_storage':
-            return p
+        # 指到库内（message/ 或某个 .db）：向上找 db_storage 祖先，最多 6 层
+        # （与 nt_decrypt._normalize_nt_root 的同款上限）
+        cur = p
+        for _ in range(6):
+            if cur.name == 'db_storage' and cur.is_dir():
+                return cur
+            parent = cur.parent
+            if parent == cur:
+                break
+            cur = parent
         if (p / 'db_storage').is_dir():
             return p / 'db_storage'
-        try:
-            accts = sorted(c for c in p.iterdir()
-                           if c.is_dir() and (c / 'db_storage').is_dir())
-        except OSError:
-            return None
+        accts = accounts_under(p)
+        if not accts:
+            # 再往下一层：给的可能是根的父目录。收集所有子目录里的账号，
+            # 让 wxid 偏好跨多个根仍然生效。
+            try:
+                children = sorted(c for c in p.iterdir() if c.is_dir())
+            except OSError:
+                children = []
+            for c in children:
+                accts.extend(accounts_under(c))
         if not accts:
             return None
         wxid = str(cfg.get('wxid') or '')
@@ -364,8 +390,8 @@ def resolve_db_storage(explicit='', cfg=None):
         got = from_root(explicit)
         if got:
             return got, ''
-        return None, ('找不到 db_storage（--db-storage 应指向 db_storage、账号目录'
-                      '或 xwechat_files 根，且其中要有账号库目录）')
+        return None, ('找不到 db_storage（--db-storage 可指向 db_storage、账号目录、'
+                      '数据根或它们的上下级目录，其中要有 <账号>/db_storage 结构）')
 
     got = from_root(cfg.get('dbPath'))
     if got:
@@ -385,7 +411,7 @@ def resolve_db_storage(explicit='', cfg=None):
 def main():
     ap = argparse.ArgumentParser(description='扫微信进程内存提取数据库密钥（不依赖 Hook）')
     ap.add_argument('--db-storage', default='',
-                    help='db_storage / 账号目录 / xwechat_files 根（默认从配置推）')
+                    help='db_storage / 账号目录 / 数据根或其上下级目录（默认从配置推）')
     ap.add_argument('--time-budget', type=float, default=120.0, help='扫描时间上限（秒）')
     ap.add_argument('--show-key', action='store_true', help='完整打印密钥（默认打码）')
     ap.add_argument('--json', action='store_true')

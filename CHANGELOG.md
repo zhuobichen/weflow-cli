@@ -29,8 +29,9 @@ All notable user-facing changes are recorded here. This project follows [Semanti
   只认 `wxid_*` 前缀的账号目录、且假设数据目录在默认布局下——**自定义微信号**
   （目录名不是 `wxid_*`）或**自定义数据目录**（如 `D:\...\Wechat\xwechat_files`）
   的机器上直接推空、脚本没扫内存就退出。现在：
-  - 路径解析接受 db_storage / 账号目录 / xwechat_files 根三种形态，账号按
-    "里面有没有 db_storage"认，多账号时按配置 wxid 精确选中；
+  - 路径解析按**结构**认，不要求标准目录名/位置：db_storage 本身或其内部子目录/`.db`
+    文件（向上找祖先）、账号目录、数据根（名字不必叫 `xwechat_files`）、根的上一级
+    （向下找一层）都能解析；多账号时按配置 wxid 精确选中；
   - CLI 把 init 已写好的 `dbPath + wxid` 显式传给脚本（`--db-storage`），不再依赖脚本自推；
   - 脚本失败的真实原因（找不到 db_storage / 没有 Weixin.exe / 没有候选通过校验）
     会原样出现在 init 与 sns capture-key 的输出里，**不再是"未知原因"**——

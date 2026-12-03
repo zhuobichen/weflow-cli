@@ -138,6 +138,44 @@ class ResolveDbStorageTest(unittest.TestCase):
         self.assertIsNone(got)
         self.assertTrue(err)
 
+    def test_nonstandard_root_name_works(self):
+        """根不叫 xwechat_files 也认——按结构（<账号>/db_storage），不按名字。"""
+        odd_root = pathlib.Path(self._tmp.name) / '随便什么名字'
+        storage = odd_root / 'my_custom_id' / 'db_storage'
+        storage.mkdir(parents=True)
+        got, err = ds.resolve_db_storage('', {'dbPath': str(odd_root)})
+        self.assertEqual(got, storage)
+        self.assertEqual(err, '')
+
+    def test_path_inside_db_storage_walks_up(self):
+        """init --path 可以指到 message/ 甚至某个 .db：向上找 db_storage 祖先。"""
+        storage = self._acct('wxid_abc123')
+        msg_dir = storage / 'message'
+        msg_dir.mkdir()
+        db_file = msg_dir / 'message_0.db'
+        db_file.write_bytes(b'fake')
+        for inside in (msg_dir, db_file):
+            got, err = ds.resolve_db_storage(str(inside), {})
+            self.assertEqual(got, storage, '形态 %s 没解析对' % inside)
+            self.assertEqual(err, '')
+
+    def test_parent_of_root_descends_one_level(self):
+        """dbPath 指到根的上一级（D:\\...\\Wechat 而非 ...\\xwechat_files）也要能推。"""
+        storage = self._acct('wxid_abc123')
+        got, err = ds.resolve_db_storage('', {'dbPath': str(self.root.parent)})
+        self.assertEqual(got, storage)
+        self.assertEqual(err, '')
+
+    def test_wxid_preference_across_multiple_roots(self):
+        """根的父目录下有多个根时，wxid 偏好要跨根生效，不能拿到第一个就停。"""
+        self._acct('aaa_other')  # root 里排序靠前的别人
+        other_root = self.root.parent / 'another_root'
+        mine = other_root / 'dragon_custom_id_123' / 'db_storage'
+        mine.mkdir(parents=True)
+        got, _ = ds.resolve_db_storage('', {'dbPath': str(self.root.parent),
+                                            'wxid': 'dragon_custom_id_123'})
+        self.assertEqual(got, mine)
+
 
 if __name__ == '__main__':
     unittest.main()
