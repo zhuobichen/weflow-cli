@@ -302,6 +302,17 @@ npm view weflow-cli version --registry=https://registry.npmjs.org  # 用官方�
   装进了 `~\package.json` 那层（用户主目录恰好有一份 sql.js 的旧 manifest）。冒烟目录必须自带
   一份 `{"name":"wf-smoke","private":true}`；误装用 `npm uninstall --no-save weflow-cli --prefix ~`
   清掉（实测 removed 485 packages，原依赖无损）。
+- **1.24.4 的出处核过了（2026-12-03，发布当天）**：扫描补全到全部库（口令派生兜底 +
+  去掉 40 库截断 + 未覆盖按名报告）。
+  1. 本地 `npm pack` 的 shasum = `77c862277846044d0724cbd4113d6c776a94c6ab`，与**两个源**上
+     `weflow-cli@1.24.4` 的 `dist.shasum` **三者相同**；
+  2. 从官方源装进一个**自带 package.json 的空目录**，`cli.cjs --version` 答 `1.24.4`，
+     且装出来的 `scripts/dbkey_scan.py` 与仓库那份 **sha256 逐字节相同**；
+  3. 两个源都是 1.24.4：官方源约 **9 分钟**、镜像约 **11 分钟**（每 60 秒逐点采样）；
+  4. 版本号三处一起改，release-consistency 未红。
+  **tag 打在被发布的那个提交上**：`v1.24.4` → `eb870d5`（功能提交 `956883e`）。
+  GitHub Release 正文由 `## 1.24.4` 段机械切出（584 字符，未触及上限），建完是 **Latest**。
+  发布前 T3-维护者机器（微信 4.2.1.11）：扫描 26/26 命中，逐库只读实开读表 26/26 成功。
 
 ## 发布后
 
