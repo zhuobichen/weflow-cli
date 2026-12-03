@@ -26,6 +26,7 @@ WeChat only lets you scroll inside its own client. weflow-cli hands that data ba
 | --- | --- |
 | Export chat history (HTML / Markdown / JSON / TXT / Excel) | `weflow-cli export "Contact A" html` |
 | Read what someone said in a period | `weflow-cli messages "Contact A" -n 20` |
+| Find where something was said, across all chats | `weflow-cli search-messages -q "keyword" --since 30d` |
 | Who is waiting for my reply | `weflow-cli awaiting --dry-run` |
 | What I promised, and whether I followed through | `weflow-cli promises --days 180` |
 | Which relationships are cooling | `weflow-cli bonds` |

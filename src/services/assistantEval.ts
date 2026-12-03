@@ -648,6 +648,13 @@ export const EVAL_CASES: EvalCase[] = [
   // 这里不再复述 —— 两份写同一件事迟早分叉。
 
   {
+    id: 'search-messages-keyword',
+    category: 'routing',
+    // 关键词检索：用户已经知道要找什么，不该绕去"让判断模型猜词"的 search_chats
+    question: '在我的全部聊天记录里搜一下"研究生准入"，最近半年谁提过？',
+    expect: { mustCall: ['search_messages'], mustNotCall: ['search_chats'], maxTools: 6, toolBudget: 3 },
+  },
+  {
     id: 'format-for-wechat',
     category: 'routing',
     // 两个纯本地工具（不联网、不写盘），最便宜也最能看出路由：得先知道有哪些主题，再拿主题去排版
