@@ -23,7 +23,7 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 - **新增 `search_messages`：按关键词检索全部本地聊天记录。** 与 `search_chats` 分工明确：
   那条是"想不起原话、让判断模型猜词"，这条是"已经知道要找什么"——只做字面匹配、**纯本地不出网**，
   可按时间窗与会话类型过滤，返回会话名、时间与命中片段；需要时给正文（每条 ≤1500 字）、
-  判断这条是图片/视频/文件/链接，合并转发出条目预览。数据来自微信自带的明文 FTS 索引，
+  判断这条是图片/视频/文件/链接，合并转发展开成条目（含来源与时间，嵌套有深度上限）。数据来自微信自带的明文 FTS 索引，
   不需要解密消息分片；实测本机 4 个分表、约 200 ms。
 - **扫描保存时补 `contactKey`/`contactSalt`。** 联系人库走的是独立密钥字段，**不查 `dbKeyMap`**；
   少了这两个，`contacts` 的昵称与 `sessions` 的显示名会静默退回成 wxid / 群 id，

@@ -71,6 +71,31 @@ class ForwardTest(unittest.TestCase):
         items = sm.parse_forward(raw)
         self.assertEqual([i['title'] for i in items], ['第一条', '第二条'])
 
+    def test_real_wechat_shape_uses_datadesc(self):
+        # 2026-12-03 从真实库里取到的结构：记录条目用 datadesc/sourcename/sourcetime，
+        # 而且整段 XML 是**转义**过的（&lt;recordinfo&gt;）。只认 title/desc 会一条都解不出。
+        raw = ('<appmsg><type>19</type><title>群聊的聊天记录</title>'
+               '<recorditem>&lt;recordinfo&gt;&lt;title&gt;群聊的聊天记录&lt;/title&gt;'
+               '&lt;datalist count="2"&gt;'
+               '&lt;dataitem datatype="1"&gt;&lt;datadesc&gt;正文甲&lt;/datadesc&gt;'
+               '&lt;sourcename&gt;黄诚&lt;/sourcename&gt;&lt;sourcetime&gt;2025-09-09 09:59:46&lt;/sourcetime&gt;&lt;/dataitem&gt;'
+               '&lt;dataitem datatype="1"&gt;&lt;datatitle&gt;研究生准入.doc&lt;/datatitle&gt;'
+               '&lt;sourcename&gt;黄诚&lt;/sourcename&gt;&lt;/dataitem&gt;'
+               '&lt;/datalist&gt;&lt;/recordinfo&gt;</recorditem></appmsg>')
+        items = sm.parse_forward(raw)
+        self.assertEqual(len(items), 2)
+        self.assertEqual(items[0]['desc'], '正文甲')
+        self.assertEqual(items[0]['source'], '黄诚')
+        self.assertEqual(items[0]['time'], '2025-09-09 09:59:46')
+        self.assertEqual(items[1]['title'], '研究生准入.doc')
+
+    def test_escaped_and_plain_both_work(self):
+        plain = '<recorditem><dataitem><title>甲</title></dataitem></recorditem>'
+        escaped = ('<recorditem>&lt;recordinfo&gt;&lt;dataitem&gt;&lt;title&gt;甲&lt;/title&gt;'
+                   '&lt;/dataitem&gt;&lt;/recordinfo&gt;</recorditem>')
+        self.assertEqual([i['title'] for i in sm.parse_forward(plain)], ['甲'])
+        self.assertEqual([i['title'] for i in sm.parse_forward(escaped)], ['甲'])
+
     def test_depth_is_capped(self):
         # 嵌套超过上限就停，避免恶意/异常结构的递归爆栈
         deep = '<recorditem>' * 6

@@ -112,54 +112,88 @@ def search(conn, terms, since_epoch, until_epoch, limit):
 
 
 def shard_lookup(config, talker: str, local_id: int, create_time: int = 0) -> dict | None:
-    """按需打开消息分片，取那一条的**已解析**内容。
+    """按需打开消息分片，取那一条的**原始内容**（已解码）。
 
-    不能直接用表里的 `message_content`：非文本消息存的是压缩二进制，读出来是乱码。
-    `nt_decrypt.get_messages` 已经做过解压与解析（`parsedContent` 里是「[图片]」「[引用] …」
-    这类可读标记），这里复用它，避免再写一份解码。
+    为什么不用 `get_messages`：合并转发在它那里只会得到「[聊天记录] 群聊的聊天记录」，
+    `rawContent` 是空的——条目读不出来。所以这里直接读分片表的
+    `message_content` / `compress_content`，再过 `decode_content`（str 原样、zstd 解压）。
+
+    定位必须 `local_id` + `create_time` 一起：`local_id` 只在"同一会话的同一张表"里唯一，
+    同一会话跨分片会重号。
     """
+    import hashlib
     import nt_common
     import nt_decrypt as nd
 
     db_path = config.get('ntDbPath', '')
     if not db_path or not os.path.isfile(db_path):
         return None
+    table = 'Msg_' + hashlib.md5(talker.encode()).hexdigest()
     key, salt = nt_common.derive_database_key(db_path, '', '')
     if not key:
         return None
     try:
         conns = nd.connect_message_shards(db_path, key, salt)
-        res = nd.get_messages(conns, talker, limit=50,
-                              from_time=create_time or None,
-                              to_time=create_time or None)
     except Exception:
         return None
-    msgs = res.get('messages') if isinstance(res, dict) else res
-    for m in msgs or []:
-        if m.get('localId') == local_id:
-            return {'parsed': str(m.get('parsedContent') or ''),
-                    'raw': str(m.get('rawContent') or ''),
-                    'localType': m.get('localType')}
+    for conn in conns:
+        try:
+            row = conn.execute(
+                'SELECT message_content, compress_content, local_type FROM "%s" '
+                'WHERE local_id = ? AND (? = 0 OR create_time = ?)' % table,
+                (local_id, create_time, create_time)).fetchone()
+        except Exception:
+            continue
+        if row:
+            text = nt_common.decode_content(row[0] or row[1] or '')
+            return {'parsed': text, 'raw': text, 'localType': row[2]}
     return None
 
 
-def parse_forward(content: str, depth: int = 0) -> list[dict]:
-    """合并转发：`<recorditem>` 里一串 `<dataitem><title>`，可嵌套（有深度上限）。"""
-    if depth > MAX_FORWARD_DEPTH:
+def _tag_text(block: str, *tags: str) -> str:
+    """按顺序试几个标签名，返回第一个非空的文本（微信用 datatitle/datadesc）。"""
+    for tag in tags:
+        m = re.search(r'<%s[^>]*>(.*?)</%s>' % (tag, tag), block, re.S)
+        if m:
+            text = _clean(m.group(1))
+            if text:
+                return text
+    return ''
+
+
+def parse_forward(raw: str, depth: int = 0) -> list[dict]:
+    """合并转发：`<recorditem>` 里的 XML 是**转义过的**，先还原再解析。
+
+    实测结构（微信 4.x，appmsg type=19，2026-12-03 取样）：
+      <recorditem><recordinfo><title>群聊的聊天记录</title><desc>摘要</desc>
+        <datalist count="3">
+          <dataitem dataid=... datatype="1" datasourceid=...>
+            <datadesc>正文</datadesc><sourcename>黄诚</sourcename>
+            <sourcetime>2025-09-09 09:59:46</sourcetime>
+    也就是说**条目里**用的是 `datadesc` / `sourcename` / `sourcetime`，不是 `title` / `desc`；
+    合成夹具与旧格式仍可能给 `title`/`desc`，所以两组标签都认。
+    嵌套转发时 dataitem 里还会再套一层 recorditem —— 递归有深度上限。
+    """
+    if depth > MAX_FORWARD_DEPTH or not raw:
         return []
+    text = html.unescape(str(raw)) if '&lt;' in str(raw) else str(raw)
+    block = re.search(r'<recorditem>(.*?)</recorditem>', text, re.S)
+    if not block:
+        return []
+    body = block.group(1)
     items = []
-    for block in re.findall(r'<dataitem>(.*?)</dataitem>', str(content or ''), re.S):
-        title = re.search(r'<title>(.*?)</title>', block, re.S)
-        desc = re.search(r'<desc>(.*?)</desc>', block, re.S)
-        item = {
-            'title': _clean(title.group(1))[:200] if title else '',
-            'desc': _clean(desc.group(1))[:200] if desc else '',
+    for item in re.findall(r'<dataitem\b[^>]*>(.*?)</dataitem>', body, re.S):
+        entry = {
+            'title': _tag_text(item, 'datatitle', 'title')[:200],
+            'desc': _tag_text(item, 'datadesc', 'desc', 'description')[:200],
+            'source': _tag_text(item, 'sourcename')[:60],
+            'time': _tag_text(item, 'sourcetime')[:40],
         }
-        nested = parse_forward(block, depth + 1)
+        nested = parse_forward(item, depth + 1) if '<recorditem>' in item else []
         if nested:
-            item['items'] = nested
-        if item['title'] or item['desc'] or nested:
-            items.append(item)
+            entry['items'] = nested
+        if entry['title'] or entry['desc'] or nested:
+            items.append(entry)
     return items
 
 
@@ -175,12 +209,18 @@ def media_kind(parsed: str) -> dict | None:
 
 
 def forward_preview(parsed: str, raw: str) -> dict | None:
-    """合并转发：先给出条目数与预览；完整展开（递归解析 XML）留给下一期。"""
+    """合并转发：给出条目、来源与时间；嵌套超过上限时标 truncated。"""
     text = str(parsed or '')
-    if '合并转发' not in text and '<recorditem>' not in str(raw or ''):
+    is_forward = '合并转发' in text or '&lt;recorditem&gt;' in str(raw or '') or '<recorditem>' in html.unescape(str(raw or ''))
+    if not is_forward:
         return None
-    items = parse_forward(raw, 0) if raw else []
-    return {'items': items[:20], 'preview': text[:200], 'truncated': len(items) > 20}
+    items = parse_forward(raw, 0)
+    return {
+        'items': items[:30],
+        'count': len(items),
+        'preview': text[:200],
+        'truncated': len(items) > 30,
+    }
 
 
 def main() -> int:
