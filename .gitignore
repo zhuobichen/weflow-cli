@@ -73,6 +73,7 @@ scripts/regen_wsl_keys.mjs
 !docs/FUNCTIONAL-IMPROVEMENT-SPEC.md
 !docs/SYNC_CONTRACT.md
 !docs/NEXT_ACTIONS.md
+!docs/OPTIMIZATION_AUDIT.md
 !docs/POSITIONING.md
 !docs/COMMANDS.md
 !docs/FAQ.md
