@@ -25,6 +25,7 @@ import argparse
 import ctypes
 import ctypes.wintypes as wt
 import json
+import nt_common
 import pathlib
 import re
 import sys
@@ -216,21 +217,14 @@ def derive_uncovered(by_salt, verified, passphrase):
     只收**通过首页 HMAC 校验**的派生结果，不猜；没有口令时原样报告未覆盖的库名，
     让"25/26"变成可行动的事实而不是一个悬着的数字。
     """
-    import hashlib
-    raw = None
-    if passphrase:
-        try:
-            raw = bytes.fromhex(passphrase)
-        except (TypeError, ValueError):
-            raw = None
     added = 0
     uncovered = []
     for salt_hex, paths in by_salt.items():
         if salt_hex in verified:
             continue
         hit = False
-        if raw is not None:
-            key = hashlib.pbkdf2_hmac('sha512', raw, bytes.fromhex(salt_hex), 256000, 32).hex()
+        if passphrase:
+            key = nt_common.derive_key_from_salt(salt_hex, passphrase)
             for db in paths[:4]:
                 try:
                     if nd.verify_raw_key_native(key, salt_hex, str(db)):

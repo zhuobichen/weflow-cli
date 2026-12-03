@@ -84,6 +84,26 @@ def scan_key_map():
         return {}
 
 
+#: 微信 4.x 的派生参数。**只在这里定义一次**——审计 OPT-1 数过：同一套
+#: `PBKDF2-HMAC-SHA512 / 256000 轮 / 32 字节` 曾在 scripts/ 下重复 4–6 份，
+#: 微信一改轮数就得改 N 处，漏一处是静默解不开。
+PBKDF2_ROUNDS = 256000
+DERIVED_KEY_BYTES = 32
+
+
+def derive_key_from_salt(salt, passphrase_hex):
+    """给定盐与 hex 口令，派生 hex key。canonical 实现，别处一律调它。
+
+    `salt` 收 bytes 或 hex 字符串（调用方手里是哪种就传哪种，省掉一次易错的转换）。
+    口令不是合法 hex 时抛 ValueError——由调用方决定是降级还是报错。
+    """
+    import hashlib
+    salt_bytes = bytes.fromhex(salt) if isinstance(salt, str) else salt
+    raw = bytes.fromhex(passphrase_hex)
+    return hashlib.pbkdf2_hmac('sha512', raw, salt_bytes,
+                               PBKDF2_ROUNDS, DERIVED_KEY_BYTES).hex()
+
+
 def derive_database_key(path, fallback_key, fallback_salt, passphrase=''):
     """每分片的 SQLCipher 密钥（微信 4.1.12.26+）。
 
@@ -113,9 +133,7 @@ def derive_database_key(path, fallback_key, fallback_salt, passphrase=''):
     if not passphrase:
         return fallback_key, fallback_salt
     try:
-        raw_passphrase = bytes.fromhex(passphrase)
-        key = hashlib.pbkdf2_hmac('sha512', raw_passphrase, salt, 256000, 32).hex()
-        return key, salt_hex
+        return derive_key_from_salt(salt, passphrase), salt_hex
     except ValueError:
         return fallback_key, fallback_salt
 

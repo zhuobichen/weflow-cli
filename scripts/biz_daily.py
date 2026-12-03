@@ -213,6 +213,7 @@ def session_activity(config, biz_db_path, days=3):
 
     读不到就返回 `{}`：这只是诊断信息，不该让日报失败。
     """
+    import nt_common
     from _utils import decrypt_lock
     import os
     try:
@@ -226,7 +227,7 @@ def session_activity(config, biz_db_path, days=3):
             return {}
         with open(sdb, 'rb') as fh:
             salt = fh.read(16)
-        key = hashlib.pbkdf2_hmac('sha512', passphrase, salt, 256000, dklen=32).hex()
+        key = nt_common.derive_key_from_salt(salt, passphrase.hex())
         conn = sqlcipher.connect(sdb)
         cur = conn.cursor()
         cur.execute(f'PRAGMA key = "x\'{key}{salt.hex()}\'"')

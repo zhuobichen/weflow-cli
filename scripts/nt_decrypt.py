@@ -16,6 +16,7 @@ import re
 import hmac
 import struct
 import hashlib
+import nt_common
 import ctypes
 import sqlite3
 from ctypes import wintypes, c_void_p, c_size_t, create_string_buffer, byref, sizeof
@@ -1050,7 +1051,7 @@ def verify_passphrase_native(passphrase_hex, db_path, internal_key_hex=''):
 
     salt = page[:16]
     mac_salt = bytes(byte ^ 0x3a for byte in salt)
-    key = hashlib.pbkdf2_hmac('sha512', raw_passphrase, salt, 256000, 32)
+    key = bytes.fromhex(nt_common.derive_key_from_salt(salt, raw_passphrase.hex()))
     mac_key = hashlib.pbkdf2_hmac('sha512', key, mac_salt, 2, 32)
 
     reserve = 16 + 64                      # IV + HMAC-SHA512

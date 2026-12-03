@@ -1055,8 +1055,8 @@ def biz_message_db(config=None):
             '配置全库 passphrase (自动派生各库密钥)')
     with open(db, 'rb') as fh:
         salt = fh.read(16).hex()
-    key = hashlib.pbkdf2_hmac('sha512', bytes.fromhex(decrypt_lock(pass_enc)),
-                              bytes.fromhex(salt), 256000, dklen=32).hex()
+    import nt_common
+    key = nt_common.derive_key_from_salt(salt, decrypt_lock(pass_enc))
     return db, key, salt
 
 def get_api_key(config=None) -> str:

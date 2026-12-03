@@ -118,6 +118,7 @@ def validate(passphrase_hex: str, db_dir: Path) -> tuple[int, int, str]:
     import hashlib
     import hmac
     import struct
+    import nt_common
 
     ok = total = 0
     first = ''
@@ -131,7 +132,7 @@ def validate(passphrase_hex: str, db_dir: Path) -> tuple[int, int, str]:
             continue
         total += 1
         salt = page[:16]
-        key = hashlib.pbkdf2_hmac('sha512', bytes.fromhex(passphrase_hex), salt, 256000, 32)
+        key = bytes.fromhex(nt_common.derive_key_from_salt(salt, passphrase_hex))
         mac_key = hashlib.pbkdf2_hmac('sha512', key, bytes(b ^ 0x3a for b in salt), 2, 32)
         body_end = 4096 - 80 + 16
         mac = hmac.new(mac_key, page[16:body_end], hashlib.sha512)
