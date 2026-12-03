@@ -205,7 +205,48 @@ def regions(handle):
         addr = base + size
 
 
-def scan(pid, db_paths, time_budget=120.0, progress=None):
+def derive_uncovered(by_salt, verified, passphrase):
+    """内存没扫到的盐，用共享口令派生补全。返回 (新增数, 仍未覆盖的库名列表)。
+
+    为什么需要：有的库客户端**从未打开过**（如 migrate/unspportmsg.db 这种迁移占位库），
+    它的 (key, salt) 不在进程内存里，扫描永远扫不到——但 4.1.12.26+ 的全库共享口令
+    能按它自己的盐派生出钥匙（PBKDF2-HMAC-SHA512 256000 轮，与 nt_common.derive_database_key
+    同一套）。2026-12-03 在维护者机器实测：26 个库扫描命中 25，缺的那一个派生验证通过。
+
+    只收**通过首页 HMAC 校验**的派生结果，不猜；没有口令时原样报告未覆盖的库名，
+    让"25/26"变成可行动的事实而不是一个悬着的数字。
+    """
+    import hashlib
+    raw = None
+    if passphrase:
+        try:
+            raw = bytes.fromhex(passphrase)
+        except (TypeError, ValueError):
+            raw = None
+    added = 0
+    uncovered = []
+    for salt_hex, paths in by_salt.items():
+        if salt_hex in verified:
+            continue
+        hit = False
+        if raw is not None:
+            key = hashlib.pbkdf2_hmac('sha512', raw, bytes.fromhex(salt_hex), 256000, 32).hex()
+            for db in paths[:4]:
+                try:
+                    if nd.verify_raw_key_native(key, salt_hex, str(db)):
+                        verified[salt_hex] = {'key': key, 'how': 'passphrase-derived',
+                                              'db': pathlib.Path(db).name}
+                        added += 1
+                        hit = True
+                        break
+                except Exception:
+                    continue
+        if not hit:
+            uncovered.append(pathlib.Path(paths[0]).name)
+    return added, uncovered
+
+
+def scan(pid, db_paths, time_budget=120.0, progress=None, passphrase=''):
     """返回 {ok, key, salt, verifiedAgainst, path, scannedMb, elapsedMs}。"""
     handle = kernel32.OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, False, pid)
     if not handle:
@@ -294,18 +335,23 @@ def scan(pid, db_paths, time_budget=120.0, progress=None):
             by_salt.setdefault(page.hex(), []).append(db)
 
     verified = {}
-    primary = None
     for (key_hex, salt_hex), how in found.items():
         for db in by_salt.get(salt_hex, [])[:4]:
             try:
                 if nd.verify_raw_key_native(key_hex, salt_hex, str(db)):
                     verified[salt_hex] = {'key': key_hex, 'how': how,
                                           'db': pathlib.Path(db).name}
-                    if pathlib.Path(db).name == 'message_0.db':
-                        primary = {'salt': salt_hex, 'key': key_hex}
                     break
             except Exception:
                 continue
+
+    # 内存没覆盖的盐：有共享口令就派生补全（客户端从未打开过的库不在内存里）
+    derived_count, uncovered = derive_uncovered(by_salt, verified, passphrase)
+    primary = None
+    for salt_hex, info in verified.items():
+        if info['db'] == 'message_0.db':
+            primary = {'salt': salt_hex, 'key': info['key']}
+            break
 
     if verified:
         first = next(iter(verified.items()))
@@ -314,6 +360,7 @@ def scan(pid, db_paths, time_budget=120.0, progress=None):
                 'verifiedCount': len(verified), 'saltTotal': len(by_salt),
                 'primary': primary,
                 'keys': {k: v['key'] for k, v in verified.items()},
+                'derivedCount': derived_count, 'uncovered': uncovered,
                 'scannedMb': round(scanned / 1048576.0, 1),
                 'elapsedMs': int((time.time() - started) * 1000),
                 'candidates': len(seen), 'diag': diag}
@@ -321,7 +368,8 @@ def scan(pid, db_paths, time_budget=120.0, progress=None):
     return {'ok': False, 'error': '没有候选通过首页 HMAC 校验',
             'scannedMb': round(scanned / 1048576.0, 1),
             'elapsedMs': int((time.time() - started) * 1000),
-            'candidates': len(seen), 'saltTotal': len(by_salt), 'diag': diag}
+            'candidates': len(seen), 'saltTotal': len(by_salt),
+            'uncovered': uncovered, 'diag': diag}
 
 
 def resolve_db_storage(explicit='', cfg=None):
@@ -417,16 +465,31 @@ def main():
     ap.add_argument('--json', action='store_true')
     args = ap.parse_args()
 
-    from _utils import load_config
-    storage, reason = resolve_db_storage(args.db_storage, load_config())
+    from _utils import load_config, decrypt_lock
+    cfg = load_config()
+    storage, reason = resolve_db_storage(args.db_storage, cfg)
     if not storage or not storage.exists():
         print(json.dumps({'success': False, 'ok': False, 'error': reason}, ensure_ascii=False))
         sys.exit(1)
 
-    dbs = sorted(storage.rglob('*.db'))[:40]
+    # 全部库都进校验（原来 [:40] 截断：分片多的账号会漏掉后面的库，且无任何提示）
+    dbs = sorted(storage.rglob('*.db'))
     if not dbs:
         print(json.dumps({'success': False, 'ok': False, 'error': 'db_storage 里没有 .db'}, ensure_ascii=False))
         sys.exit(1)
+
+    # 共享口令（有就带上）：内存扫不到的库（客户端从未打开过）靠它派生补全
+    passphrase = ''
+    for key_name in ('favPassphrase', 'decryptKey'):
+        raw = cfg.get(key_name) or ''
+        if not raw:
+            continue
+        try:
+            passphrase = decrypt_lock(raw) if raw.startswith('lock:') else raw
+        except Exception:
+            passphrase = ''
+        if passphrase:
+            break
 
     pids = find_weixin_pids()
     if not pids:
@@ -436,7 +499,7 @@ def main():
     result = {'success': False, 'error': '扫描未命中'}
     best = None
     for pid in pids[:4]:
-        r = scan(pid, dbs, args.time_budget)
+        r = scan(pid, dbs, args.time_budget, passphrase=passphrase)
         if r.get('ok'):
             result = dict(r, success=True, pid=pid)
             best = None

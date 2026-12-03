@@ -18,6 +18,19 @@ purpose** - a hand-written "latest is X" is exactly the claim that goes stale he
 
 All notable user-facing changes are recorded here. This project follows [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+> 验证过的微信：4.2.1.11（2026-12-03，维护者机器 T3：26/26 库扫描命中 + 逐库只读实开读表成功）。
+
+- **密钥扫描补全到全部库。** 客户端从未打开过的库（如 `migrate/unspportmsg.db`
+  迁移占位库）其 (key, salt) 不在进程内存里，扫描永远扫不到——现在对内存没覆盖的盐
+  自动用共享口令派生补全（PBKDF2-HMAC-SHA512 256000 轮，与读库路径同一套），
+  只收通过首页 HMAC 校验的结果。实测：26 个库从 25/26 → **26/26**，逐库实开读表全部成功。
+- **去掉扫描的 40 库截断。** 原来 `rglob('*.db')[:40]`：分片多的账号后面的库被静默
+  排除在校验外，无任何提示。现在全部库都进校验。
+- **仍未覆盖的库按名报告。** 没有口令、内存也没有的库，输出里写明库名
+  （`仍未覆盖: xxx.db`），"25/26"不再是一个悬着的数字。
+
 ## 1.24.3
 
 > 验证过的微信：沿用上一版（本版改的是扫描前的路径推导与错误呈现，扫描算法未变）。

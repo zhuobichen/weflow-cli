@@ -1501,6 +1501,12 @@ program
               if (scanned.verifiedCount) {
                 console.log(chalk.gray(`    可解密 ${scanned.verifiedCount}/${scanned.saltTotal} 个库，用时 ${Math.round((scanned.elapsedMs || 0) / 1000)} 秒`))
               }
+              if (scanned.derivedCount) {
+                console.log(chalk.gray(`    其中 ${scanned.derivedCount} 个由共享口令派生补全（客户端从未打开过的库不在内存里）`))
+              }
+              if (Array.isArray(scanned.uncovered) && scanned.uncovered.length) {
+                console.log(chalk.yellow(`    仍未覆盖: ${scanned.uncovered.join('、')}（不影响聊天/联系人/朋友圈读取）`))
+              }
             } else {
               console.log(chalk.gray(`  内存扫描也没命中: ${(scanned && scanned.error) || '未知原因'}`))
               console.log(chalk.gray('  提示: 可以稍后运行 weflow-cli init 重新扫描'))
@@ -3463,6 +3469,8 @@ program
         }
         console.log(chalk.green(`✓ 扫描到密钥（${r.path}）`))
         console.log(chalk.gray(`  可解密 ${r.verifiedCount}/${r.saltTotal} 个库 ｜ 扫描 ${r.scannedMb} MB ｜ 候选 ${r.candidates} 个 ｜ ${r.elapsedMs} ms`))
+        if (r.derivedCount) console.log(chalk.gray(`  其中 ${r.derivedCount} 个由共享口令派生补全（客户端从未打开过的库不在内存里）`))
+        if (Array.isArray(r.uncovered) && r.uncovered.length) console.log(chalk.yellow(`  仍未覆盖: ${r.uncovered.join('、')}`))
         console.log(chalk.gray(`  首个验证库: ${r.verifiedAgainst} ｜ key ${r.keyMasked || '（已隐藏）'}`))
         return
       } catch (e: any) {
