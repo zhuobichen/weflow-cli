@@ -18,7 +18,7 @@ purpose** - a hand-written "latest is X" is exactly the claim that goes stale he
 
 All notable user-facing changes are recorded here. This project follows [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 1.24.3
 
 > 验证过的微信：沿用上一版（本版改的是扫描前的路径推导与错误呈现，扫描算法未变）。
 > T1 已验证（14 条路径解析单测 + 2 条接线守卫）；"自定义微信号机器上扫描命中"属 T3，
