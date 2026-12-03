@@ -9552,6 +9552,62 @@ program
   })
 
 program
+  .command('search-messages')
+  .description('按关键词检索全部本地聊天记录（纯本地、不出网；可按时间与类型过滤）')
+  .option('-q, --query <words>', '关键词，空格分隔表示 OR')
+  .option('--since <time>', '起点：2026-01-01 或相对写法 30d / 12h / 2w')
+  .option('--until <time>', '终点（含当天）：2026-01-01')
+  .option('--scope <kind>', 'all | chatroom | private | official', 'all')
+  .option('--limit <number>', '最多返回几条', '20')
+  .option('--with-text', '返回正文（每条截断到 1500 字），默认只给片段')
+  .option('--with-media', '额外判断这条是图片/视频/文件/链接（只报类型）')
+  .option('--expand-forward', '合并转发展开成条目（嵌套有深度上限）')
+  .option('--json', '输出 JSON 格式')
+  .action(async (opts) => {
+    const { execFile } = await import('child_process')
+    const { promisify } = await import('util')
+    const execFileAsync = promisify(execFile)
+    const script = join(resolvePackageRoot(), 'scripts', 'search_messages.py')
+    if (!opts.query || !String(opts.query).trim()) {
+      if (opts.json) {
+        console.log(JSON.stringify({ success: false, code: 'MISSING_QUERY', error: '缺少 --query' }))
+        process.exit(1)
+      }
+      console.error(chalk.red('缺少 --query（例：weflow-cli search-messages -q "部署 上线"）'))
+      process.exit(1)
+    }
+    const limit = parseCliInteger(opts.limit, 'limit', 1, 100, opts.json)
+    const scope = requireCliChoice(opts.scope, ['all', 'chatroom', 'private', 'official'], 'scope', opts.json)
+
+    try {
+      const args = [script, '--query', String(opts.query), '--scope', scope, '--limit', String(limit)]
+      if (opts.since) args.push('--since', String(opts.since))
+      if (opts.until) args.push('--until', String(opts.until))
+      if (opts.withText) args.push('--with-text')
+      if (opts.withMedia) args.push('--with-media')
+      if (opts.expandForward) args.push('--expand-forward')
+      if (opts.json) args.push('--json')
+      const { stdout } = await execFileAsync(getPythonCommand(), args, {
+        timeout: 300_000,
+        maxBuffer: 10 * 1024 * 1024,
+        env: pythonProcessEnv(),
+      })
+      console.log(stdout)
+    } catch (e: any) {
+      if (opts.json) {
+        console.log(JSON.stringify({
+          success: false,
+          code: 'SEARCH_MESSAGES_FAILED',
+          error: pythonFailureMessage(e, '检索不可用：先运行 check --json 检查配置与依赖'),
+        }))
+        process.exit(1)
+      }
+      console.error(chalk.red(`\n${safeSubprocessError(e, '检索失败')}`))
+      process.exit(1)
+    }
+  })
+
+program
   .command('daily-stats')
   .description('统计公众号推送频率与日报处理频率')
   .option('--days <number>', '统计最近多少天', '30')
