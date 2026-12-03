@@ -18,7 +18,10 @@ purpose** - a hand-written "latest is X" is exactly the claim that goes stale he
 
 All notable user-facing changes are recorded here. This project follows [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 1.25.0
+
+> 验证过的微信：沿用上一版（本版新增的是检索路径，读取格式未变）。
+> 检索在 T2（库副本 + 临时 HOME）与维护者机器上实测：4 张 FTS 分表、约 140–210 ms。
 
 - **新增 `search_messages`：按关键词检索全部本地聊天记录。** 与 `search_chats` 分工明确：
   那条是"想不起原话、让判断模型猜词"，这条是"已经知道要找什么"——只做字面匹配、**纯本地不出网**，
