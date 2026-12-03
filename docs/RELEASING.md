@@ -294,6 +294,10 @@ npm view weflow-cli version --registry=https://registry.npmjs.org  # 用官方�
   **tag 打在被发布的那个提交上**：`v1.24.3` → `973d3cc`（功能提交 `a345cf7`、`d2b0ba4`）。
   GitHub Release 正文由 `## 1.24.3` 段机械切出（965 字符，未触及上限），建完是 **Latest**。
   发布后体检 9/10：唯一 FAIL 是这台机器没有 Issue/Mail Watch 计划任务（环境缺口，与本版无关）。
+  **发布后补跑取密钥路径（T3-维护者机器，不外推）**：体检走的是已有密钥的读取路径，
+  改过的扫描路径另跑 `dbkey --scan`（不带 --save，只读）：微信 4.2.1.11，命中
+  masked-literal，**25/26 库通过首页 HMAC 校验**，扫 726.3 MB / 25.4 秒。
+  用户那台"自定义微信号目录 + 扫描命中"的完整链路仍待 #13 反馈者升级复核。
   ⚠️ **空目录冒烟的新坑**：`npm install` 会向上找 package.json——Temp 下的空目录没有 manifest 时
   装进了 `~\package.json` 那层（用户主目录恰好有一份 sql.js 的旧 manifest）。冒烟目录必须自带
   一份 `{"name":"wf-smoke","private":true}`；误装用 `npm uninstall --no-save weflow-cli --prefix ~`
