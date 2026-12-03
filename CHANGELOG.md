@@ -20,6 +20,13 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 
 ## Unreleased
 
+- **初始化不再卡在"等数据库打开"。** 微信 4.x 的连接是常驻的，已登录时点开聊天或朋友圈
+  都不会再 open 一次，事件永远不来——`init` 与 `sns capture-key` 过去会因此失败/超时 30 秒。
+  现在两条路径都先扫描进程内存取密钥（不注入 DLL、不需要管理员），Hook 只作兜底。
+  实测（全新 Windows 账户、微信 4.2.1.11）：`init` 从"密钥未就绪"变成"初始化完成"，
+  `sns capture-key` 不再等 30 秒。
+- **`dbkey --scan --save` 会补 `ntDbPath`/`contactDbPath`。** 原来只写密钥不写库路径，
+  在一台 init 从未成功过的机器上，扫完照样读不出数据。
 - **README 重构：从说明书变回门面。** 中文 21,819 → 5,680 字符，英文 36,107 → 9,518（都 -74%），
   中英结构逐节对齐（163 行 / 10 个二级标题 / 48 行表格）。
   - **首屏**：第一行就是「把微信变成你的本地第二大脑」+ 四件事 + 导航链接，不再是 21 行

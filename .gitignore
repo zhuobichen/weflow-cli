@@ -45,6 +45,7 @@ scripts/regen_wsl_keys.mjs
 !docs/PROJECT_LAYOUT.md
 !docs/NT_DATABASES.md
 !docs/DECISIONS.md
+!docs/TESTING.md
 !docs/AGENT.md
 !docs/AGENT_ITERATIONS.md
 !docs/AGENT_EXPERIMENTS.md

@@ -1490,7 +1490,21 @@ program
                 console.log(chalk.gray('    密钥未匹配，请运行: weflow-cli sns capture-key'))
               }
             }
-            console.log(chalk.gray('  提示: 可以稍后运行 weflow-cli init 重新扫描'))
+            // 兜底：扫描进程内存。4.x 把每个库的 (key, salt) 留在内存里，
+            // 这条不需要口令、也不需要"数据库被打开"的事件。
+            console.log(chalk.gray('  换一种方式：直接扫描进程内存（不注入、不等事件）...'))
+            const scanned = await scanKeysViaMemory(120)
+            const applied = applyScannedKeys(scanned)
+            if (applied > 0) {
+              ntReady = true
+              console.log(chalk.green(`  ✓ 内存扫描成功：${applied} 个库的密钥已配置`))
+              if (scanned.verifiedCount) {
+                console.log(chalk.gray(`    可解密 ${scanned.verifiedCount}/${scanned.saltTotal} 个库，用时 ${Math.round((scanned.elapsedMs || 0) / 1000)} 秒`))
+              }
+            } else {
+              console.log(chalk.gray(`  内存扫描也没命中: ${(scanned && scanned.error) || '未知原因'}`))
+              console.log(chalk.gray('  提示: 可以稍后运行 weflow-cli init 重新扫描'))
+            }
           }
         }
       }
@@ -3314,6 +3328,52 @@ program
     console.log(chalk.yellow(`  ${result.localInference ? '使用本地模型，聊天正文未离开本机' : '已使用云端模型，请确认隐私模式和授权范围'}`))
   })
 
+// ---- 内存扫描（不注入 DLL、不等数据库打开事件）----
+// 4.x 的连接是常驻的：点开聊天/朋友圈不会再 open 一次，等事件的路径在"没重启过客户端"时
+// 永远等不到（实测 180 秒 1451 次轮询为空）。所以凡是"取密钥"，都先试这条。
+async function scanKeysViaMemory(budgetSec = 120): Promise<any | null> {
+  const { execFile: execFileAsync } = await import('child_process')
+  const { promisify: promisifyFn } = await import('util')
+  const scriptPath = join(resolvePackageRoot(), 'scripts', 'dbkey_scan.py')
+  const argv = [scriptPath, '--json', '--time-budget', String(budgetSec)]
+  try {
+    const { stdout } = await promisifyFn(execFileAsync)(getPythonCommand(), argv, {
+      timeout: (budgetSec + 60) * 1000,
+      maxBuffer: 8 * 1024 * 1024,
+      env: createPythonProcessEnv({}),
+    })
+    const lines = String(stdout).split(String.fromCharCode(10)).filter((x) => x.trim())
+    return JSON.parse(lines.length ? lines[lines.length - 1] : '{}')
+  } catch {
+    return null
+  }
+}
+
+/** 把扫描结果落进配置：dbKeyMap + ntKey/ntSalt + ntDbPath/contactDbPath（空值才写）。 */
+function applyScannedKeys(r: any): number {
+  if (!r || !r.ok || !r.keys) return 0
+  const count = Object.keys(r.keys).length
+  if (count === 0) return 0
+  configService.set('dbKeyMap', JSON.stringify(r.keys))
+  if (r.primary && !configService.get('ntKey') && !configService.get('ntSalt')) {
+    configService.set('ntSalt', String(r.primary.salt))
+    configService.set('ntKey', String(r.primary.key))
+  }
+  const dbPath = configService.get('dbPath')
+  const wxid = configService.get('wxid')
+  if (dbPath && wxid) {
+    if (!configService.get('ntDbPath')) {
+      const msg0 = join(dbPath, wxid, 'db_storage', 'message', 'message_0.db')
+      if (existsSync(msg0)) configService.set('ntDbPath', msg0)
+    }
+    if (!configService.get('contactDbPath')) {
+      const contact = join(dbPath, wxid, 'db_storage', 'contact', 'contact.db')
+      if (existsSync(contact)) configService.set('contactDbPath', contact)
+    }
+  }
+  return count
+}
+
 // ==================== dbkey ====================
 program
   .command('dbkey')
@@ -3362,6 +3422,23 @@ program
             configService.set('ntSalt', String(r.primary.salt))
             configService.set('ntKey', String(r.primary.key))
             console.log(chalk.gray('  已用 message_0.db 的密钥补上 ntKey/ntSalt（原来为空）'))
+          }
+          // 光有密钥还不够：NT 读库分支要求 ntDbPath 指向 message_0.db。
+          // init 从没成功过的机器上它通常是空的，这里按 dbPath + wxid 推出来。
+          if (!configService.get('ntDbPath')) {
+            const dbPath = configService.get('dbPath')
+            const wxid = configService.get('wxid')
+            if (dbPath && wxid) {
+              const msg0 = join(dbPath, wxid, 'db_storage', 'message', 'message_0.db')
+              if (existsSync(msg0)) {
+                configService.set('ntDbPath', msg0)
+                console.log(chalk.gray('  已把 ntDbPath 指向 message_0.db（原来为空）'))
+              }
+              const contact = join(dbPath, wxid, 'db_storage', 'contact', 'contact.db')
+              if (!configService.get('contactDbPath') && existsSync(contact)) {
+                configService.set('contactDbPath', contact)
+              }
+            }
           }
         }
         console.log(chalk.green(`✓ 扫描到密钥（${r.path}）`))
@@ -4395,6 +4472,30 @@ snsCmd
       console.log(chalk.gray('  weflow-cli config set snsDbPath <path>'))
       console.log(chalk.gray('  weflow-cli config set snsSalt <32位hex>'))
       return
+    }
+
+    // 先试扫描：sns.db 的密钥同样在进程内存里，命中就不用 Hook、不用点朋友圈、
+    // 也不用等那 30 秒（这条路径在已登录的 4.x 上从未成功过）。
+    console.log(chalk.gray('\n先尝试扫描进程内存（不需要点朋友圈）...'))
+    const snsScan = await scanKeysViaMemory(90)
+    if (snsScan && snsScan.ok && snsScan.keys) {
+      let snsSalt = configService.get('snsSalt') || ''
+      if (!snsSalt && snsPath && existsSync(snsPath)) {
+        try {
+          snsSalt = readFileSync(snsPath).subarray(0, 16).toString('hex')
+        } catch { /* 读不到就退回 Hook */ }
+      }
+      const scannedKey = snsSalt ? snsScan.keys[String(snsSalt).toLowerCase()] : ''
+      if (scannedKey) {
+        configService.set('snsSalt', String(snsSalt).toLowerCase())
+        configService.set('snsKey', String(scannedKey))
+        console.log(chalk.green('✓ 已从内存扫描到 sns.db 密钥（没有 Hook，也不需要点朋友圈）'))
+        if (opts.json) console.log(JSON.stringify({ success: true, action: 'sns.capture-key', via: 'memory-scan' }))
+        return
+      }
+      console.log(chalk.gray('  扫描到了密钥，但这一台的 sns.db 不在其中，继续走 Hook'))
+    } else {
+      console.log(chalk.gray('  扫描未命中，继续走 Hook'))
     }
 
     console.log(chalk.cyan('\n正在 Hook 微信进程...'))
