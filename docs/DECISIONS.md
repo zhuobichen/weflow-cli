@@ -6673,3 +6673,24 @@ qwen-flash 在 required 下疯狂调工具，6 轮全耗在"查了但没答"，�
 
 **教训**：**"用户说要红线"不等于"把更多守卫默认打开"**。要区分"事后顶回"（概率性、会误伤）
 与"事前结构约束"（确定性）。这次是前者，实测无效；后者才是路线 B（EXP-008）在做的方向。
+
+## D-219: 库密钥派生只此一处（`nt_common.derive_key_from_salt`），加静态守卫
+
+**背景.** 审计 2026-12-03（`docs/OPTIMIZATION_AUDIT.md` OPT-1）实测：同一套
+`PBKDF2-HMAC-SHA512 / 256000 轮 / 32 字节` 在 `scripts/` 下重复 4–6 份，
+其中一份是 1.24.4 扫描补全时新加的。这不是风格问题：微信改轮数/算法时要改 N 处，
+**漏一处就是静默解不开**，属于本仓库最贵的那类 bug。
+
+**取了什么.** 派生收进 `nt_common.derive_key_from_salt(salt, passphrase_hex)` 一处，
+其余位置（`dbkey_scan`、`biz_daily`、`_utils.biz_message_db`、校验路径 `nt_decrypt` /
+`linux_capture` 的 key 部分）改为调用；mac 的 2 轮派生是另一件事，留在原处。
+同时立静态守卫 `test/pbkdf2_single_source_test.py`：AST 扫 `scripts/*.py`，
+「`pbkdf2_hmac(...)` 里写死 256000」只允许 `nt_common.py`，并带正/负对照
+（复制一份派生 → 判红；轮数是变量的暴力探测 → 不判红）。
+
+**顺带定了什么.** 只读副本缓存的 sweep 由"每进程一次"改成"距上次超过 TTL/4 就重扫"（OPT-2）——
+长驻入口（panel / MCP）活几天也不回收的问题随之消失。间隔下限 60 秒，避免 TTL 很小时疯狂扫。
+
+**为什么不留"以后重构".** 这条债如果只写在审计里，下一次还会有人为了方便再抄一份公式；
+守卫是唯一能防回潮的东西，且它自己要有对照才可信。
+
