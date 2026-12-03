@@ -784,7 +784,11 @@ _CHROME_TMPDIRS = []          # 仅在关闭缓存时使用：退出时删掉
 _RO_CACHE_ENV = 'WEFLOW_RO_CACHE'
 _RO_TTL_SECONDS = int(os.environ.get('WEFLOW_RO_TTL_SECONDS', '3600'))
 _RO_MAX_BYTES = int(os.environ.get('WEFLOW_RO_MAX_MB', '2048')) * 1024 * 1024
-_SWEPT = False
+#: 上次 sweep 的时间戳（不是布尔）。进程级一次性标志意味着：长驻入口
+#: （panel server / MCP）里 TTL 与容量上限**只在启动那一刻生效**，活几天也不回收。
+#: 改成按间隔重扫——短进程行为不变，长驻进程自然周期清扫。
+_SWEPT_AT = 0.0
+_SWEEP_INTERVAL_SECONDS = max(60, _RO_TTL_SECONDS // 4)
 
 
 def _ro_cache_enabled():
@@ -882,14 +886,14 @@ def sweep_readonly_cache(now=None, ttl=None, max_bytes=None):
 
 def _ro_copy(src):
     """取（或建）一份只读副本，返回副本里那个 .db 的路径。"""
-    global _SWEPT
+    global _SWEPT_AT
     root = _ro_cache_root()
-    if not _SWEPT:
+    if time.time() - _SWEPT_AT >= _SWEEP_INTERVAL_SECONDS:
         try:
             sweep_readonly_cache()
         except OSError:
             pass
-        _SWEPT = True
+        _SWEPT_AT = time.time()
     key = _ro_cache_key(src)
     target = root / key
     copy = target / pathlib.Path(src).name

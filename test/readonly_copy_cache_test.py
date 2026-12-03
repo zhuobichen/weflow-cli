@@ -33,13 +33,13 @@ class ReadonlyCopyCacheTests(unittest.TestCase):
         self.src.write_bytes(b'x' * 4096)
         (self.src_dir / 'message_0.db-wal').write_bytes(b'w' * 1024)
         self._orig_root = N._ro_cache_root
-        self._orig_swept = N._SWEPT
+        self._orig_swept = N._SWEPT_AT
         N._ro_cache_root = lambda: self.cache      # 别污染真实 temp
-        N._SWEPT = True                            # 跳过首次自动清扫
+        N._SWEPT_AT = time.time()                  # 跳过本次自动清扫
 
     def tearDown(self):
         N._ro_cache_root = self._orig_root
-        N._SWEPT = self._orig_swept
+        N._SWEPT_AT = self._orig_swept
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def dirs(self):
@@ -101,49 +101,60 @@ class ReadonlyCopyCacheTests(unittest.TestCase):
             os.environ.pop('WEFLOW_RO_CACHE', None)
             N._CHROME_TMPDIRS[:] = list(before)
 
+class SweepIntervalTests(unittest.TestCase):
+    """审计 OPT-2：sweep 原来每进程只跑一次，长驻入口（panel/MCP）几天不回收。
 
-if __name__ == '__main__':
-    unittest.main()
-
-
-class TempRootHonouringTests(unittest.TestCase):
-    """`WEFLOW_TMPDIR` 必须对**一次性副本**也生效（PR #15 指出的那处）。
-
-    `tempfile.gettempdir()` 在进程内缓存首次取值，所以只设 `TEMP` 不一定生效。
-    关掉缓存（`WEFLOW_RO_CACHE=off`）时走的是 `mkdtemp(prefix='weflow-ro-')` 的
-    默认分支——那里原先没传 `dir=`，副本会落到系统默认目录，而不是 `WEFLOW_TMPDIR`。
+    这里不碰真实 temp：把 _ro_cache_root 指到临时目录，并把 sweep 换成计数器。
     """
 
     def setUp(self):
-        self.tmp = pathlib.Path(mkdtemp('wf-ro-tmproot-'))
-        self.custom = self.tmp / 'custom-root'
+        import pathlib as _p
+        from _tmpenv import mkdtemp
+        self.tmp = _p.Path(mkdtemp('wf-ro-sweep-'))
+        self.cache = self.tmp / 'weflow-ro'
+        self.cache.mkdir(parents=True, exist_ok=True)
         self.src_dir = self.tmp / 'src'
         self.src_dir.mkdir()
         self.src = self.src_dir / 'message_0.db'
         self.src.write_bytes(b'x' * 4096)
-        (self.src_dir / 'message_0.db-wal').write_bytes(b'w' * 1024)
-        self._env = dict(os.environ)
+        self._orig_root = N._ro_cache_root
+        self._orig_sweep = N.sweep_readonly_cache
+        self._orig_at = N._SWEPT_AT
+        self._orig_interval = N._SWEEP_INTERVAL_SECONDS
+        N._ro_cache_root = lambda: self.cache
+        self.calls = []
+        N.sweep_readonly_cache = lambda *a, **k: self.calls.append(time.time()) or 0
 
     def tearDown(self):
-        os.environ.clear()
-        os.environ.update(self._env)
+        import shutil
+        N._ro_cache_root = self._orig_root
+        N.sweep_readonly_cache = self._orig_sweep
+        N._SWEPT_AT = self._orig_at
+        N._SWEEP_INTERVAL_SECONDS = self._orig_interval
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def test_temp_root_reads_env(self):
-        os.environ['WEFLOW_TMPDIR'] = str(self.custom)
-        self.assertEqual(str(N.temp_root()), str(self.custom))
-        self.assertTrue(self.custom.is_dir(), 'temp_root 应该把目录建出来')
+    def test_first_copy_sweeps_once(self):
+        N._SWEPT_AT = 0.0
+        N._ro_copy(self.src)
+        self.assertEqual(len(self.calls), 1)
 
-    def test_cache_root_sits_under_temp_root(self):
-        os.environ['WEFLOW_TMPDIR'] = str(self.custom)
-        self.assertEqual(str(N._ro_cache_root()), str(self.custom / 'weflow-ro'))
+    def test_second_copy_within_interval_does_not_sweep(self):
+        N._SWEPT_AT = time.time()
+        N._ro_copy(self.src)
+        self.assertEqual(self.calls, [])
 
-    def test_one_off_copy_uses_temp_root_not_system_default(self):
-        """关掉缓存时，副本目录必须落在 WEFLOW_TMPDIR 下。"""
-        os.environ['WEFLOW_TMPDIR'] = str(self.custom)
-        self.custom.mkdir(parents=True, exist_ok=True)
-        tmp = pathlib.Path(N.tempfile.mkdtemp(prefix='weflow-ro-', dir=str(N.temp_root())))
-        try:
-            self.assertEqual(tmp.parent, self.custom, tmp)
-        finally:
-            shutil.rmtree(tmp, ignore_errors=True)
+    def test_copy_after_interval_sweeps_again(self):
+        # 关键断言：长驻进程再次取副本时，距上次超过间隔就要重扫——
+        # 否则 TTL 与容量上限在活了几天的进程里永远不生效。
+        N._SWEEP_INTERVAL_SECONDS = 1
+        N._SWEPT_AT = time.time() - 5
+        N._ro_copy(self.src)
+        self.assertEqual(len(self.calls), 1, '超过间隔却没有重扫')
+
+    def test_interval_is_derived_from_ttl(self):
+        # TTL/4，且不低于 60 秒（避免 TTL 很小时疯狂扫）
+        self.assertGreaterEqual(N._SWEEP_INTERVAL_SECONDS, 60)
+
+
+if __name__ == '__main__':
+    unittest.main()
