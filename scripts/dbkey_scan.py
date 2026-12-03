@@ -324,34 +324,87 @@ def scan(pid, db_paths, time_budget=120.0, progress=None):
             'candidates': len(seen), 'saltTotal': len(by_salt), 'diag': diag}
 
 
+def resolve_db_storage(explicit='', cfg=None):
+    """从显式参数或配置推出 db_storage 目录。返回 (path | None, error)。
+
+    接受三种形态：db_storage 本身 / 账号目录 / xwechat_files 根。
+    账号目录**按"里面有没有 db_storage"认，不按 wxid_ 前缀认**——自定义微信号的
+    目录名不是 wxid_*，按前缀 glob 会在这类账号上直接推空；旧写法还假设 dbPath
+    的父目录下必有 xwechat_files，自定义数据目录（init --path / 客户端自报）
+    同样推空。两条叠加就是 issue #9/#13 第二轮"内存扫描也没命中: 未知原因"
+    的来源：脚本在这里就 exit 1，根本没扫内存。
+    """
+    cfg = cfg if cfg is not None else {}
+
+    def from_root(root):
+        if not root:
+            return None
+        p = pathlib.Path(root)
+        if not p.is_dir():
+            return None
+        if p.name == 'db_storage':
+            return p
+        if (p / 'db_storage').is_dir():
+            return p / 'db_storage'
+        try:
+            accts = sorted(c for c in p.iterdir()
+                           if c.is_dir() and (c / 'db_storage').is_dir())
+        except OSError:
+            return None
+        if not accts:
+            return None
+        wxid = str(cfg.get('wxid') or '')
+        if wxid:
+            for c in accts:
+                if c.name == wxid:
+                    return c / 'db_storage'
+        return accts[0] / 'db_storage'
+
+    if explicit:
+        got = from_root(explicit)
+        if got:
+            return got, ''
+        return None, ('找不到 db_storage（--db-storage 应指向 db_storage、账号目录'
+                      '或 xwechat_files 根，且其中要有账号库目录）')
+
+    got = from_root(cfg.get('dbPath'))
+    if got:
+        return got, ''
+    # 配置没有可用 dbPath 时退回常见位置（老安装的默认布局）
+    home = pathlib.Path.home()
+    for cand in (home / 'xwechat_files',
+                 home / 'Documents' / 'xwechat_files',
+                 home / '文档' / 'xwechat_files'):
+        got = from_root(cand)
+        if got:
+            return got, ''
+    return None, ('找不到 db_storage（配置里没有可用的 dbPath，常见位置也没有；'
+                  '可用 --db-storage 显式指定账号的 db_storage 目录）')
+
+
 def main():
     ap = argparse.ArgumentParser(description='扫微信进程内存提取数据库密钥（不依赖 Hook）')
-    ap.add_argument('--db-storage', default='', help='账号的 db_storage 目录（默认从配置推）')
+    ap.add_argument('--db-storage', default='',
+                    help='db_storage / 账号目录 / xwechat_files 根（默认从配置推）')
     ap.add_argument('--time-budget', type=float, default=120.0, help='扫描时间上限（秒）')
     ap.add_argument('--show-key', action='store_true', help='完整打印密钥（默认打码）')
     ap.add_argument('--json', action='store_true')
     args = ap.parse_args()
 
-    if args.db_storage:
-        storage = pathlib.Path(args.db_storage)
-    else:
-        from _utils import load_config
-        cfg = load_config()
-        root = pathlib.Path(cfg.get('dbPath') or '').parent
-        acct = next((p for p in (root / 'xwechat_files').glob('wxid_*') if p.is_dir()), None)
-        storage = acct / 'db_storage' if acct else None
+    from _utils import load_config
+    storage, reason = resolve_db_storage(args.db_storage, load_config())
     if not storage or not storage.exists():
-        print(json.dumps({'success': False, 'error': '找不到 db_storage'}, ensure_ascii=False))
+        print(json.dumps({'success': False, 'ok': False, 'error': reason}, ensure_ascii=False))
         sys.exit(1)
 
     dbs = sorted(storage.rglob('*.db'))[:40]
     if not dbs:
-        print(json.dumps({'success': False, 'error': 'db_storage 里没有 .db'}, ensure_ascii=False))
+        print(json.dumps({'success': False, 'ok': False, 'error': 'db_storage 里没有 .db'}, ensure_ascii=False))
         sys.exit(1)
 
     pids = find_weixin_pids()
     if not pids:
-        print(json.dumps({'success': False, 'error': '没有 Weixin.exe 在运行'}, ensure_ascii=False))
+        print(json.dumps({'success': False, 'ok': False, 'error': '没有 Weixin.exe 在运行'}, ensure_ascii=False))
         sys.exit(1)
 
     result = {'success': False, 'error': '扫描未命中'}

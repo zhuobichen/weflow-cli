@@ -18,6 +18,24 @@ purpose** - a hand-written "latest is X" is exactly the claim that goes stale he
 
 All notable user-facing changes are recorded here. This project follows [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+> 验证过的微信：沿用上一版（本版改的是扫描前的路径推导与错误呈现，扫描算法未变）。
+> T1 已验证（14 条路径解析单测 + 2 条接线守卫）；"自定义微信号机器上扫描命中"属 T3，
+> 待反馈用户（#9/#13 的 Dragon1573）复核，维护者机器不能替它作结论。
+
+- **修 1.24.2 后仍取不到密钥的第二层根因（issue #9 / #13 第二轮反馈）。**
+  1.24.2 让 init / sns capture-key 先扫内存，但扫描脚本推 db_storage 路径时
+  只认 `wxid_*` 前缀的账号目录、且假设数据目录在默认布局下——**自定义微信号**
+  （目录名不是 `wxid_*`）或**自定义数据目录**（如 `D:\...\Wechat\xwechat_files`）
+  的机器上直接推空、脚本没扫内存就退出。现在：
+  - 路径解析接受 db_storage / 账号目录 / xwechat_files 根三种形态，账号按
+    "里面有没有 db_storage"认，多账号时按配置 wxid 精确选中；
+  - CLI 把 init 已写好的 `dbPath + wxid` 显式传给脚本（`--db-storage`），不再依赖脚本自推；
+  - 脚本失败的真实原因（找不到 db_storage / 没有 Weixin.exe / 没有候选通过校验）
+    会原样出现在 init 与 sns capture-key 的输出里，**不再是"未知原因"**——
+    此前 TS 侧把子进程失败吞成 null，用户与排查者都看不到真话。
+
 ## 1.24.2
 
 > 验证过的微信：沿用上一版（本版改的是取密钥路径，数据读取格式未变）。

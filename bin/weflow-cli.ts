@@ -3336,16 +3336,36 @@ async function scanKeysViaMemory(budgetSec = 120): Promise<any | null> {
   const { promisify: promisifyFn } = await import('util')
   const scriptPath = join(resolvePackageRoot(), 'scripts', 'dbkey_scan.py')
   const argv = [scriptPath, '--json', '--time-budget', String(budgetSec)]
+  // 显式把库目录传过去。脚本自己从配置推的路径曾只认 wxid_* 前缀 + 默认布局，
+  // 自定义微信号 / 自定义数据目录上直接推空、exit 1 —— init 那 4.66 秒里
+  // "内存扫描"根本没跑（issue #9/#13 第二轮）。这里用 init 已写好的 dbPath+wxid。
+  const cfgDbPath = configService.get('dbPath')
+  const cfgWxid = configService.get('wxid')
+  let storageArg = ''
+  if (cfgDbPath && cfgWxid) {
+    const p = join(cfgDbPath, cfgWxid, 'db_storage')
+    if (existsSync(p)) storageArg = p
+  }
+  if (!storageArg && cfgDbPath) storageArg = cfgDbPath
+  if (storageArg) argv.push('--db-storage', storageArg)
+  const lastJson = (stdout: unknown): any | null => {
+    const lines = String(stdout ?? '').split(String.fromCharCode(10)).filter((x) => x.trim())
+    try { return JSON.parse(lines.length ? lines[lines.length - 1] : '{}') } catch { return null }
+  }
   try {
     const { stdout } = await promisifyFn(execFileAsync)(getPythonCommand(), argv, {
       timeout: (budgetSec + 60) * 1000,
       maxBuffer: 8 * 1024 * 1024,
       env: createPythonProcessEnv({}),
     })
-    const lines = String(stdout).split(String.fromCharCode(10)).filter((x) => x.trim())
-    return JSON.parse(lines.length ? lines[lines.length - 1] : '{}')
-  } catch {
-    return null
+    return lastJson(stdout)
+  } catch (e: any) {
+    // 失败不能吞成 null：脚本 exit 1 时 stdout 里仍有结构化 error（找不到 db_storage /
+    // 没有 Weixin.exe / 没有候选通过校验）。吞掉它，用户看到的就只有"未知原因"，
+    // 与真实原因（往往是路径没推对，不是密钥不在内存里）完全对不上。
+    const parsed = lastJson(e?.stdout)
+    if (parsed && typeof parsed === 'object') return { ok: false, ...parsed }
+    return { ok: false, error: pythonFailureMessage(e, '内存扫描失败') }
   }
 }
 
@@ -4495,7 +4515,7 @@ snsCmd
       }
       console.log(chalk.gray('  扫描到了密钥，但这一台的 sns.db 不在其中，继续走 Hook'))
     } else {
-      console.log(chalk.gray('  扫描未命中，继续走 Hook'))
+      console.log(chalk.gray(`  扫描未命中${snsScan && snsScan.error ? `（${snsScan.error}）` : ''}，继续走 Hook`))
     }
 
     console.log(chalk.cyan('\n正在 Hook 微信进程...'))

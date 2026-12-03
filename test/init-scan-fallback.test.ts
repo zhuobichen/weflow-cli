@@ -37,3 +37,26 @@ test('sns capture-key 先扫描，再考虑 Hook', () => {
   const scanAt = window.indexOf('scanKeysViaMemory')
   assert.ok(scanAt >= 0 && (hookAt < 0 || scanAt < hookAt), '扫描必须在 Hook 之前')
 })
+
+// issue #9/#13 第二轮（2026-12-03）：修复上线后用户仍报"内存扫描也没命中: 未知原因"。
+// 根因不在扫描算法，在两处接线：脚本推不出自定义微信号/自定义数据目录的 db_storage，
+// 而 TS 侧把脚本的失败吞成 null。两条都钉住，删掉任何一条这里就红。
+test('scanKeysViaMemory 把配置里的库目录显式传给脚本', () => {
+  const fn = BIN.slice(BIN.indexOf('async function scanKeysViaMemory'), BIN.indexOf('function applyScannedKeys'))
+  assert.ok(fn.includes("'--db-storage'"), '没有传 --db-storage：脚本自己推路径在自定义微信号/数据目录上会推空')
+  assert.ok(fn.includes("configService.get('dbPath')") && fn.includes("configService.get('wxid')"),
+    '目录不是从配置推的：init 明明已经把 dbPath/wxid 写好了')
+  assert.ok(fn.includes("'db_storage'"), '没有拼到 db_storage 一级')
+})
+
+test('scanKeysViaMemory 失败时带回真实原因，不许吞成 null', () => {
+  const fn = BIN.slice(BIN.indexOf('async function scanKeysViaMemory'), BIN.indexOf('function applyScannedKeys'))
+  const catchAt = fn.indexOf('} catch (e')
+  assert.ok(catchAt > 0, 'catch 不带错误对象：没法读出脚本的失败原因')
+  const catchBody = fn.slice(catchAt)
+  assert.ok(!/catch\s*(\([^)]*\))?\s*{\s*return null\s*}/.test(catchBody),
+    '又吞成 null 了：用户只会看到"未知原因"，而真实原因在脚本的 stdout JSON 里')
+  assert.ok(catchBody.includes('e?.stdout'), '失败时没有读脚本 stdout 里的结构化 error')
+  assert.ok(catchBody.includes('pythonFailureMessage'), 'spawn 级失败（缺 Python 等）没有翻译成可读原因')
+  assert.ok(catchBody.includes('ok: false'), '失败返回不带 ok:false，调用方会当成"没扫到"而不是"没跑成"')
+})

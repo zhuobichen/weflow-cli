@@ -70,5 +70,74 @@ class UnmaskTest(unittest.TestCase):
         self.assertNotEqual(ds.xor_unmask(mask(LITERAL, 5)), LITERAL)
 
 
+class ResolveDbStorageTest(unittest.TestCase):
+    """issue #9/#13 第二轮：自定义微信号（目录名不是 wxid_*）+ 自定义数据目录上，
+    旧推导直接推空 → 脚本 exit 1 → init 显示"内存扫描也没命中: 未知原因"。
+    这里全部用临时目录（T1），不碰真实微信数据。"""
+
+    def setUp(self):
+        import tempfile
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = pathlib.Path(self._tmp.name) / 'custom_drive' / 'Wechat' / 'xwechat_files'
+        self.root.mkdir(parents=True)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def _acct(self, name):
+        storage = self.root / name / 'db_storage'
+        storage.mkdir(parents=True)
+        return storage
+
+    def test_custom_wechat_id_account_found_from_root(self):
+        """目录名不带 wxid_ 前缀的账号必须能认出来（按 db_storage 存在与否）。"""
+        storage = self._acct('dragon_custom_id_123')
+        got, err = ds.resolve_db_storage('', {'dbPath': str(self.root)})
+        self.assertEqual(got, storage)
+        self.assertEqual(err, '')
+
+    def test_wxid_account_still_found(self):
+        storage = self._acct('wxid_abc123')
+        got, err = ds.resolve_db_storage('', {'dbPath': str(self.root)})
+        self.assertEqual(got, storage)
+        self.assertEqual(err, '')
+
+    def test_config_wxid_picks_matching_account(self):
+        self._acct('aaa_other')
+        mine = self._acct('dragon_custom_id_123')
+        got, _ = ds.resolve_db_storage('', {'dbPath': str(self.root),
+                                            'wxid': 'dragon_custom_id_123'})
+        self.assertEqual(got, mine)
+
+    def test_explicit_accepts_three_shapes(self):
+        storage = self._acct('wxid_abc123')
+        for explicit in (storage, storage.parent, self.root):
+            got, err = ds.resolve_db_storage(str(explicit), {})
+            self.assertEqual(got, storage, '形态 %s 没解析对' % explicit)
+            self.assertEqual(err, '')
+
+    def test_dbpath_pointing_at_account_dir_works(self):
+        """init --path 可以指到账号目录：dbPath 不是 xwechat_files 根也要能推。"""
+        storage = self._acct('wxid_abc123')
+        got, err = ds.resolve_db_storage('', {'dbPath': str(storage.parent)})
+        self.assertEqual(got, storage)
+        self.assertEqual(err, '')
+
+    def test_missing_gives_actionable_error_not_silence(self):
+        # 兜底会看 home 下常见位置——指到空的临时目录，免得结论依赖维护者机器（T1 纪律）
+        from unittest import mock
+        empty_home = pathlib.Path(self._tmp.name) / 'empty_home'
+        empty_home.mkdir()
+        with mock.patch.object(pathlib.Path, 'home', return_value=empty_home):
+            got, err = ds.resolve_db_storage('', {'dbPath': str(self.root)})
+        self.assertIsNone(got)
+        self.assertIn('--db-storage', err)
+
+    def test_explicit_bad_path_errors(self):
+        got, err = ds.resolve_db_storage(str(self.root / 'nope'), {})
+        self.assertIsNone(got)
+        self.assertTrue(err)
+
+
 if __name__ == '__main__':
     unittest.main()
