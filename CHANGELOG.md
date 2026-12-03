@@ -18,7 +18,10 @@ purpose** - a hand-written "latest is X" is exactly the claim that goes stale he
 
 All notable user-facing changes are recorded here. This project follows [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 1.24.2
+
+> 验证过的微信：沿用上一版（本版改的是取密钥路径，数据读取格式未变）。
+> 修复本身已在微信 4.2.1.11 上实读验证（全新账户：init 完成、sessions 14 条、sns 导出正常）。
 
 - **初始化不再卡在"等数据库打开"。** 微信 4.x 的连接是常驻的，已登录时点开聊天或朋友圈
   都不会再 open 一次，事件永远不来——`init` 与 `sns capture-key` 过去会因此失败/超时 30 秒。
