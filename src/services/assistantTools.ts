@@ -1009,6 +1009,34 @@ export const TOOL_DEFS: ToolDef[] = [
   {
     type: 'function',
     function: {
+      name: 'search_messages',
+      description: '按关键词检索**全部**本地聊天记录（跨会话、可按时间与类型过滤），返回会话名、时间与命中片段。'
+        + '和 search_chats 的分工：那条是"想不起原话、让判断模型猜词"；这条是你**已经知道要找什么**，'
+        + '只做字面匹配、纯本地、不出网。适合"谁提过这个客户""那周说过交付时间吗"。'
+        + '默认只回片段；要正文传 with_text，要看是不是图片/文件传 with_media。',
+      parameters: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', description: '关键词，空格分隔表示 OR（如"部署 上线"）' },
+          since: { type: 'string', description: '起点：2026-01-01 或相对写法 30d / 12h / 2w' },
+          until: { type: 'string', description: '终点（含当天）：2026-01-01' },
+          scope: {
+            type: 'string',
+            enum: ['all', 'chatroom', 'private', 'official'],
+            description: '只搜某一类：all（默认）/ chatroom 群聊 / private 单聊 / official 公众号',
+          },
+          limit: { type: 'number', description: '最多返回几条，默认 20，上限 50' },
+          with_text: { type: 'boolean', description: '返回正文（每条截断到 1500 字），默认只给片段' },
+          with_media: { type: 'boolean', description: '额外判断这条是图片/视频/文件/链接（只报类型）' },
+          expand_forward: { type: 'boolean', description: '合并转发给出条目与预览（嵌套展开有上限）' },
+        },
+        required: ['query'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'search_chats',
       description: '在**聊天记录**里检索「在哪聊过某件事」，按字面词匹配。适合「上次说的那个部署方案是在哪聊的」。'
         + '（知识库用 search_knowledge；助手记得的关于你的事用 search_memory）'
@@ -2208,6 +2236,38 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
         return `${status === 'done' ? '已完成' : '待办'} ${todos.length} 项:\n` +
           todos.slice(0, 15).map((t: any) =>
             `· [${t.urgency || '中'}] ${t.task || t.content || t.text || t.title}${t.deadline && t.deadline !== '未提及' ? ` (截止 ${t.deadline})` : ''}${idTag(t)}`).join('\n')
+      }
+      case 'search_messages': {
+        HANDLED_TOOL_NAMES.add('search_messages')
+        // 纯本地：数据不出网，所以没有 confirm 门。
+        const query = String(args.query || '').trim()
+        if (!query) return '(缺少 query 参数)'
+        const argv = ['--query', query, '--json']
+        if (args.since) argv.push('--since', String(args.since))
+        if (args.until) argv.push('--until', String(args.until))
+        if (args.scope) argv.push('--scope', String(args.scope))
+        argv.push('--limit', String(boundedToolInteger(args.limit, 20, 50, 'limit')))
+        if (args.with_text === true) argv.push('--with-text')
+        if (args.with_media === true) argv.push('--with-media')
+        if (args.expand_forward === true) argv.push('--expand-forward')
+
+        const result = await runPythonJson<any>('search_messages.py', argv, { timeoutMs: 120_000 })
+        if (!result.ok || !result.data?.success) {
+          return `(检索失败：${String(result.data?.error || result.error || '未知').slice(0, 120)})`
+        }
+        const hits = Array.isArray(result.data.hits) ? result.data.hits : []
+        if (!hits.length) {
+          return '(没有命中。这条只匹配字面词；同义改写请用 search_chats 或 search_semantic)'
+        }
+        const lines = hits.map((h: any, i: number) => {
+          const when = h.time ? new Date(h.time * 1000).toISOString().slice(0, 16).replace('T', ' ') : '?'
+          const media = h.media?.kind ? ` [${h.media.kind}]` : ''
+          const text = String(h.text || h.snippet || '').replace(/\s+/g, ' ').slice(0, 200)
+          return `${i + 1}. ${when} ${h.displayName}（${h.kind}）${media}\n   ${text}`
+        })
+        const head = `命中 ${hits.length} 条 · 扫描 ${result.data.scannedTables} 表 / `
+          + `${result.data.scannedRows} 行 / ${result.data.elapsedMs} ms`
+        return [head, ...lines].join('\n')
       }
       case 'search_chats': {
         HANDLED_TOOL_NAMES.add('search_chats')

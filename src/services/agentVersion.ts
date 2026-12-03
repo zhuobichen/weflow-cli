@@ -14,7 +14,7 @@
  * 单一真相源：`capabilities --json` 从这里读，用户与脚本都能查询当前安装的版本。
  */
 export const AGENT_VERSION = {
-  version: '1.0.12',
-  released: '2026-12-01',
-  note: 'get_daily_report 描述收窄：只在问公众号/日报时用，不要拿它给别的话题凑材料（EXP-033；实测对「有数据就伸手」无效，仅措辞更准）。',
+  version: '1.0.13',
+  released: '2026-12-03',
+  note: '新增 search_messages：给定关键词扫全库（纯本地，可按时间/类型过滤，可选正文与媒体类型），与「让模型猜词」的 search_chats 分工（EXP-034）。',
 } as const
