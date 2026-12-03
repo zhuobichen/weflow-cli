@@ -28,7 +28,6 @@ from _utils import load_config  # noqa: E402
 import route_cards as rc  # noqa: E402
 
 MAX_TEXT_CHARS = 1500
-MAX_FORWARD_DEPTH = 2
 
 
 def _terms(query: str) -> list[str]:
@@ -92,12 +91,85 @@ def _clean(text: str) -> str:
     return re.sub(r'\s+', ' ', html.unescape(plain)).strip()
 
 
-def search(conn, terms, since_epoch, until_epoch, limit):
+COVERAGE_CACHE = os.path.join(os.path.expanduser('~'), '.weflow-cli', '.search-coverage.json')
+
+
+def coverage(config, conn, tables) -> dict:
+    """微信自带 FTS 覆盖了多少条消息。
+
+    它**不索引纯媒体消息**（图片/语音/视频/文件的内容不在 acontent 里），所以
+    "检索全部聊天记录"这种说法是失实的。这里把已索引行数与分片实际行数都数出来，
+    结果缓存到 `~/.weflow-cli/`，键是 message_0.db 的 mtime+大小——微信写入后自动重算。
+    """
+    import json
+    indexed = 0
+    cur = conn.cursor()
+    for t in tables:
+        try:
+            indexed += cur.execute('SELECT count(*) FROM "%s"' % t).fetchone()[0]
+        except Exception:
+            continue
+
+    db = config.get('ntDbPath', '')
+    key_token = ''
+    try:
+        st = os.stat(db)
+        key_token = '%d-%d' % (int(st.st_mtime), st.st_size)
+    except OSError:
+        pass
+
+    cached = None
+    try:
+        if key_token and os.path.isfile(COVERAGE_CACHE):
+            data = json.loads(open(COVERAGE_CACHE, encoding='utf-8').read())
+            if data.get('token') == key_token:
+                cached = data.get('total')
+    except Exception:
+        cached = None
+
+    total = cached
+    if not total:
+        try:
+            import nt_common
+            import nt_decrypt as nd
+            k, s = nt_common.derive_database_key(db, '', '')
+            if k:
+                conns = nd.connect_message_shards(db, k, s)
+                total = 0
+                for c in conns:
+                    for (t,) in c.execute(
+                            "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'Msg%'").fetchall():
+                        try:
+                            total += c.execute('SELECT count(*) FROM "%s"' % t).fetchone()[0]
+                        except Exception:
+                            pass
+                try:
+                    os.makedirs(os.path.dirname(COVERAGE_CACHE), exist_ok=True)
+                    with open(COVERAGE_CACHE, 'w', encoding='utf-8') as fh:
+                        json.dump({'token': key_token, 'total': total, 'indexed': indexed}, fh)
+                except OSError:
+                    pass
+        except Exception:
+            total = None
+
+    ratio = round(100.0 * indexed / total, 1) if total else None
+    return {
+        'indexed': indexed,
+        'total': total,
+        'percent': ratio,
+        'note': '微信自带全文索引不收录纯媒体消息（图片/语音/视频/文件内容），'
+                '所以纯 FTS 模式下覆盖的是文本类消息',
+        'sampledAt': 'indexed 与 total 是不同时刻数的，可能出现 indexed 略大于 total',
+    }
+
+
+def search(conn, terms, since_epoch, until_epoch, limit, all_words=False, sort_by='time'):
     """在各 FTS 分表里按子串查，合并后按时间倒序取前 limit 条。"""
     cur = conn.cursor()
     tables = rc.fts_tables(cur)
     names = rc.session_usernames(cur)
-    clause = ' OR '.join(['acontent LIKE ?'] * len(terms))
+    joiner = ' AND ' if all_words else ' OR '
+    clause = joiner.join(['acontent LIKE ?'] * len(terms))
     params_base = ['%' + t + '%' for t in terms]
 
     rows, scanned = [], 0
@@ -122,7 +194,13 @@ def search(conn, terms, since_epoch, until_epoch, limit):
                 })
         except Exception:
             continue
-    rows.sort(key=lambda r: r['time'], reverse=True)
+    if sort_by == 'relevance':
+        def _score(row):
+            blob = str(row.get('content') or '')
+            return (sum(1 for t in terms if t in blob), sum(blob.count(t) for t in terms))
+        rows.sort(key=lambda r: (_score(r), r['time']), reverse=True)
+    else:
+        rows.sort(key=lambda r: r['time'], reverse=True)
     return rows, tables, scanned
 
 
@@ -176,37 +254,85 @@ def _tag_text(block: str, *tags: str) -> str:
     return ''
 
 
-def parse_forward(raw: str, depth: int = 0) -> list[dict]:
-    """合并转发：`<recorditem>` 里的 XML 是**转义过的**，先还原再解析。
+# 安全护栏（不是语义上限）：正常转发一律展开到底，只有畸形/循环结构才停，
+# 且停下来时必须留下标记——静默丢数据是这条最不能接受的失败方式。
+# 安全护栏（不是语义上限）：正常转发一律展开到底，只有畸形/循环结构才停，
+# 且停下来时必须留下标记——静默丢数据是这条最不能接受的失败方式。
+MAX_FORWARD_DEPTH_SAFETY = 12
+MAX_FORWARD_NODES = 2000
 
-    实测结构（微信 4.x，appmsg type=19，2026-12-03 取样）：
-      <recorditem><recordinfo><title>群聊的聊天记录</title><desc>摘要</desc>
-        <datalist count="3">
-          <dataitem dataid=... datatype="1" datasourceid=...>
-            <datadesc>正文</datadesc><sourcename>黄诚</sourcename>
-            <sourcetime>2025-09-09 09:59:46</sourcetime>
-    也就是说**条目里**用的是 `datadesc` / `sourcename` / `sourcetime`，不是 `title` / `desc`；
-    合成夹具与旧格式仍可能给 `title`/`desc`，所以两组标签都认。
-    嵌套转发时 dataitem 里还会再套一层 recorditem —— 递归有深度上限。
+
+def _blocks(text: str, tag: str):
+    """按配对标签切出**顶层**块的内部内容。
+
+    正则 `<tag>.*?</tag>` 非贪婪会在第一个闭标签处停下；嵌套转发里内层先闭合，
+    于是外层被截断、嵌套看起来"不存在"（第一版就是这么错的）。这里数层级。
     """
-    if depth > MAX_FORWARD_DEPTH or not raw:
+    open_re = re.compile(r'<%s\b[^>]*>' % tag)
+    close = '</%s>' % tag
+    pos = 0
+    while True:
+        m = open_re.search(text, pos)
+        if not m:
+            return
+        depth = 1
+        i = m.end()
+        while depth and i < len(text):
+            nxt_open = open_re.search(text, i)
+            nxt_close = text.find(close, i)
+            if nxt_close < 0:
+                return
+            if nxt_open and nxt_open.start() < nxt_close:
+                depth += 1
+                i = nxt_open.end()
+            else:
+                depth -= 1
+                i = nxt_close + len(close)
+                if depth == 0:
+                    yield text[m.end():nxt_close]
+        pos = i
+
+
+def parse_forward(raw: str, depth: int = 0, state: dict | None = None) -> list[dict]:
+    """合并转发：完整递归展开，任何截断都在条目上标出来。
+
+    真实结构（微信 4.x，appmsg type=19）：
+      <recorditem><recordinfo><datalist count="3">
+        <dataitem datatype="1"><datadesc>正文</datadesc><sourcename>…</sourcename>
+          <sourcetime>…</sourcetime>
+    整段是**转义**过的（`&lt;recordinfo&gt;`），条目里用 `datadesc` 而不是 `desc`。
+    嵌套转发时 dataitem 里还会再套一层 recorditem。
+
+    护栏只防两类异常：深度超过 12 层、总条目超过 2000。触发时条目带
+    `truncated` 与原因，调用方可以按需再取，不会让读者以为"就这么多"。
+    """
+    state = state if state is not None else {'nodes': 0, 'truncated': None}
+    if not raw:
+        return []
+    if depth > MAX_FORWARD_DEPTH_SAFETY:
+        state['truncated'] = state['truncated'] or 'depth'
         return []
     text = html.unescape(str(raw)) if '&lt;' in str(raw) else str(raw)
-    block = re.search(r'<recorditem>(.*?)</recorditem>', text, re.S)
-    if not block:
+    record = next(iter(_blocks(text, 'recorditem')), None)
+    if record is None:
         return []
-    body = block.group(1)
     items = []
-    for item in re.findall(r'<dataitem\b[^>]*>(.*?)</dataitem>', body, re.S):
+    for item in _blocks(record, 'dataitem'):
+        if state['nodes'] >= MAX_FORWARD_NODES:
+            state['truncated'] = state['truncated'] or 'nodes'
+            break
+        state['nodes'] += 1
         entry = {
             'title': _tag_text(item, 'datatitle', 'title')[:200],
             'desc': _tag_text(item, 'datadesc', 'desc', 'description')[:200],
             'source': _tag_text(item, 'sourcename')[:60],
             'time': _tag_text(item, 'sourcetime')[:40],
         }
-        nested = parse_forward(item, depth + 1) if '<recorditem>' in item else []
+        nested = parse_forward(item, depth + 1, state) if '<recorditem>' in html.unescape(item) else []
         if nested:
             entry['items'] = nested
+        if state['truncated'] and depth == 0:
+            entry['truncated'] = state['truncated']
         if entry['title'] or entry['desc'] or nested:
             items.append(entry)
     return items
@@ -224,42 +350,85 @@ def media_kind(parsed: str) -> dict | None:
 
 
 def forward_preview(parsed: str, raw: str) -> dict | None:
-    """合并转发：给出条目、来源与时间；嵌套超过上限时标 truncated。"""
+    """合并转发：给出条目、来源与时间；任何截断都标出来（条目数或嵌套深度）。"""
     text = str(parsed or '')
-    is_forward = '合并转发' in text or '&lt;recorditem&gt;' in str(raw or '') or '<recorditem>' in html.unescape(str(raw or ''))
+    is_forward = ('合并转发' in text or '&lt;recorditem&gt;' in str(raw or '')
+                  or '<recorditem>' in html.unescape(str(raw or '')))
     if not is_forward:
         return None
     items = parse_forward(raw, 0)
+    truncated = None
+    if len(items) > 30:
+        truncated = 'items'
+    else:
+        for it in items:
+            if isinstance(it, dict) and it.get('truncated'):
+                truncated = it['truncated']
+                break
     return {
         'items': items[:30],
         'count': len(items),
         'preview': text[:200],
-        'truncated': len(items) > 30,
+        'truncated': truncated,
     }
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument('--query', required=True, help='关键词，空格分隔为 OR')
+    ap.add_argument('--query', default='', help='关键词，空格分隔为 OR')
     ap.add_argument('--since', default='', help='起点：2026-01-01 或 30d/12h/2w')
     ap.add_argument('--until', default='', help='终点（含当天）：2026-01-01')
     ap.add_argument('--talker', action='append',
                     default=[t for t in (os.environ.get('WEFLOW_TALKER') or '').split(',') if t],
                     help='只在这些会话里找（显示名或 wxid 的子串）；也可用环境变量 WEFLOW_TALKER')
     ap.add_argument('--scope', default='all', choices=['all', 'chatroom', 'private', 'official'])
+    ap.add_argument('--all', action='store_true',
+                    help='所有关键词都要命中（默认任一命中即可）')
+    ap.add_argument('--sort', default='time', choices=['time', 'relevance'],
+                    help='排序：time=按时间倒序（默认）；relevance=按命中词数/次数')
     ap.add_argument('--limit', type=int, default=20)
     ap.add_argument('--with-text', action='store_true', help='返回正文（默认只给片段）')
     ap.add_argument('--with-media', action='store_true', help='额外打开分片判断媒体类型')
     ap.add_argument('--expand-forward', action='store_true', help='把合并转发展成条目（递归上限 2 层）')
+    ap.add_argument('--build-index', action='store_true',
+                    help='建立/重建本地补充索引（覆盖微信 FTS 漏掉的纯媒体与文件消息）')
+    ap.add_argument('--index-status', action='store_true', help='只看补充索引状态')
+    ap.add_argument('--force', action='store_true', help='与 --build-index 一起用：强制重建')
     ap.add_argument('--json', action='store_true', help='机器可读输出')
     args = ap.parse_args()
 
     terms = _terms(args.query)
-    if not terms:
+    if not terms and not (args.build_index or args.index_status):
         print(json.dumps({'success': False, 'error': 'query 为空'}, ensure_ascii=False))
         return 2
 
     config = load_config()
+
+    import msg_index
+    if args.index_status:
+        info = msg_index.status(config)
+        if args.json:
+            print(json.dumps({'success': True, 'index': info}, ensure_ascii=False))
+        else:
+            print(msg_index.describe(config))
+        return 0
+
+    if args.build_index:
+        print('正在建立补充索引（首次会扫全部分片，之后按消息库变更自动重建）…')
+        built = msg_index.build(config, progress=lambda m: print(m, flush=True), force=args.force)
+        if args.json:
+            print(json.dumps({'success': bool(built.get('ok')), **built}, ensure_ascii=False))
+        elif built.get('ok'):
+            if built.get('skipped'):
+                print('索引已是最新：%s 条' % built.get('rows'))
+            else:
+                print('索引建立完成：%s 条（含文本 %s / 纯媒体 %s），用时 %s 秒'
+                      % (built['rows'], built['withText'], built['mediaOnly'], built['seconds']))
+            print('  位置: %s' % built.get('path', ''))
+        else:
+            print('建立失败：%s' % built.get('error'))
+        return 0 if built.get('ok') else 1
+
     try:
         conn, fts_path = rc._open_fts(config)
     except SystemExit as e:
@@ -272,7 +441,24 @@ def main() -> int:
     limit = max(1, min(args.limit, 100))
 
     t0 = time.time()
-    rows, tables, scanned = search(conn, terms, since, until, limit)
+    rows, tables, scanned = search(conn, terms, since, until, limit,
+                                     all_words=args.all, sort_by=args.sort)
+    cov = coverage(config, conn, tables)
+
+    # 补充索引：微信 FTS 不索引纯媒体/文件，这里把漏掉的补回来并去重
+    idx_rows = msg_index.query(config, terms, since, until, limit, all_words=args.all) if not msg_index.status(config).get('stale') else []
+    idx_status = msg_index.status(config)
+    if idx_rows:
+        seen = {(r['talker'], r['localId'], r['time']) for r in rows}
+        for r in idx_rows:
+            if (r['talker'], r['localId'], r['time']) in seen:
+                continue
+            rows.append({'talker': r['talker'], 'time': r['time'], 'localId': r['localId'],
+                         'content': r['text'], 'kindHint': r['kind']})
+        rows.sort(key=lambda r: r['time'], reverse=True)
+        cov = dict(cov, indexed=idx_status.get('rows') or cov.get('indexed'),
+                   percent=100.0 if idx_status.get('rows') else cov.get('percent'),
+                   note='已启用补充索引：文本来自微信 FTS，纯媒体/文件来自本地索引')
     names = rc.display_names(config)
 
     hits = []
@@ -298,6 +484,10 @@ def main() -> int:
             'time': row['time'],
             'localId': row['localId'],
             'snippet': snippet,
+            'kindHint': row.get('kindHint') or '',
+            # 索引召回的纯媒体没有 XML 可查，按存档的类型直接给 media
+            'media': ({'kind': row['kindHint']} if row.get('kindHint') in
+                      ('图片', '视频', '语音', '文件', '链接', '聊天记录') else None),
         }
         if args.with_text:
             hit['text'] = _clean(row['content'])[:MAX_TEXT_CHARS]
@@ -320,8 +510,11 @@ def main() -> int:
         'since': args.since or None,
         'until': args.until or None,
         'scope': args.scope,
+        'allWords': bool(args.all),
+        'sort': args.sort,
         'talkers': talkers_wanted,
         'scannedTables': len(tables),
+        'coverage': cov,
         'scannedRows': scanned,
         'elapsedMs': int((time.time() - t0) * 1000),
         'hits': hits,
@@ -335,7 +528,13 @@ def main() -> int:
     if not hits:
         print('没有命中。检索只匹配字面词（同义改写请用 search_chats / search_semantic）。')
         return 0
-    print('命中 %d 条（扫描 %d 表 / %d 行 / %d ms）' % (len(hits), len(tables), scanned, payload['elapsedMs']))
+    cov_line = ''
+    if cov.get('percent') is not None:
+        suffix = '' if '补充索引' in str(cov.get('note', '')) else '，纯媒体不在其中'
+        cov_line = ' ｜ 索引覆盖 %d/%d（%.1f%%%s）' % (
+            cov['indexed'], cov['total'], cov['percent'], suffix)
+    print('命中 %d 条（扫描 %d 表 / %d 行 / %d ms%s）' % (
+        len(hits), len(tables), scanned, payload['elapsedMs'], cov_line))
     for h in hits:
         ts = time.strftime('%Y-%m-%d %H:%M', time.localtime(h['time'])) if h['time'] else '?'
         print('  %s  %-12s  %s' % (ts, h['displayName'][:12], h['snippet'][:60]))

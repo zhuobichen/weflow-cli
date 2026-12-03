@@ -177,7 +177,7 @@ weflow-cli messages "联系人A" -n 10
 
 看到 `WCDB 初始化失败: -1006` 时，先不要反复登录或删除全部配置。先运行 `check`，确认 Python、数据路径和 NT 数据库状态；然后检查 `config show` 是否只显示“已设置”，不要把密钥复制到 Issue 或日志中。若配置失效，再按第二节执行 `init --refresh`。
 
-### 全库关键词检索（`search-messages`）
+### 关键词检索（`search-messages`）
 
 ```powershell
 weflow-cli search-messages -q "研究生准入"                 # 全部会话、默认 20 条
@@ -187,10 +187,27 @@ weflow-cli search-messages -q "会议" --talker "环境学院"   # 只在名字�
 weflow-cli search-messages -q "合同" --with-text            # 带正文（每条 ≤1500 字）
 weflow-cli search-messages -q "报表" --with-media           # 标出是图片/文件/语音
 weflow-cli search-messages -q "纪要" --expand-forward       # 合并转发展开成条目
+weflow-cli search-messages -q "PhD Student" --all   # 所有词都要命中（默认是任一）
+weflow-cli search-messages -q "会议 招聘" --sort relevance # 按命中词数排，而不是时间
 ```
 
 数据来自微信自带的 **明文全文索引**（`message_fts.db`），不解密消息分片，本机实测
 4 张分表约 **140–210 ms**；`--with-media` / `--expand-forward` 才会按需打开对应分片。
+
+**覆盖范围**：微信的索引不收录纯媒体消息（图片/语音/视频/文件内容），本机实测
+**74,580 / 100,763 = 74.0%**。要覆盖到 100%，建一次本地补充索引：
+
+```powershell
+weflow-cli search-messages --build-index        # 首次约 1-2 秒；按消息库变更自动重建
+weflow-cli search-messages --index-status      # 看条数与是否过期
+```
+
+建完后检索会把两边命中合并去重，`coverage` 变成 100%，**按文件名找文件**（如
+`-q "行测-试卷"`）也能命中了。索引存在 `~/.weflow-cli/search-index.db`（本机明文
+SQLite，只存可检索文本与类型，不存图片/二进制）；删掉它即回到"只有微信 FTS"的状态。
+
+**注意**：每次检索都会在输出里带一行 `索引覆盖 …`；`--json` 里是
+`coverage` 字段。要按文件名找文件，命中靠的是消息里带的文件名文本，不是文件内容。
 
 两条边界：
 

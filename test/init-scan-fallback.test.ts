@@ -77,3 +77,14 @@ test('dbkey --scan --save 复用 applyScannedKeys，不另写一份', () => {
   const window = BIN.slice(start, start + 400)
   assert.ok(window.includes('applyScannedKeys'), '保存逻辑又被写成内联块：两处会漂移')
 })
+
+test('search_messages 的描述不许声称"全部"，必须给出覆盖口径', async () => {
+  // 微信自带全文索引实测只覆盖约 74%（纯媒体不收录）。描述是模型选工具的接口：
+  // 夸大会让模型对媒体消息也调用它并空手而归（审核缺陷 B）。
+  const { readFileSync: readToolFile } = await import('node:fs')
+  const tools = readToolFile(join(ROOT, 'src/services/assistantTools.ts'), 'utf8')
+  const decl = tools.slice(tools.indexOf("name: 'search_messages'"))
+  const desc = decl.slice(0, 900)
+  assert.ok(!desc.includes('全部'), '描述里仍出现"全部"')
+  assert.ok(desc.includes('74%') || desc.includes('覆盖'), '描述没有说明覆盖范围/测量口径')
+})

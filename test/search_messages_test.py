@@ -96,10 +96,36 @@ class ForwardTest(unittest.TestCase):
         self.assertEqual([i['title'] for i in sm.parse_forward(plain)], ['甲'])
         self.assertEqual([i['title'] for i in sm.parse_forward(escaped)], ['甲'])
 
-    def test_depth_is_capped(self):
-        # 嵌套超过上限就停，避免恶意/异常结构的递归爆栈
-        deep = '<recorditem>' * 6
-        self.assertIsInstance(sm.parse_forward(deep * 3), list)
+    def test_nested_three_levels_expand(self):
+        # 三层嵌套必须每层都展开；旧版 MAX_FORWARD_DEPTH=2 会让第三层直接消失且无任何标记。
+        def layer(n, inner=''):
+            items = '<dataitem><datatitle>L%d-a</datatitle></dataitem>' % n
+            if inner:
+                items = ('<dataitem><datatitle>L%d-nested</datatitle><recorditem><recordinfo>%s'
+                         '</recordinfo></recorditem></dataitem>' % (n, inner)) + items
+            return '<recorditem><recordinfo><title>t</title>' + items + '</recordinfo></recorditem>'
+
+        items = sm.parse_forward(layer(3, layer(2, layer(1))))
+        self.assertEqual(len(items), 2)
+        second = items[0]['items']
+        third = second[0]['items']
+        self.assertEqual([i['title'] for i in third], ['L1-a'])
+
+    def test_absurd_depth_is_marked_not_silently_dropped(self):
+        # 护栏触发时必须留标记：静默丢数据是最不能接受的失败方式
+        def layer(n, inner=''):
+            items = '<dataitem><datatitle>L%d-a</datatitle></dataitem>' % n
+            if inner:
+                items = ('<dataitem><datatitle>L%d-nested</datatitle><recorditem><recordinfo>%s'
+                         '</recordinfo></recorditem></dataitem>' % (n, inner)) + items
+            return '<recorditem><recordinfo><title>t</title>' + items + '</recordinfo></recorditem>'
+
+        deep = layer(1)
+        for n in range(2, 42):
+            deep = layer(n, deep)
+        items = sm.parse_forward(deep)
+        self.assertTrue(items)
+        self.assertEqual(items[0].get('truncated'), 'depth')
 
     def test_preview_marks_forward_without_items(self):
         fwd = sm.forward_preview('[合并转发] 聊天记录', '')
@@ -133,6 +159,54 @@ class TalkerTest(unittest.TestCase):
     def test_dedupes_and_trims(self):
         self.assertEqual(sm._parse_talkers([' a , a ,b ']), ['a', 'b'])
 
+
+
+if __name__ == '__main__':
+    unittest.main()
+
+class SearchSqlTest(unittest.TestCase):
+    """用临时 SQLite 冒充 FTS 库，验 OR/AND 与排序语义（不碰真实数据）。"""
+
+    def setUp(self):
+        import sqlite3, tempfile
+        self.tmp = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
+        self.tmp.close()
+        self.conn = sqlite3.connect(self.tmp.name)
+        c = self.conn.cursor()
+        c.execute('CREATE TABLE message_fts_v4_0 (acontent TEXT, message_local_id INTEGER, '
+                  'session_id INTEGER, create_time INTEGER, local_type INTEGER)')
+        c.execute('CREATE TABLE name2id (rowid INTEGER PRIMARY KEY, username TEXT)')
+        c.execute("INSERT INTO name2id VALUES (1, 'wxid_a')")
+        rows = [
+            ('会议 招聘 都提到', 1, 1, 100, 1),
+            ('只有会议', 2, 1, 200, 1),
+            ('只有招聘', 3, 1, 300, 1),
+            ('都没有', 4, 1, 400, 1),
+        ]
+        c.executemany('INSERT INTO message_fts_v4_0 VALUES (?,?,?,?,?)', rows)
+        self.conn.commit()
+
+    def tearDown(self):
+        import os
+        self.conn.close()
+        os.unlink(self.tmp.name)
+
+    def test_or_returns_union(self):
+        rows, _, _ = sm.search(self.conn, ['会议', '招聘'], None, None, 10)
+        self.assertEqual(len(rows), 3)
+
+    def test_all_requires_every_term(self):
+        rows, _, _ = sm.search(self.conn, ['会议', '招聘'], None, None, 10, all_words=True)
+        self.assertEqual(len(rows), 1)
+        self.assertIn('都提到', rows[0]['content'])
+
+    def test_time_sort_is_default(self):
+        rows, _, _ = sm.search(self.conn, ['会议'], None, None, 10)
+        self.assertEqual([r['time'] for r in rows], [200, 100])
+
+    def test_relevance_prefers_more_term_hits(self):
+        rows, _, _ = sm.search(self.conn, ['会议', '招聘'], None, None, 10, sort_by='relevance')
+        self.assertIn('都提到', rows[0]['content'])
 
 
 if __name__ == '__main__':

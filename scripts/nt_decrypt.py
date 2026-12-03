@@ -586,9 +586,22 @@ def load_contact_names(contact_db_path, contact_key_hex, contact_salt_hex):
     一个没关的连接会把文件锁住（同一个坑早先在这个文件的分片读取里踩过一次）。
     读了一半也保留已经拿到的名字，而不是整份丢掉。
     """
-    if not contact_db_path or not contact_key_hex or not contact_salt_hex:
+    if not contact_db_path or not os.path.isfile(contact_db_path):
         return {}
-    if not os.path.isfile(contact_db_path):
+    # 联系人库与消息分片共用同一套密钥体系：消息那边早就通过 `derive_database_key`
+    # 查 dbKeyMap（按盐精确命中），联系人这边却只认 contactKey/contactSalt 两个字段。
+    # 结果是「扫描成功、消息读得出、昵称全是 id」——同一套密钥两条入口行为不一致。
+    # 这里补上同样的查表：字段为空时按 contact.db 自己的盐去 dbKeyMap 里取。
+    if not contact_key_hex or not contact_salt_hex:
+        try:
+            from nt_common import derive_database_key
+            derived_key, derived_salt = derive_database_key(
+                contact_db_path, contact_key_hex or '', contact_salt_hex or '')
+            if derived_key and derived_salt:
+                contact_key_hex, contact_salt_hex = derived_key, derived_salt
+        except Exception:
+            pass
+    if not contact_key_hex or not contact_salt_hex:
         return {}
 
     name_map = {}
@@ -2486,8 +2499,11 @@ def main():
     contact_db = getattr(args, 'contact_db', None)
     contact_key = getattr(args, 'contact_key', None)
     contact_salt = getattr(args, 'contact_salt', None)
-    if contact_db and contact_key and contact_salt:
-        contact_name_map = load_contact_names(contact_db, contact_key, contact_salt)
+    # 只要知道 contact.db 在哪就先试：密钥由 `load_contact_names` 统一获取
+    # （字段为空时按盐去 dbKeyMap 取）。原来的三条件与运算会让
+    # 「dbKeyMap 有密钥、contactKey 空」的机器永远加载不到名字。
+    if contact_db:
+        contact_name_map = load_contact_names(contact_db, contact_key or '', contact_salt or '')
 
     if args.command == 'sessions':
         conns = connect_message_shards(args.db, args.key, args.salt, getattr(args, 'passphrase', '') or '')

@@ -26,7 +26,7 @@
 | --- | --- |
 | 导出聊天记录（HTML / Markdown / JSON / TXT / Excel） | `weflow-cli export "联系人" html` |
 | 查某人某段时间说了什么 | `weflow-cli messages "联系人" -n 20` |
-| 全库找一句话在哪说的（可限时间/群聊） | `weflow-cli search-messages -q "关键词" --since 30d` |
+| 找一句话在哪说的（可限时间/群聊） | `weflow-cli search-messages -q "关键词" --since 30d` |
 | 谁在等我回话 | `weflow-cli awaiting --dry-run` |
 | 我答应过谁什么，后来做了没有 | `weflow-cli promises --days 180` |
 | 和谁的关系在变淡 | `weflow-cli bonds` |

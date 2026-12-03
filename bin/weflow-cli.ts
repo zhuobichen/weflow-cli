@@ -9563,13 +9563,19 @@ program
   .option('--with-text', '返回正文（每条截断到 1500 字），默认只给片段')
   .option('--with-media', '额外判断这条是图片/视频/文件/链接（只报类型）')
   .option('--expand-forward', '合并转发展开成条目（嵌套有深度上限）')
+  .option('--build-index', '建立/重建本地补充索引（覆盖纯媒体与文件消息）')
+  .option('--index-status', '只看补充索引状态')
+  .option('--force', '与 --build-index 一起用：强制重建')
+  .option('--all', '所有关键词都要命中（默认任一命中即可）')
+  .option('--sort <mode>', 'time=按时间倒序（默认）| relevance=按命中词数', 'time')
   .option('--json', '输出 JSON 格式')
   .action(async (opts) => {
     const { execFile } = await import('child_process')
     const { promisify } = await import('util')
     const execFileAsync = promisify(execFile)
     const script = join(resolvePackageRoot(), 'scripts', 'search_messages.py')
-    if (!opts.query || !String(opts.query).trim()) {
+    const indexOnly = Boolean(opts.buildIndex || opts.indexStatus)
+    if (!indexOnly && (!opts.query || !String(opts.query).trim())) {
       if (opts.json) {
         console.log(JSON.stringify({ success: false, code: 'MISSING_QUERY', error: '缺少 --query' }))
         process.exit(1)
@@ -9581,7 +9587,12 @@ program
     const scope = requireCliChoice(opts.scope, ['all', 'chatroom', 'private', 'official'], 'scope', opts.json)
 
     try {
-      const args = [script, '--query', String(opts.query), '--scope', scope, '--limit', String(limit)]
+      const args = [script, '--query', String(opts.query || ''), '--scope', scope, '--limit', String(limit)]
+      if (opts.buildIndex) args.push('--build-index')
+      if (opts.indexStatus) args.push('--index-status')
+      if (opts.force) args.push('--force')
+      if (opts.all) args.push('--all')
+      args.push('--sort', requireCliChoice(opts.sort, ['time', 'relevance'], 'sort', opts.json))
       if (opts.since) args.push('--since', String(opts.since))
       if (opts.until) args.push('--until', String(opts.until))
       if (opts.withText) args.push('--with-text')
@@ -10538,6 +10549,28 @@ program
           // 这一步属于“锦上添花”：跑不起来（没装依赖、脚本缺失）不能把 check 弄挂。
         }
       }
+    // 4.6 联系人名称是否可用：昵称显示成 id 时，用户会以为是"分组/改名"，其实是
+    // 联系人库没打开。这里先给结论，避免他去猜。判断只看"有没有可用密钥"，
+    // 不打开库（打开一次要起 Python，check 不该为它变慢）。
+    {
+      const contactPath = configService.get('contactDbPath')
+      if (!opts.json && contactPath && existsSync(contactPath)) {
+        const hasFieldKey = !!(configService.get('contactKey') && configService.get('contactSalt'))
+        let hasMappedKey = false
+        try {
+          const rawMap = configService.get('dbKeyMap')
+          const map = rawMap ? JSON.parse(String(rawMap)) : {}
+          const header = readFileSync(contactPath).subarray(0, 16).toString('hex')
+          hasMappedKey = Boolean((map as Record<string, string>)[header])
+        } catch { /* 读不到库头就当没有 */ }
+        if (hasFieldKey || hasMappedKey) {
+          console.log(chalk.green('  联系人名称: 可用'))
+        } else {
+          console.log(chalk.yellow('  联系人名称: 未就绪 —— 昵称会显示成 id（运行 weflow-cli dbkey --scan --save）'))
+        }
+      }
+    }
+
     // 5. Databases & extensions
     const dbRows: Array<[string, string, boolean]> = [
       ['消息数据库', configService.get('ntDbPath'), true],

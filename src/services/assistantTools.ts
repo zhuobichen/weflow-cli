@@ -1010,7 +1010,9 @@ export const TOOL_DEFS: ToolDef[] = [
     type: 'function',
     function: {
       name: 'search_messages',
-      description: '按关键词检索**全部**本地聊天记录（跨会话、可按时间与类型过滤），返回会话名、时间与命中片段。'
+      description: '按关键词检索本地聊天记录（跨会话、可按时间与类型过滤），返回会话名、时间与命中片段。'
+        + '覆盖的是**微信自带全文索引**（实测约 74% 的消息；纯图片/语音/视频/文件的内容不在其中），'
+        + '返回体会带 coverage 说明实际覆盖了多少。'
         + '和 search_chats 的分工：那条是"想不起原话、让判断模型猜词"；这条是你**已经知道要找什么**，'
         + '只做字面匹配、纯本地、不出网。适合"谁提过这个客户""那周说过交付时间吗"。'
         + '默认只回片段；要正文传 with_text，要看是不是图片/文件传 with_media。',
@@ -1030,6 +1032,9 @@ export const TOOL_DEFS: ToolDef[] = [
           with_text: { type: 'boolean', description: '返回正文（每条截断到 1500 字），默认只给片段' },
           with_media: { type: 'boolean', description: '额外判断这条是图片/视频/文件/链接（只报类型）' },
           expand_forward: { type: 'boolean', description: '合并转发给出条目与预览（嵌套展开有上限）' },
+          build_index: { type: 'boolean', description: '重建本地补充索引（覆盖纯媒体与文件；首次约数秒）' },
+          all: { type: 'boolean', description: '所有关键词都要命中（默认任一命中即可）' },
+          sort: { type: 'string', enum: ['time', 'relevance'], description: 'time=按时间倒序（默认）| relevance=按命中词数' },
         },
         required: ['query'],
       },
@@ -2251,6 +2256,9 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
         if (args.with_text === true) argv.push('--with-text')
         if (args.with_media === true) argv.push('--with-media')
         if (args.expand_forward === true) argv.push('--expand-forward')
+        if (args.build_index === true) argv.push('--build-index')
+        if (args.all === true) argv.push('--all')
+        if (args.sort) argv.push('--sort', String(args.sort))
 
         const result = await runPythonJson<any>('search_messages.py', argv, {
           timeoutMs: 120_000,
