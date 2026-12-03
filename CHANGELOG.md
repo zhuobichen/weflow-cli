@@ -18,7 +18,7 @@ purpose** - a hand-written "latest is X" is exactly the claim that goes stale he
 
 All notable user-facing changes are recorded here. This project follows [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 1.24.4
 
 > 验证过的微信：4.2.1.11（2026-12-03，维护者机器 T3：26/26 库扫描命中 + 逐库只读实开读表成功）。
 
