@@ -24,6 +24,7 @@
 | 同步检查点 | `weflow-cli sync run <联系人> --since <日期>` · `sync status` · `sync verify` · `sync cursor-probe`（离稳定增量游标还差什么） |
 | 媒体精确定位 | `weflow-cli media --md5 <前缀>` · `--type image\|file\|video`（读 `hardlink.db`，md5 直接对到本地路径，不扫目录） |
 | 联系人头像 | `weflow-cli avatar <联系人>` · `avatar --list` · `avatar --all`（读 `head_image.db`，头像本体在库里，清理缓存不丢） |
+| 全库关键词检索 | `weflow-cli search-messages -q "关键词" [--since 30d] [--scope chatroom] [--talker "群名"] [--with-text] [--with-media] [--expand-forward]`（纯本地，不出网） |
 | 总结与报告 | `weflow-cli report` · `annual-report` · `todos` |
 
 ## 关系与回顾（只读本地库，不联网、不调模型）

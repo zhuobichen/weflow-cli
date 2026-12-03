@@ -42,6 +42,21 @@ def _terms(query: str) -> list[str]:
     return out
 
 
+def _parse_talkers(values, env_value: str | None = None) -> list[str]:
+    """会话限定词：命令行给的优先，其次环境变量；每个值再按逗号拆。去重保序。"""
+    raw = list(values or [])
+    if not raw and env_value:
+        raw = [env_value]
+    out, seen = [], set()
+    for part in raw:
+        for piece in str(part).split(','):
+            t = piece.strip()
+            if t and t not in seen:
+                seen.add(t)
+                out.append(t)
+    return out
+
+
 def _since_to_epoch(value: str | None, now: int | None = None) -> int | None:
     """`2026-01-01` 或相对写法 `30d` / `12h` / `2w`。"""
     if not value:
@@ -228,6 +243,9 @@ def main() -> int:
     ap.add_argument('--query', required=True, help='关键词，空格分隔为 OR')
     ap.add_argument('--since', default='', help='起点：2026-01-01 或 30d/12h/2w')
     ap.add_argument('--until', default='', help='终点（含当天）：2026-01-01')
+    ap.add_argument('--talker', action='append',
+                    default=[t for t in (os.environ.get('WEFLOW_TALKER') or '').split(',') if t],
+                    help='只在这些会话里找（显示名或 wxid 的子串）；也可用环境变量 WEFLOW_TALKER')
     ap.add_argument('--scope', default='all', choices=['all', 'chatroom', 'private', 'official'])
     ap.add_argument('--limit', type=int, default=20)
     ap.add_argument('--with-text', action='store_true', help='返回正文（默认只给片段）')
@@ -250,6 +268,7 @@ def main() -> int:
 
     since = _since_to_epoch(args.since or None)
     until = _until_to_epoch(args.until or None)
+    talkers_wanted = _parse_talkers(args.talker, os.environ.get('WEFLOW_TALKER'))
     limit = max(1, min(args.limit, 100))
 
     t0 = time.time()
@@ -265,6 +284,11 @@ def main() -> int:
         if args.scope != 'all':
             want = {'chatroom': '群聊', 'private': '单聊', 'official': '公众号'}[args.scope]
             if kind != want:
+                continue
+        # --talker：先按显示名/备注，再按 wxid 匹配子串；命中任一即可
+        if talkers_wanted:
+            name = names.get(talker) or ''
+            if not any(w in name or w in talker for w in talkers_wanted):
                 continue
         snippet = _clean(row['content'])[:160]
         hit = {
@@ -296,6 +320,7 @@ def main() -> int:
         'since': args.since or None,
         'until': args.until or None,
         'scope': args.scope,
+        'talkers': talkers_wanted,
         'scannedTables': len(tables),
         'scannedRows': scanned,
         'elapsedMs': int((time.time() - t0) * 1000),

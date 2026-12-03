@@ -177,6 +177,27 @@ weflow-cli messages "联系人A" -n 10
 
 看到 `WCDB 初始化失败: -1006` 时，先不要反复登录或删除全部配置。先运行 `check`，确认 Python、数据路径和 NT 数据库状态；然后检查 `config show` 是否只显示“已设置”，不要把密钥复制到 Issue 或日志中。若配置失效，再按第二节执行 `init --refresh`。
 
+### 全库关键词检索（`search-messages`）
+
+```powershell
+weflow-cli search-messages -q "研究生准入"                 # 全部会话、默认 20 条
+weflow-cli search-messages -q "部署 上线" --since 30d       # 多词是 OR，限最近 30 天
+weflow-cli search-messages -q "合同" --scope chatroom       # 只看群聊（private / official 同理）
+weflow-cli search-messages -q "会议" --talker "环境学院"   # 只在名字含"环境学院"的会话里找
+weflow-cli search-messages -q "合同" --with-text            # 带正文（每条 ≤1500 字）
+weflow-cli search-messages -q "报表" --with-media           # 标出是图片/文件/语音
+weflow-cli search-messages -q "纪要" --expand-forward       # 合并转发展开成条目
+```
+
+数据来自微信自带的 **明文全文索引**（`message_fts.db`），不解密消息分片，本机实测
+4 张分表约 **140–210 ms**；`--with-media` / `--expand-forward` 才会按需打开对应分片。
+
+两条边界：
+
+- **纯本地、不出网**。同义改写查不到是设计如此（只做字面匹配）；要"按意思找"用助手里的
+  `search_chats`（会让判断模型挑词）或 `search_semantic`（需要索引）
+- **图片只报类型**，不回传二进制；要取图用 `export` 或 `media`
+
 ## 4. 导出聊天记录
 
 ```powershell

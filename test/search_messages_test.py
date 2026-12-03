@@ -118,5 +118,22 @@ class CleanTest(unittest.TestCase):
         self.assertEqual(sm._clean('a\n\n  b'), 'a b')
 
 
+
+class TalkerTest(unittest.TestCase):
+    def test_comma_and_repeat(self):
+        self.assertEqual(sm._parse_talkers(['环境学院, 老表']), ['环境学院', '老表'])
+        self.assertEqual(sm._parse_talkers(['a', 'b,c']), ['a', 'b', 'c'])
+
+    def test_env_used_when_cli_empty(self):
+        self.assertEqual(sm._parse_talkers([], '环境学院'), ['环境学院'])
+
+    def test_cli_wins_over_env(self):
+        self.assertEqual(sm._parse_talkers(['老表'], '环境学院'), ['老表'])
+
+    def test_dedupes_and_trims(self):
+        self.assertEqual(sm._parse_talkers([' a , a ,b ']), ['a', 'b'])
+
+
+
 if __name__ == '__main__':
     unittest.main()

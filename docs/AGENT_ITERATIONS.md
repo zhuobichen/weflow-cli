@@ -37,6 +37,39 @@ Agent 有独立版本号（与 npm 包版本解耦，因为 Agent 迭代比发�
 
 ---
 
+## 2026-12-03 · 全库关键词检索（EXP-034）
+
+**触发**：issue #13 问"能不能给 AI 一个按关键词检索全部聊天记录的能力"，并且明确说现在的
+`search_chats` 帮不上——它要问一句自然语言、再让判断模型猜该搜哪些词。用户实际想要的是
+"我知道我要找什么，给我证据"。
+
+**排查**：微信自带 `message_fts.db`，里面是**明文** `acontent` + `create_time` + `session_id` +
+`message_local_id`；`LIKE` 扫四张分表约 200 ms，不需要解密消息分片。仓库里 `route_cards.py`
+已经在用它做检索，但只服务于"猜词"那条路。
+
+**试过但没用**：
+
+1. **按 `title`/`desc` 解析合并转发** —— 合成夹具能过，真实样本一条都解不出。真实结构是
+   `datadesc` / `sourcename` / `sourcetime`，而且整段 XML 是**转义**过的（`&lt;recordinfo&gt;`）。
+   教训：写解析器之前先抓一条真实样本，夹具只能证明"代码按我以为的形状工作"。
+2. **用 `get_messages` 取那一条的原始内容** —— 合并转发在它那里只有「[聊天记录]」，
+   `rawContent` 是空的。改为直接读分片表的 `message_content`/`compress_content` 再过
+   `decode_content`。
+3. **只按 `local_id` 定位** —— `local_id` 只在"同一会话同一张表"里唯一，跨分片会重号，
+   取到的是另一分片里同号的消息。必须 `local_id` + `create_time` 一起。
+4. **把 `--talker` 放进 argv** —— `privacy-paths` 测试当场报红：会话标识对同机其他进程可见，
+   仓库的约定是走环境变量（`WEFLOW_TALKER`）。改成 env 后脚本、CLI、助手工具三处一致。
+
+**结论**：新增 `search_messages`（助手工具 + CLI），参数 `query/since/until/scope/talker/
+limit/with_text/with_media/expand_forward`；纯本地不出网，默认只回片段、媒体只报类型。
+检索范围实测 4 张分表 74,560 条、覆盖 2024-03 → 2026-12。
+
+**教训**：
+
+- **解析真实格式前先取样**。合成夹具 + 自信 = 线上一条都解不出，而且测试全绿。
+- **同一份数据有两个"取内容"的入口时，先确认哪个是完整的**（`get_messages` 对合并转发是残的）。
+- **标识类参数默认走环境变量**，不是"这次先放 argv"——测试拦得住，但它拦的是设计意图。
+
 ## 2026-11-27 · Windows 公众号提取：从"证伪数据库路"到落地 M-05 内存提取
 
 **触发**：用户登录 Windows 微信后要"继续 Windows 公众号内容解析"，说之前解决很久没行。

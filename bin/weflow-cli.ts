@@ -9558,6 +9558,7 @@ program
   .option('--since <time>', '起点：2026-01-01 或相对写法 30d / 12h / 2w')
   .option('--until <time>', '终点（含当天）：2026-01-01')
   .option('--scope <kind>', 'all | chatroom | private | official', 'all')
+  .option('--talker <words>', '只在这些会话里找（显示名或 id 的子串，多个用逗号分隔）')
   .option('--limit <number>', '最多返回几条', '20')
   .option('--with-text', '返回正文（每条截断到 1500 字），默认只给片段')
   .option('--with-media', '额外判断这条是图片/视频/文件/链接（只报类型）')
@@ -9590,7 +9591,8 @@ program
       const { stdout } = await execFileAsync(getPythonCommand(), args, {
         timeout: 300_000,
         maxBuffer: 10 * 1024 * 1024,
-        env: pythonProcessEnv(),
+        // 会话标识走环境变量，不进参数列表（privacy-paths 测试钉着这条）
+        env: createPythonProcessEnv(opts.talker ? { WEFLOW_TALKER: String(opts.talker) } : {}),
       })
       console.log(stdout)
     } catch (e: any) {

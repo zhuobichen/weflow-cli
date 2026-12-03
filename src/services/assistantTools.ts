@@ -1025,6 +1025,7 @@ export const TOOL_DEFS: ToolDef[] = [
             enum: ['all', 'chatroom', 'private', 'official'],
             description: '只搜某一类：all（默认）/ chatroom 群聊 / private 单聊 / official 公众号',
           },
+          talker: { type: 'string', description: '只在这几个会话里找：显示名或 id 的子串，多个用逗号分隔' },
           limit: { type: 'number', description: '最多返回几条，默认 20，上限 50' },
           with_text: { type: 'boolean', description: '返回正文（每条截断到 1500 字），默认只给片段' },
           with_media: { type: 'boolean', description: '额外判断这条是图片/视频/文件/链接（只报类型）' },
@@ -2251,7 +2252,10 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
         if (args.with_media === true) argv.push('--with-media')
         if (args.expand_forward === true) argv.push('--expand-forward')
 
-        const result = await runPythonJson<any>('search_messages.py', argv, { timeoutMs: 120_000 })
+        const result = await runPythonJson<any>('search_messages.py', argv, {
+          timeoutMs: 120_000,
+          env: args.talker ? { WEFLOW_TALKER: String(args.talker) } : undefined,
+        })
         if (!result.ok || !result.data?.success) {
           return `(检索失败：${String(result.data?.error || result.error || '未知').slice(0, 120)})`
         }
