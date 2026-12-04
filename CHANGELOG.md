@@ -18,10 +18,10 @@ purpose** - a hand-written "latest is X" is exactly the claim that goes stale he
 
 All notable user-facing changes are recorded here. This project follows [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 1.26.1
 
-> 验证过的微信：沿用上一版 `4.1.15.56`（本版不涉及微信数据读取路径，只改引用回复的**展示**上限；
-> 在本机真实库上实测了 402 条 `apptype=57` 引用回复）。
+> 验证过的微信：沿用上一版 `4.1.15.56`（本版只改引用回复正文的展示上限、会话卡片索引按需自建，
+> 读取路径未变；改动在本机真实库上实测过：402 条 `apptype=57` 引用回复、667 条通讯录条目）。
 
 - **引用回复不再被截掉后半段（issue #22）。** `apptype=57` 的 `<title>` 是**本条消息的回复正文**，
   此前被当成链接/文件标题一起按 60 字截断，`parsedContent` 对非文本消息又套了一层 200 字上限 ——
