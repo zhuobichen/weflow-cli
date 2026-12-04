@@ -17,12 +17,13 @@ from collections import defaultdict, Counter
 try:
     from sqlcipher3 import dbapi2 as sqlcipher
 except ImportError:
-    print(json.dumps({"error": "请安装: pip install sqlcipher3"}))
+    emit({"error": "请安装: pip install sqlcipher3"}, ensure_ascii=True)
     sys.exit(1)
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _utils import load_config, decrypt_lock, parse_frontmatter, call_deepseek, get_api_key
 from nt_common import decode_content
+from _cli import emit  # 方向 4：统一信封
 
 TZ = timezone(timedelta(hours=8))
 OUTPUT_ROOT = 'output'

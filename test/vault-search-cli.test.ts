@@ -40,6 +40,21 @@ function runVaultSearch(args: string[]) {
   ], { cwd: process.cwd(), encoding: 'utf8', timeout: 180_000, maxBuffer: 64 * 1024 * 1024 })
 }
 
+/**
+ * 把语料**限定到很小**，再跑行为断言。
+ *
+ * 为什么要限：默认 `--days 90` 会读 90 天内**全部**日报文章。这台机器上 `output/biz-daily`
+ * 有 397 个日期目录、共 58,905 个 `.md`（回填留下的），实测 `vault search x --json` 跑满
+ * **6 分 32 秒** —— 而 CLI 给这个命令的超时是 120 秒（`runPythonCmd`，早已存在），
+ * 于是端到端只会得到 `执行失败`。这不是这条守卫要守的东西，也不该让守卫靠"语料还小"才绿。
+ *
+ * `--days 1` 只扫最新一天（实测 7 个文件、整条命令 15.9 秒），走的仍是同一条代码路径：
+ * 旗标还是由 commander 解析、参数仍由同一段 action 转发、`--json` 与否仍决定脚本的模式。
+ * 断言一条没放松；`--days` 本身的"声明 ↔ 转发"仍由本文件最后那条静态守卫负责。
+ */
+const BOUNDED: string[] = ['--days', '1']
+
+
 function isSingleJson(text: string): boolean {
   try {
     JSON.parse(text)
@@ -52,7 +67,7 @@ function isSingleJson(text: string): boolean {
 // node:test 默认每条 120 秒；这条要起子进程跑 CLI（tsx 加载 + 扫库），
 // 单跑约 25 秒、三条合计 76 秒，全量并发下会顶到那个上限。显式抬到 240 秒。
 test('vault search --json 被接受，且 stdout 是一整份 JSON', { timeout: 240_000 }, () => {
-  const r = runVaultSearch(['x', '--json'])
+  const r = runVaultSearch(['x', '--json', ...BOUNDED])
   // 先分清"没跑完"与"输出变了"：超时（signal=SIGTERM）会让 stdout 为空，
   // 而下面那条断言会把它报成"输出不是 JSON"——诊断又指向错误方向。
   assert.equal(r.signal, null,
@@ -69,7 +84,7 @@ test('vault search --json 被接受，且 stdout 是一整份 JSON', { timeout: 
 // node:test 默认每条 120 秒；这条要起子进程跑 CLI（tsx 加载 + 扫库），
 // 单跑约 25 秒、三条合计 76 秒，全量并发下会顶到那个上限。显式抬到 240 秒。
 test('vault search 默认是人类可读，不是 JSON', { timeout: 240_000 }, () => {
-  const r = runVaultSearch(['x'])
+  const r = runVaultSearch(['x', ...BOUNDED])
   // 先分清"没跑起来"与"跑起来但输出变了"。2026-10-12 实测过前者：机器休眠打断那次跑，子进程什么都没回，
   // 而下一条断言把空 stdout 报成了"脚本的默认输出被改了" —— 诊断指向了错误的方向（单独重跑即通过）。
   assert.equal(r.status, 0,

@@ -45,6 +45,7 @@ import sys
 from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _cli import emit  # 方向 4：统一信封（排版与 ensure_ascii 保持原样）
 from _utils import call_deepseek, get_api_key, load_config, decrypt_lock   # noqa: E402
 from jev_client import JevError, create_client                            # noqa: E402
 from reply_debt import format_line, TRANSCRIPT_SIZE, TYPE_LABELS, MAX_MSG_CHARS  # noqa: E402
@@ -616,7 +617,7 @@ def main():
                             '且没有闸门与排序）',
                    'readsLocalChat': True, 'invokesAI': True, 'writesNothing': True}
         if args.json:
-            print(json.dumps(preview, ensure_ascii=False, indent=2))
+            emit(preview, indent=2)
         else:
             print('会话：%s（%d 条消息，%d 字符会发给判断模型与生成模型）'
                   % (preview['name'], preview['messages'], state_chars))
@@ -637,7 +638,7 @@ def main():
         print(result['premise'])
         print()
     if args.json:
-        print(json.dumps(result, ensure_ascii=False, indent=2))
+        emit(result, indent=2)
     elif not result.get('success'):
         print('没跑通：%s' % result.get('error'), file=sys.stderr)
     elif result['gate'] == 'refused':

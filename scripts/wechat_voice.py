@@ -24,6 +24,7 @@ import hashlib
 import json
 import os
 import sys
+from _cli import emit  # 方向 4：统一信封
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -352,9 +353,9 @@ def _main():
         voices, args.cache_dir, model_name=args.model,
         beam_size=args.beam_size, limit=args.limit,
         language=args.language or None, device=args.device)
-    print(json.dumps({'success': True, 'voices': len(voices),
+    emit({'success': True, 'voices': len(voices),
                       'transcribed': processed, 'cached': already, 'failed': failed},
-                     ensure_ascii=False))
+                     ensure_ascii=False)
 
 
 if __name__ == '__main__':

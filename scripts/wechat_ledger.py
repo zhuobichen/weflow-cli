@@ -18,6 +18,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _cli import emit  # 方向 4：统一信封（排版与 ensure_ascii 保持原样）
 import nt_common  # noqa: E402
 import nt_decrypt  # noqa: E402
 from _utils import decrypt_lock, load_config  # noqa: E402
@@ -133,14 +134,14 @@ def main():
     else:
         db = None
     if not db or not db.exists():
-        print(json.dumps({'success': False, 'error': '找不到 general.db（先 weflow-cli init）'}))
+        emit({'success': False, 'error': '找不到 general.db（先 weflow-cli init）'}, ensure_ascii=True)
         return 1
     passphrase = decrypt_lock(config.get('favPassphrase') or config.get('decryptKey') or '')
     try:
         conn = connect(db, decrypt_lock(config.get('ntKey') or ''),
                        config.get('ntSalt') or '', passphrase)
     except Exception as e:
-        print(json.dumps({'success': False, 'error': 'general.db 打不开：%s' % str(e)[:80]}))
+        emit({'success': False, 'error': 'general.db 打不开：%s' % str(e)[:80]}, ensure_ascii=True)
         return 1
 
     try:
@@ -167,7 +168,7 @@ def main():
             'readsLocalData': True, 'invokesAI': False, 'sendsNothing': True,
         }
         if args.json:
-            print(json.dumps(result, ensure_ascii=False))
+            emit(result)
         else:
             print('红包 %d 笔、转账 %d 笔（状态原样，语义未验证）' % (len(red), len(transfers)))
             for r in rows[:40]:

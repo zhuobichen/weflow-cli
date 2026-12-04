@@ -35,6 +35,7 @@ sys.path.insert(0, SCRIPT_DIR)
 
 import _utils                      # noqa: E402
 import export_chat_html as E       # noqa: E402
+from _cli import emit  # 方向 4：统一信封（排版与 ensure_ascii 保持原样）
 
 # 取到的图放在仓库的 output/.cache 下（与抓取缓存同一层），键是 (talker, local_id)。
 # 只缓存**取到的**图：取不到可能是"微信没在运行"这种会变的状态，缓存住就永远取不到了。
@@ -47,12 +48,12 @@ MAX_SIDE = 720
 
 
 def _ok(payload):
-    print(json.dumps(dict(success=True, **payload), ensure_ascii=False))
+    emit(dict(success=True, **payload))
     return 0
 
 
 def _fail(message):
-    print(json.dumps({'success': False, 'error': message}, ensure_ascii=False))
+    emit({'success': False, 'error': message})
     return 1
 
 
@@ -117,7 +118,7 @@ def main():
     cached = _read_cache(cache_file)
     if cached:
         cached['cached'] = True
-        print(json.dumps(cached, ensure_ascii=False))
+        emit(cached)
         return 0
 
     config = _utils.load_config()
@@ -182,7 +183,7 @@ def main():
     payload = {'b64': b64, 'mime': mime or 'image/jpeg', 'bytes': len(b64),
                'width': width, 'height': height, 'cached': False}
     _write_cache(cache_file, payload)
-    print(json.dumps(dict(success=True, **payload), ensure_ascii=False))
+    emit(dict(success=True, **payload))
     return 0
 
 

@@ -41,6 +41,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _cli import emit  # 方向 4：统一信封（排版与 ensure_ascii 保持原样）
 from _utils import TOPICS, RELEVANCE_NAMES  # noqa: E402
 from jev_client import create_client  # noqa: E402
 
@@ -291,15 +292,15 @@ def draw_sample(buckets, n, seed):
 def cmd_sample(args):
     client = create_client()
     if client is None:
-        print(json.dumps({'success': False, 'code': 'NO_KEY',
+        emit({'success': False, 'code': 'NO_KEY',
                           'error': '缺少 TypeSafe key：weflow-cli config set typesafeApiKey "..."'},
-                         ensure_ascii=False))
+                         ensure_ascii=False)
         return 2
     buckets = collect_pool(args.days)
     if not buckets:
-        print(json.dumps({'success': False, 'code': 'NO_ARTICLES',
+        emit({'success': False, 'code': 'NO_ARTICLES',
                           'error': '最近 %d 天没有可抽样的文章（先跑日报）' % args.days},
-                         ensure_ascii=False))
+                         ensure_ascii=False)
         return 2
     # 先给一个**比最终样本大得多**的候选池打分：分档取样需要每个档位都有候选，
     # 而低分档占绝大多数，只打 n 篇的话边界档位往往只有个位数。
@@ -567,13 +568,13 @@ def cmd_consistency(args):
         with open(path, encoding='utf-8') as handle:
             payload = json.load(handle)
     except (OSError, json.JSONDecodeError) as error:
-        print(json.dumps({'success': False, 'code': 'BAD_FILE', 'error': str(error)},
-                         ensure_ascii=False))
+        emit({'success': False, 'code': 'BAD_FILE', 'error': str(error)},
+                         ensure_ascii=False)
         return 2
 
     report = consistency(payload.get('items') or [])
     if args.json:
-        print(json.dumps({'success': True, 'report': report}, ensure_ascii=False))
+        emit({'success': True, 'report': report})
         return 0
 
     print('=' * 64)
@@ -609,14 +610,14 @@ def cmd_score(args):
         with open(path, encoding='utf-8') as handle:
             payload = json.load(handle)
     except (OSError, json.JSONDecodeError) as error:
-        print(json.dumps({'success': False, 'code': 'BAD_FILE', 'error': str(error)},
-                         ensure_ascii=False))
+        emit({'success': False, 'code': 'BAD_FILE', 'error': str(error)},
+                         ensure_ascii=False)
         return 2
 
     items = payload.get('items') or []
     report = score_labels(items)
     if args.json:
-        print(json.dumps({'success': True, 'report': report}, ensure_ascii=False))
+        emit({'success': True, 'report': report})
         return 0
 
     print('=' * 64)

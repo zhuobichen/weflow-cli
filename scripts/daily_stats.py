@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _cli import emit  # 方向 4：统一信封（排版保持原样）
 from _utils import decrypt_lock, load_config
 from biz_daily import extract_article_info, get_db_keys
 
@@ -122,7 +123,7 @@ def main() -> None:
             'totalSources': len(rows),
             'sources': rows[:args.limit],
         }
-        print(json.dumps(json_output, ensure_ascii=False, indent=2))
+        emit(json_output, indent=2)
         return
 
     print(f'公众号频率统计（{start_date.isoformat()} 至 {today.isoformat()}）')

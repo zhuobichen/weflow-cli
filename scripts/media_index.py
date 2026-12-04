@@ -29,6 +29,7 @@ sys.path.insert(0, str(SCRIPT_DIR))
 from _utils import load_config, decrypt_lock  # noqa: E402
 from nt_common import derive_database_key  # noqa: E402
 from export_chat_html import connect  # noqa: E402
+from _cli import emit  # 方向 4：统一信封
 
 #: (表名, 相对 `msg/` 的路径模板)。
 #:
@@ -130,8 +131,8 @@ def main():
     rows = rows[:args.limit]
 
     if args.json:
-        print(json.dumps({'success': True, 'total': total, 'rows': rows},
-                         ensure_ascii=False, indent=2))
+        emit({'success': True, 'total': total, 'rows': rows},
+                         ensure_ascii=False, indent=2)
         return
     if not rows:
         print('没有匹配的记录')

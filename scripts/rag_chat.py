@@ -18,6 +18,7 @@ RAG 智能聊天助手 — 基于语义搜索 + AI 引擎的对话式知识检�
 import sys, os, json
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _cli import emit  # 方向 4：统一信封（排版与 ensure_ascii 保持原样）
 from _utils import load_config, create_engine, get_api_key, get_dashscope_key
 from semantic_search import (search as semantic_search, build_index, INDEX_DIR, VECTORS_FILE,
                              LINE_CHOICES, line_label)
@@ -198,7 +199,7 @@ def main():
         result = query_rag(question, embed_key, chat_key, top_k=args.top_k, talker=talker,
                            line=args.line)
         if args.json:
-            print(json.dumps(result, ensure_ascii=False, indent=2))
+            emit(result, indent=2)
         else:
             # 范围写在这句话里：`--line chat` 没答上来时，读的人要能一眼看出
             # 是"聊天线里没有"还是"整个知识库里没有"

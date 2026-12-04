@@ -26,6 +26,7 @@ import nt_common
 import nt_decrypt as nd
 import wechat_emoticon as we
 from _utils import load_config, decrypt_lock
+from _cli import emit  # 方向 4：统一信封
 
 _BAD_NAME = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 
@@ -400,13 +401,13 @@ def main():
     except SystemExit:
         raise
     except Exception as exc:
-        print(json.dumps({'success': False, 'code': 'EMOJI_EXPORT_FAILED',
+        emit({'success': False, 'code': 'EMOJI_EXPORT_FAILED',
                           'error': '%s: %s' % (type(exc).__name__, str(exc)[:200])},
-                         ensure_ascii=False))
+                         ensure_ascii=False)
         sys.exit(1)
-    print(json.dumps({'success': True, 'path': str(pathlib.Path(args.out)),
+    emit({'success': True, 'path': str(pathlib.Path(args.out)),
                       'favourites': manifest['favourites'], 'packs': manifest['packs'],
-                      'notes': len(manifest['notes'])}, ensure_ascii=False))
+                      'notes': len(manifest['notes'])}, ensure_ascii=False)
 
 
 if __name__ == '__main__':

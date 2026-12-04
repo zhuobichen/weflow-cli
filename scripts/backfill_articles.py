@@ -57,6 +57,7 @@ from biz_daily import (DEFAULT_RELEVANCE, DEFAULT_TOPIC, TOPICS,  # noqa: E402
                        fetch_article_cached, get_db_keys, sanitize_filename,
                        summary_section)
 from _utils import strip_wx_ads_document, write_with_frontmatter  # noqa: E402
+from _cli import emit  # 方向 4：统一信封
 
 TZ = timezone(timedelta(hours=8))
 OUTPUT_ROOT = 'output/biz-daily'
@@ -656,9 +657,9 @@ def main():
 
     total_written = sum(r['written'] for r in report)
     if args.json:
-        print(json.dumps({'success': True, 'action': 'backfill-articles',
+        emit({'success': True, 'action': 'backfill-articles',
                           'days': report, 'written': total_written},
-                         ensure_ascii=False, indent=2))
+                         ensure_ascii=False, indent=2)
     else:
         print('\n共写入 %d 篇，覆盖 %d 天' % (total_written, len(report)))
         print('接着跑: vault notes --date <日期>  然后  article-notes')

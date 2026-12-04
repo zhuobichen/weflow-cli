@@ -33,6 +33,7 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _cli import emit  # 方向 4：统一信封（排版与 ensure_ascii 保持原样）
 from _utils import (SEPARATOR, call_deepseek, get_api_key, load_config,  # noqa: E402
                     note_path, plain, parse_frontmatter, strip_wx_ads,
                     write_with_frontmatter)
@@ -310,7 +311,7 @@ def main():
     args = parser.parse_args()
 
     if args.limit < 1:
-        print(json.dumps({'success': False, 'error': '--limit 要 ≥ 1'}))
+        emit({'success': False, 'error': '--limit 要 ≥ 1'}, ensure_ascii=True)
         return 1
     if args.workers < 1:
         print(json.dumps({'success': False, 'error': '--workers 要 ≥ 1'}) if args.json
@@ -321,9 +322,9 @@ def main():
         # 摘要本来就是照抄的，所以能本地重算：清理规则一变，不必再花一次调用
         result = refresh_summaries(args.out, args.source)
         if args.json:
-            print(json.dumps({'success': True, 'action': 'article-notes.refresh',
+            emit({'success': True, 'action': 'article-notes.refresh',
                               'model': None, 'invokesAI': False, **result},
-                             ensure_ascii=False, indent=2))
+                             ensure_ascii=False, indent=2)
         else:
             print('重写了 %d 张卡的摘要' % len(result['rewritten']))
             if result['missing']:
@@ -362,7 +363,7 @@ def main():
             'note': '每篇一次调用，**只问概念**（摘要照抄原笔记）；卡片写到 %s' % args.out,
         }
         if args.json:
-            print(json.dumps(preview, ensure_ascii=False, indent=2))
+            emit(preview, indent=2)
         else:
             print('%d 篇、约 %d 字会发给 DeepSeek（每篇一次调用，只问概念）'
                   % (len(runnable), preview['chars']))
@@ -412,7 +413,7 @@ def main():
         'articles': len(runnable), 'calls': len(runnable),
     }
     if args.json:
-        print(json.dumps(result, ensure_ascii=False, indent=2))
+        emit(result, indent=2)
     else:
         for item in written:
             print('✓ %s（%d 个概念）→ %s' % (item['title'], item['concepts'], item['file']))

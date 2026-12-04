@@ -86,6 +86,71 @@ export function setScriptRunner(next: ScriptRunner | null): void {
   runner = next ?? realRunner
 }
 
+/**
+ * 跑脚本并**原样**给出 stdout —— CLI 命令用的是这条路。
+ *
+ * 与 `runPythonJson` 的分工：那个给工具用（要解析 JSON 判断成败），这个给人读的命令用
+ * （脚本自己打印的表格/提示要一字不改地转发）。两者共用同一个 runner 与同一套超时/env，
+ * 所以「调 Python」在仓库里只有一条实现——这正是 pythonBridge 存在的理由。
+ *
+ * 失败**不抛异常**：超时与退出码分开报，由调用方决定怎么呈现。
+ */
+export interface ScriptOutput {
+  ok: boolean
+  stdout: string
+  stderr: string
+  code: number | null
+  error?: string
+}
+
+/**
+ * 与 `runPythonScript` 同一条路，但收**绝对路径**。
+ *
+ * 存在理由：CLI 里有两个内部 helper 手里已经是 `join(pkgRoot, 'scripts', x)`，
+ * 硬把它们改成裸文件名要动调用点；而"按路径跑"本身也是有意义的能力（仓库外脚本）。
+ */
+export async function runPythonScriptAt(
+  scriptAbsPath: string, args: string[],
+  options: { timeoutMs?: number; stdin?: string; env?: Record<string, string> } = {},
+): Promise<ScriptOutput> {
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
+  let run: ScriptRun
+  try {
+    run = await runner(scriptAbsPath, args, { timeoutMs, stdin: options.stdin, env: options.env })
+  } catch (error: any) {
+    return { ok: false, stdout: '', stderr: '', code: null,
+             error: String(error?.message ?? error).slice(0, 200) }
+  }
+  return {
+    ok: run.code === 0,
+    stdout: run.stdout,
+    stderr: run.stderr,
+    code: run.code,
+    error: run.code === 0 ? undefined : `脚本退出码 ${run.code}`,
+  }
+}
+
+export async function runPythonScript(
+  script: string, args: string[],
+  options: { timeoutMs?: number; stdin?: string; env?: Record<string, string> } = {},
+): Promise<ScriptOutput> {
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
+  let run: ScriptRun
+  try {
+    run = await runner(scriptPath(script), args, { timeoutMs, stdin: options.stdin, env: options.env })
+  } catch (error: any) {
+    return { ok: false, stdout: '', stderr: '', code: null,
+             error: String(error?.message ?? error).slice(0, 200) }
+  }
+  return {
+    ok: run.code === 0,
+    stdout: run.stdout,
+    stderr: run.stderr,
+    code: run.code,
+    error: run.code === 0 ? undefined : `脚本退出码 ${run.code}`,
+  }
+}
+
 /** 脚本路径：一律相对包根下的 `scripts/`，不给调用方自己拼路径的自由 */
 export function scriptPath(name: string): string {
   return join(resolvePackageRoot(import.meta.url), 'scripts', name)

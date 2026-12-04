@@ -52,6 +52,7 @@ from jev_client import (  # noqa: E402  (scripts/ 已由 main 插进 sys.path)
     build_questions,
     create_client,
 )
+from _cli import emit  # 方向 4：统一信封
 
 # 取样词表也从 _utils 来：分类法只有一份定义（曾经在五个文件里各有一份，其中
 # 提示词里那份还漂成了五类而 TOPICS 是六类）。
@@ -422,14 +423,14 @@ def main():
                 return 1
             rows = cmd_criteria_ab(samples, client, args.max_chars)
             if args.json:
-                print(json.dumps(rows, ensure_ascii=False, indent=2))
+                emit(rows, indent=2)
         else:
             if not samples:
                 print('没有取到样本')
                 return 1
             rows = cmd_against_daily(samples, client)
             if args.json:
-                print(json.dumps(rows, ensure_ascii=False, indent=2))
+                emit(rows, indent=2)
         return 0
     except JevError as error:
         print(f'错误：{error}', file=sys.stderr)

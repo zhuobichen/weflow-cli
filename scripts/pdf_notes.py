@@ -45,6 +45,7 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _cli import emit  # 方向 4：统一信封（排版与 ensure_ascii 保持原样）
 from _utils import (SEPARATOR, call_deepseek, get_api_key,  # noqa: E402
                     get_dashscope_key, load_config,
                     note_path, parse_frontmatter, plain, write_with_frontmatter)
@@ -702,7 +703,7 @@ def main():
                       '只抽 PDF 内嵌文本（扫描件会读不出字）')),
         }
         if args.json:
-            print(json.dumps(preview, ensure_ascii=False, indent=2))
+            emit(preview, indent=2)
         elif args.ocr_only:
             print('%d 个 PDF 只做识别（不出境、不花钱），文字写到 %s'
                   % (len(runnable), TEXT_ROOT))
@@ -740,7 +741,7 @@ def main():
                   'written': written, 'failed': failed, 'pdfs': len(runnable),
                   'calls': 0, 'invokesAI': False}
         if args.json:
-            print(json.dumps(result, ensure_ascii=False, indent=2))
+            emit(result, indent=2)
         else:
             for item in written:
                 print('✓ %s（%d 字，来自 %s）→ %s'
@@ -801,7 +802,7 @@ def main():
         'pdfs': len(runnable), 'calls': len(runnable),
     }
     if args.json:
-        print(json.dumps(result, ensure_ascii=False, indent=2))
+        emit(result, indent=2)
     else:
         for item in written:
             print('✓ %s（%d 个概念，文字来自 %s）→ %s'

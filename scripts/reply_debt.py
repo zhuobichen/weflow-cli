@@ -31,6 +31,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _cli import emit  # 方向 4：统一信封（排版与 ensure_ascii 保持原样）
 from _utils import load_config, decrypt_lock          # noqa: E402
 from jev_client import JevError, create_client        # noqa: E402
 
@@ -330,11 +331,11 @@ def main():
             # `--json` 时 stdout 必须是一整份 JSON。这条早退原来只打散文 ⇒ 机器消费者**拿不到任何
             # 可解析的东西**（空目录/闲置机器上就会撞到）。形状与下面的 dry-run 预览一致，只是计数为 0。
             if args.json:
-                print(json.dumps({'success': True, 'dryRun': args.dry_run,
+                emit({'success': True, 'dryRun': args.dry_run,
                                   'action': 'reply-debt.scan', 'days': args.days,
                                   'conversations': 0, 'stateChars': 0,
                                   'readsLocalChat': True, 'invokesAI': True,
-                                  'writesNothing': True}, ensure_ascii=False))
+                                  'writesNothing': True}, ensure_ascii=False)
             else:
                 print('最近 %d 天没有活跃会话' % args.days)
             return 0
@@ -367,7 +368,7 @@ def main():
                        'stateChars': total, 'readsLocalChat': True,
                        'invokesAI': True, 'writesNothing': True}
             if args.json:
-                print(json.dumps(preview, ensure_ascii=False))
+                emit(preview)
             else:
                 print('预览：将把 %d 个会话、约 %d 字符的聊天正文发给决策模型'
                       % (len(transcripts), total))
@@ -448,7 +449,7 @@ def main():
         payload = {'debts': debts, 'excluded_service': len(noise), 'uncertain': uncertain}
         if report_path:
             payload['report'] = report_path
-        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        emit(payload, indent=2)
         return 0
 
     print('=' * 62)

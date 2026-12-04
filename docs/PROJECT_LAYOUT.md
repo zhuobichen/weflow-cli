@@ -90,3 +90,58 @@ output/.cache/ 等  各类缓存
 2. larkcli 的 AGENTS.md：stdout 只放数据、stderr 放其它；路径校验；错误消息 AI 可解析——抽样 3 个 `--json` 命令输出均为纯 JSON，已符合。
 3. survivalgan 的 .gitignore：数据/产物排除 + `.keep` 保目录——本项目用时 `mkdirSync(recursive)` 创建，不依赖预存目录，已符合。
 4. Python src layout：core/services/utils 职责 + tests 镜像——本项目是 TypeScript，`src/core|services|utils` 已分层；tests 平铺 `test/`（移动风险大于收益，暂不变）。
+
+---
+
+## layout-v2 — 2026-12-04（变更前快照：bin 单文件 + 助手工具单文件）
+
+> **变更摘要**：按 `output/review/CODE-DIRECTION-20261204.md` 的方向 1/3/4/5 施工，
+> 新增三个分层目录/文件族：`bin/commands/`（按域拆命令）、`src/services/assistantTool*.ts`
+> （按工具组拆 god-file）、`src/types/pythonOutputs.ts`（Python 输出的 TS 契约），
+> 以及 Python 侧共享信封 `scripts/_cli.py`。**旧文件都还在**，只是内容被搬出去一部分。
+
+### 变更前（本快照要记住的样子）
+
+```
+bin/
+  weflow-cli.ts            10,528 行、157 个命令，全部注册与实现都在这一个文件里
+  weflow-cli-electron.cjs  Electron 入口
+src/
+  services/assistantTools.ts   3,257 行：TOOL_DEFS（40 个工具声明）+ executeTool（40 个 case）
+                               + 概念页/文本/抓取等 helper，全在一处
+  services/assistantToolArgs.ts  （已存在：参数校验）
+  types.ts                       仅 12 个 interface/type；Python 脚本的输出形状没有类型契约
+scripts/
+  （82 个脚本各自 print(json.dumps(...))、各自 sys.exit；无共享信封模块）
+```
+
+### 变更后
+
+```
+bin/
+  weflow-cli.ts            10,060 行（命令注册 + 未拆的域）
+  cliHelpers.ts            共享层：参数校验三件套 + runPythonCli/runPythonCliJson + 失败信息
+  commands/cache.ts        cache 域（registerCacheCommands）
+  commands/insights.ts     insights 域：bonds/today/network/promises/ask/leads/media/replay/timeline
+src/
+  types/pythonOutputs.ts   Python 输出的 TS 契约（17 个 interface）
+  services/assistantTools.ts     2,053 行：executeTool + 可用性判断
+  services/assistantToolDefs.ts  TOOL_DEFS 声明表 + ToolDef 类型
+  services/assistantToolText.ts  文本/HTML/抓取簇（含 SSRF 边界 isSafeUrl）
+  services/assistantToolWiki.ts  知识库/概念簇（两条线目录解析、概念子图与邻居）
+  services/assistantToolSkills.ts 技能组实现（list/read/check skills）
+scripts/
+  _cli.py                  共享 JSON 信封：ok / fail / emit / is_json_mode（44 个脚本已采用）
+```
+
+### 拆分时的两条硬规矩（守卫钉着）
+
+1. **搬实现不搬登记**：`HANDLED_TOOL_NAMES.add(...)` 仍留在 `executeTool` 的 case 里，
+   注册表守卫（声明↔实现双向一致）才继续有效。
+2. **守卫跟着搬家**：命令分文件后，所有"扫源码"的守卫都要把扫描范围扩到
+   `bin/commands/*.ts`（以及实现被委托出去的分域文件）：
+   `architecture-counts`（`.command(` 计数）、`json-surface`（叶子命令必须有 `--json`）、
+   `tool-param-consistency`（参数读取扫描）、`python_bridge_drift`（已迁移命令必须走桥接）。
+   判据一条都没放松，只是扫描范围跟上；漏一条的表现是"搬完就红"，而不是"搬完就静默失效"
+   —— 后者才是真危险，所以每条守卫都要带正对照（`cli_envelope_test` 里的做法）。
+   `sync_architecture_counts.py` 与计数测试**必须同口径**，否则两边各自"对"、合起来在骗人。

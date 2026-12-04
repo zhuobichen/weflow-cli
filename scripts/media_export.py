@@ -72,6 +72,7 @@ except Exception:  # noqa: BLE001 - 老解释器没有 reconfigure 就维持原�
     pass
 
 from _utils import load_config, output_root  # noqa: E402
+from _cli import emit  # 方向 4：统一信封（排版与 ensure_ascii 保持原样）
 
 V2_MAGIC = b'\x07\x08V2\x08\x07'
 HEADER = 15
@@ -448,7 +449,7 @@ def main() -> int:
         'failures': failures[:20],
     }
     if args.json:
-        print(json.dumps(summary, ensure_ascii=False))
+        emit(summary)
     else:
         print(f"\n  ✓ 完成：图片 {stats['images']} · 视频 {stats['videos']}"
               f" · 跳过 {stats['skipped']} · {stats['bytes'] / 1024 / 1024:.1f} MB")

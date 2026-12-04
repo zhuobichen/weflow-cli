@@ -20,6 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _utils import normalize_concept_name  # noqa: E402
+from _cli import emit  # 方向 4：统一信封（排版与 ensure_ascii 保持原样）
 
 WIKILINK = re.compile(r'\[\[([^\]\|]+)(?:\|[^\]]*)?\]\]')
 
@@ -92,7 +93,7 @@ def main():
            'changedLinks': changed_links, 'ambiguousSkipped': skipped_ambiguous,
            'samples': samples}
     if args.json:
-        print(json.dumps(out, ensure_ascii=False))
+        emit(out)
     else:
         print(f'真实卡片名 {len(real)} 个；改了 {changed_links} 条链接（{changed_pages} 张页）；'
               f'多义跳过 {skipped_ambiguous} 条')

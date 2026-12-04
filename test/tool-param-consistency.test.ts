@@ -12,7 +12,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { TOOL_DEFS } from '../src/services/assistantTools.js'
 
@@ -25,17 +25,49 @@ function declaredParams(): Map<string, Set<string>> {
   return out
 }
 
+/**
+ * 方向 5 之后，有些 case 只剩一行 `return xxxTool(args)`，实现在分域文件里。
+ * 这条测试要**跟着委托走**，否则会把"参数没被读"误判成漂移。
+ */
+function groupBodies(): Map<string, string> {
+  const dir = join(process.cwd(), 'src', 'services')
+  const out = new Map<string, string>()
+  for (const file of readdirSync(dir)) {
+    if (!/^assistantTool.+\.ts$/.test(file) || file === 'assistantTools.ts') continue
+    const src = readFileSync(join(dir, file), 'utf8')
+    for (const m of src.matchAll(/export function (\w+)\(args: Record<string, any>\): string \{/g)) {
+      const start = (m.index as number) + m[0].length
+      let depth = 1
+      let j = start
+      while (j < src.length && depth > 0) {
+        if (src[j] === '{') depth += 1
+        else if (src[j] === '}') depth -= 1
+        j += 1
+      }
+      out.set(m[1], src.slice(start, j - 1))
+    }
+  }
+  return out
+}
+
 function usedParams(): Map<string, Set<string>> {
   const src = readFileSync(join(process.cwd(), 'src', 'services', 'assistantTools.ts'), 'utf8')
   const at = src.indexOf('export async function executeTool')
   assert.ok(at >= 0, '找不到 executeTool —— 它改名了？这条测试要跟着改')
   const code = src.slice(at)
+  const groups = groupBodies()
   const cases = [...code.matchAll(/case '([a-z_]+)':/g)]
     .map(m => ({ name: m[1], at: m.index as number }))
   const out = new Map<string, Set<string>>()
   for (let i = 0; i < cases.length; i += 1) {
     const stop = i + 1 < cases.length ? cases[i + 1].at : code.length
-    const block = code.slice(cases[i].at, stop)
+    let block = code.slice(cases[i].at, stop)
+    const delegate = block.match(/return (\w+)\(args\)/)
+    if (delegate) {
+      const body = groups.get(delegate[1])
+      assert.ok(body, `${cases[i].name} 委托给 ${delegate[1]}，但在分域文件里找不到它`)
+      block = body
+    }
     const names = new Set(
       [...block.matchAll(/\bargs\.([a-zA-Z_][a-zA-Z_0-9]*)/g)].map(m => m[1]))
     out.set(cases[i].name, names)

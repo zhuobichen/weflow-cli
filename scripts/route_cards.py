@@ -40,6 +40,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _utils import load_config, decrypt_lock  # noqa: E402
 from nt_common import derive_database_key  # noqa: E402
+from _cli import emit  # 方向 4：统一信封
 
 CARDS_DIR = os.path.join(os.path.expanduser('~'), '.weflow-cli', 'cards')
 CARDS_PATH = os.path.join(CARDS_DIR, 'sessions.json')
@@ -412,7 +413,7 @@ def main():
     if args.json:
         fetched = fetch_messages(config, [c['id'] for c in ranked[:args.json_cards]], use,
                                  args.per_card) if ranked else {}
-        print(json.dumps({
+        emit({
             'success': True,
             'terms': use,
             'ranked': [{'id': c['id'], 'kind': c['kind'], 'label': c['label'],
@@ -420,7 +421,7 @@ def main():
                         'hits': {t: hits[t].get(c['id'], 0) for t in use}} for c in ranked],
             'messages': {str(cid): [{'time': ts, 'text': text} for text, ts in rows]
                          for cid, rows in fetched.items()},
-        }, ensure_ascii=False))
+        }, ensure_ascii=False)
         return
 
     print('\n=== 第二步：本地按命中数排序（共 %d 个会话）===' % len(data['cards']))

@@ -26,6 +26,7 @@ sys.path.insert(0, str(SCRIPT_DIR))
 
 from _utils import load_config, decrypt_lock  # noqa: E402
 import nt_decrypt as nd  # noqa: E402
+from _cli import emit  # 方向 4：统一信封（排版与 ensure_ascii 保持原样）
 
 TZ = timezone(timedelta(hours=8))
 DEFAULT_YEARS = (1, 3, 5)
@@ -161,7 +162,7 @@ def main():
                 pass
 
     if args.json:
-        print(json.dumps({'success': True, 'days': result}, ensure_ascii=False, indent=2))
+        emit({'success': True, 'days': result}, indent=2)
         return
 
     for item in result:

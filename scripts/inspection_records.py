@@ -27,6 +27,7 @@ import struct
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import export_chat_html as E
+from _cli import emit  # 方向 4：统一信封
 
 # Original files run well past the HTML exporter's inline limit.
 PHOTO_MAX_BYTES = 64 * 1024 * 1024
@@ -345,9 +346,9 @@ def _main():
         rows, args.account_dir, args.talker, by_local,
         os.path.join(args.out, '照片'), own_wxid=config.get('wxid', ''))
     table = write_table(rows, args.out)
-    print(json.dumps({'success': True, 'records': len(records), 'rows': len(rows),
+    emit({'success': True, 'records': len(records), 'rows': len(rows),
                       'photos': len(written), 'missing': len(missing),
-                      'table': table}, ensure_ascii=False))
+                      'table': table}, ensure_ascii=False)
 
 
 if __name__ == '__main__':

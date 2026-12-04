@@ -19,10 +19,11 @@ from pathlib import Path
 try:
     from sqlcipher3 import dbapi2 as sqlcipher
 except ImportError:
-    print(json.dumps({"error": "请安装: pip install sqlcipher3"}))
+    emit({"error": "请安装: pip install sqlcipher3"}, ensure_ascii=True)
     sys.exit(1)
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _cli import emit  # 方向 4：统一信封（排版与 ensure_ascii 保持原样）
 from _utils import load_config, decrypt_lock, parse_frontmatter
 from nt_common import decode_content
 
@@ -32,7 +33,7 @@ TZ = timezone(timedelta(hours=8))
 
 def json_output(data):
     """Output as JSON."""
-    print(json.dumps(data, ensure_ascii=False, indent=2))
+    emit(data, indent=2)
 
 
 # ====== Database ======

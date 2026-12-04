@@ -29,6 +29,7 @@ sys.path.insert(0, str(SCRIPT_DIR))
 
 from _utils import load_config, decrypt_lock  # noqa: E402
 import nt_decrypt as nd  # noqa: E402
+from _cli import emit  # 方向 4：统一信封
 
 ROOT = SCRIPT_DIR.parent
 OUT_HTML = ROOT / 'output' / 'replay.html'
@@ -779,9 +780,9 @@ def main():
                     'failedShards': len(failed), 'days': len(frames)}
 
     if args.json:
-        print(json.dumps({'days': len(frames), 'frames': frames,
+        emit({'days': len(frames), 'frames': frames,
                           'conservation': conservation, 'filteredEdges': filtered},
-                         ensure_ascii=False))
+                         ensure_ascii=False)
         return
 
     out = pathlib.Path(args.out)

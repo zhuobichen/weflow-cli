@@ -14,6 +14,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _cli import emit  # 方向 4：统一信封（排版与 ensure_ascii 保持原样）
 import nt_common  # noqa: E402
 import nt_decrypt  # noqa: E402
 from _utils import decrypt_lock, load_config  # noqa: E402
@@ -102,23 +103,23 @@ def main():
     else:
         db = None
     if not db or not db.exists():
-        print(json.dumps({'success': False, 'error': '找不到 head_image.db（先 weflow-cli init）'}))
+        emit({'success': False, 'error': '找不到 head_image.db（先 weflow-cli init）'}, ensure_ascii=True)
         return 1
     passphrase = decrypt_lock(config.get('favPassphrase') or config.get('decryptKey') or '')
     try:
         conn = connect(db, decrypt_lock(config.get('ntKey') or ''),
                        config.get('ntSalt') or '', passphrase)
     except Exception as e:
-        print(json.dumps({'success': False, 'error': 'head_image.db 打不开：%s' % str(e)[:80]}))
+        emit({'success': False, 'error': 'head_image.db 打不开：%s' % str(e)[:80]}, ensure_ascii=True)
         return 1
 
     try:
         if args.list:
             rows = user_rows(conn)
             if args.json:
-                print(json.dumps({'success': True, 'users': [
+                emit({'success': True, 'users': [
                     {'username': u, 'avatars': n, 'newestUpdateTime': t}
-                    for u, n, t in rows]}, ensure_ascii=False))
+                    for u, n, t in rows]}, ensure_ascii=False)
             else:
                 print('共 %d 个 username 有头像' % len(rows))
                 for u, n, t in rows[:20]:
@@ -147,7 +148,7 @@ def main():
             return 0
 
         if not args.talker:
-            print(json.dumps({'success': False, 'error': '缺 --talker（或 WEFLOW_TALKER）' }))
+            emit({'success': False, 'error': '缺 --talker（或 WEFLOW_TALKER）' }, ensure_ascii=True)
             return 1
         name_map = {}
         contact_db = nt_decrypt.find_contact_db_path(str(message_db)) if message_db else None
@@ -158,8 +159,8 @@ def main():
         username = resolve_username(conn, args.talker, name_map)
         rows = avatar_rows(conn, username)
         if not rows:
-            print(json.dumps({'success': False, 'error': '「%s」在库里但头像字节为空' % username},
-                             ensure_ascii=False))
+            emit({'success': False, 'error': '「%s」在库里但头像字节为空' % username},
+                             ensure_ascii=False)
             return 1
         out = Path(args.out or ('output/avatars/' + username + ext_of(rows[0][1])))
         out.parent.mkdir(parents=True, exist_ok=True)
@@ -172,7 +173,7 @@ def main():
             'readsLocalData': True, 'invokesAI': False, 'sendsNothing': True,
         }
         if args.json:
-            print(json.dumps(result, ensure_ascii=False))
+            emit(result)
         else:
             print('已导出「%s」的最新头像（%d 字节，历史 %d 张）→ %s'
                   % (username, len(rows[0][1]), len(rows), out))

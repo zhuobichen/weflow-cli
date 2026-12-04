@@ -25,6 +25,7 @@ except Exception:
 
 sys.path.insert(0, SCRIPTS_DIR)
 from _utils import CONCEPT_DIRS, LINE_LABELS, call_deepseek, line_for_relative_concepts
+from _cli import emit  # 方向 4：统一信封（排版与 ensure_ascii 保持原样）
 
 LINE_CHOICES = ('all', 'wiki', 'chat')
 
@@ -156,7 +157,7 @@ def main():
         else:
             # **说清是哪个范围里没有**：`知识库中没有相关信息` 会被读成"整库都没有"
             output['answer'] = '%s里没有相关信息' % line_label(args.line)
-        print(json.dumps(output, ensure_ascii=False, indent=2))
+        emit(output, indent=2)
         return
 
     print(f'🔍 "{question}"（范围：{line_label(args.line)}）\n')

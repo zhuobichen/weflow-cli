@@ -22,6 +22,7 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _cli import emit  # 方向 4：统一信封（排版与 ensure_ascii 保持原样）
 from _utils import load_config, decrypt_lock, call_deepseek, get_api_key
 from nt_common import decode_content
 
@@ -358,7 +359,7 @@ def main():
             sys.exit(1)
         print(f'扫描最近 {args.days} 天的聊天记录...')
         result = extract_todos(api_key, days=args.days)
-        print(json.dumps(result, ensure_ascii=False, indent=2))
+        emit(result, indent=2)
 
     elif args.command == 'list':
         result = list_todos(args.status, args.urgency)
@@ -366,13 +367,13 @@ def main():
             # "没有待办"与"从没提取过"必须分得开：文件不存在时 `list` 也给空数组，
             # 调用方拿到空数组会说"你没有待办"——而真相是这件事从没跑过。
             # MCP 侧（mcp_bridge.py 的 get_todos）早就在分这两件事，助手工具没分。
-            print(json.dumps({
+            emit({
                 'items': result,
                 'extracted': os.path.exists(TODOS_FILE),
                 'count': len(result),
-            }, ensure_ascii=False, indent=2))
+            }, ensure_ascii=False, indent=2)
         elif getattr(args, 'json', False):
-            print(json.dumps(result, ensure_ascii=False, indent=2))
+            emit(result, indent=2)
         elif not result:
             # 文件不存在时 `list` 也给空——直接说"暂无待办"，用户会以为自己真的没事要做。
             if not os.path.exists(TODOS_FILE):
@@ -393,7 +394,7 @@ def main():
     elif args.command == 'done':
         t = toggle_todo(args.id, 'done')
         if args.json:
-            print(json.dumps({'success': bool(t), 'action': 'done', 'todo': t}, ensure_ascii=False, indent=2))
+            emit({'success': bool(t), 'action': 'done', 'todo': t}, indent=2)
             if not t:
                 sys.exit(1)
             return
@@ -405,7 +406,7 @@ def main():
     elif args.command == 'undone':
         t = toggle_todo(args.id, 'pending')
         if args.json:
-            print(json.dumps({'success': bool(t), 'action': 'undone', 'todo': t}, ensure_ascii=False, indent=2))
+            emit({'success': bool(t), 'action': 'undone', 'todo': t}, indent=2)
             if not t:
                 sys.exit(1)
             return
@@ -417,7 +418,7 @@ def main():
     elif args.command == 'rm':
         t = delete_todo(args.id)
         if args.json:
-            print(json.dumps({'success': bool(t), 'action': 'remove', 'todo': t}, ensure_ascii=False, indent=2))
+            emit({'success': bool(t), 'action': 'remove', 'todo': t}, indent=2)
             if not t:
                 sys.exit(1)
             return
@@ -428,19 +429,19 @@ def main():
 
     elif args.command == 'preview':
         todo = find_todo(args.id)
-        print(json.dumps({
+        emit({
             'success': bool(todo),
             'dryRun': True,
             'action': args.action,
             'todo': todo,
-        }, ensure_ascii=False, indent=2))
+        }, ensure_ascii=False, indent=2)
         if not todo:
             sys.exit(1)
 
     elif args.command == 'remind':
         result = remind()
         if args.json:
-            print(json.dumps(result, ensure_ascii=False, indent=2))
+            emit(result, indent=2)
             return
         print(f'\n📋 待办提醒 — {datetime.now(TZ).strftime("%Y-%m-%d %H:%M")}')
         print(f'   共 {result["total_pending"]} 项未完成\n')

@@ -25,6 +25,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _cli import emit  # 方向 4：统一信封（排版与 ensure_ascii 保持原样）
 from _utils import (CONCEPT_DIRS, KNOWLEDGE_LINES, is_line_qualified, line_for_concept_dir,  # noqa: E402
                     line_label, link_target_name, normalize_concept_name, parse_frontmatter)
 
@@ -499,7 +500,7 @@ def main():
     report['lineLabel'] = line_label(report['line'])
 
     if args.json:
-        print(json.dumps(report, ensure_ascii=False, indent=2))
+        emit(report, indent=2)
         return 0
 
     print('概念页 %d 张（卡片侧入链 %d 条）' % (report['pages'], report['cardLinks']))

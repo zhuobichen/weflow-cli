@@ -62,6 +62,7 @@ except:
     pass
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _cli import emit  # 方向 4：统一信封（排版与 ensure_ascii 保持原样）
 from _utils import (load_config, decrypt_lock, get_dashscope_key, get_api_key,  # noqa: E402
                     parse_frontmatter, LINE_LABELS)
 from nt_common import decode_content  # noqa: E402
@@ -160,7 +161,7 @@ def add_line_arg(parser):
 
 
 def json_output(data):
-    print(json.dumps(data, ensure_ascii=False, indent=2))
+    emit(data, indent=2)
 
 
 # ====== Embedding API ======

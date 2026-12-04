@@ -237,8 +237,18 @@ out['sourceLogs'] = E.resolve_seed(WXID, sample, configured='999999999',
                                    log_roots=[os.path.join(tmp, 'logs')])[1]
 
 # 10 三条来源都失败时给出 config-invalid（要能区分"配错了"和"什么都没配"）
-out['sourceInvalid'] = E.resolve_seed(WXID, sample, configured='999999999',
-                                      log_roots=['/nonexistent'])[1]
+#
+# **必须把内存那条来源也关掉**：resolve_seed 的兜底是扫微信进程内存，而维护者机器上
+# 微信常常正开着、seed 就在内存里 —— 那样这条"全都失败"的断言会随机器状态变成 'memory'，
+# 时红时绿（2026-12-04 实测：微信 5 个进程在跑时必红）。负向结论要有对照，
+# 不能靠"这台机器恰好没开微信"。
+_orig_find_seed = E.find_seed
+E.find_seed = lambda *a, **k: None
+try:
+    out['sourceInvalid'] = E.resolve_seed(WXID, sample, configured='999999999',
+                                          log_roots=['/nonexistent'])[1]
+finally:
+    E.find_seed = _orig_find_seed
 
 print(json.dumps(out))
 '''

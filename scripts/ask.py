@@ -30,6 +30,7 @@ if str(HERE) not in sys.path:
 import ask_routes as policy          # 分权表与路由同在"怎么选"这一层
 from ask_judge import classify_v2
 from ask_routes import ROUTES, ROUTE_IDS, rule_route
+from _cli import emit  # 方向 4：统一信封（排版与 ensure_ascii 保持原样）
 
 TZ = timezone(timedelta(hours=8))
 MAX_EVIDENCE = 8
@@ -684,7 +685,7 @@ def main():
     result = ask(question, profile, resume='--fresh' not in args, thread_id=thread_id)
 
     if '--json' in args:
-        print(json.dumps(result, ensure_ascii=False, indent=2))
+        emit(result, indent=2)
         return
 
     print('问题：%s' % question)

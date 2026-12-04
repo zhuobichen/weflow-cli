@@ -28,6 +28,7 @@ sys.path.insert(0, str(SCRIPT_DIR))
 from _utils import load_config, decrypt_lock  # noqa: E402
 from promises import load_messages, same_account  # noqa: E402
 import nt_decrypt as nd  # noqa: E402
+from _cli import emit  # 方向 4：统一信封
 
 TZ = timezone(timedelta(hours=8))
 
@@ -161,8 +162,8 @@ def main():
     leads = leads[:args.limit]
 
     if args.json:
-        print(json.dumps({'success': True, 'days': args.days, 'leads': leads},
-                         ensure_ascii=False, indent=2))
+        emit({'success': True, 'days': args.days, 'leads': leads},
+                         ensure_ascii=False, indent=2)
         return
 
     if not leads:

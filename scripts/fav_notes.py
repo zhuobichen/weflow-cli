@@ -31,6 +31,7 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _cli import emit  # 方向 4：统一信封（排版与 ensure_ascii 保持原样）
 from _utils import (SEPARATOR, call_deepseek, decrypt_lock, get_api_key, load_config,  # noqa: E402
                     note_path, plain, strip_wx_ads, write_with_frontmatter)
 
@@ -214,7 +215,7 @@ def main():
     args = parser.parse_args()
 
     if args.limit < 1:
-        print(json.dumps({'success': False, 'error': '--limit 要 ≥ 1'}))
+        emit({'success': False, 'error': '--limit 要 ≥ 1'}, ensure_ascii=True)
         return 1
 
     favorites, error = read_favorites(args.limit)
@@ -247,7 +248,7 @@ def main():
                     '——抓取发生在真跑时，预览不联网',
         }
         if args.json:
-            print(json.dumps(preview, ensure_ascii=False, indent=2))
+            emit(preview, indent=2)
         else:
             print('收藏 %d 条，会调用模型 %d 次（已有卡 %d 条跳过）'
                   % (len(favorites), len(runnable), len(existing)))
@@ -306,7 +307,7 @@ def main():
               'sendsNothing': True, 'written': written, 'failed': failed,
               'alreadyCarded': len(existing), 'favorites': len(favorites), 'calls': len(runnable)}
     if args.json:
-        print(json.dumps(result, ensure_ascii=False, indent=2))
+        emit(result, indent=2)
     else:
         for item in written:
             print('✓ %s（%d 个概念，正文来自 %s）' % (item['title'], item['concepts'], item['textFrom']))

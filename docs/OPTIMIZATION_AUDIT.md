@@ -1,7 +1,8 @@
 # weflow-cli 优化审计（2026-12-03）
 
 > 基线：1.26.0（`a414ca3`；审计在 1.24.4/`dd8960e` 上做，提交前已对 1.26.0 复核全部引用行号）。
-> 状态：**审计完成，待施工**——本文只列证据与方案，不含任何代码改动。
+> 状态：**OPT-1/2 已施工、OPT-3 已实测（2026-12-04）**；OPT-4 结论维持"不建议动"。
+> 施工记录见文末，证据（测试/实测）随提交。
 > 方法：渐进式披露（先索引、按引用定位、只读命中处），不是 6.7 万行逐行通读。
 > 纪律：沿用 [TESTING.md](TESTING.md) 的 T1/T2/T3 分档与"先量再决定"（D-091 的做法）；
 > 每项给验收标准，施工时按 [NEXT_ACTIONS.md](NEXT_ACTIONS.md) 的交付清单留证据。
@@ -156,6 +157,22 @@
 
 每项独立可评审、可回滚；合并前按 NEXT_ACTIONS 的交付清单更新
 PROJECT_STATE / DECISIONS / CHANGELOG（若用户可见）。
+
+## 施工记录（2026-12-04）
+
+| 项 | 提交 | 做了什么 | 证据 |
+| --- | --- | --- | --- |
+| OPT-1 | `f6a8c4f` | 派生收进 `nt_common.derive_key_from_salt`，四处改调用（含 1.24.4 自己加的那份）；新增 AST 守卫 | `pbkdf2_single_source_test.py` 4 条（含正/负对照）；`dbkey_scan_test.py` 27 条；Python 全量 1678 |
+| OPT-2 | `2e11ab9` | `_SWEPT` 布尔 → `_SWEPT_AT` 时间戳，距上次超过 `TTL/4`（下限 60s）重扫 | `readonly_copy_cache_test.py` 9 条（含"超过间隔必须重扫"） |
+| OPT-3 | `9473180` | 分解计时并写回本文 | 65.5MB 索引：`np.load` 18ms、mmap ~0、meta 13ms、dot+argsort 2ms，整条 0.032s |
+| 决策 | `db4ab61` | D-219 记两条取舍与理由 | 决策一致性测试（编号/理由格式）通过 |
+
+施工中顺带修的一处：`nt_decrypt` 现在模块级 import 同目录的 `nt_common`，
+而 `python -c "import nt_decrypt"` 这类调用的 cwd 不一定是 `scripts/`——
+显式 `sys.path.insert(0, 脚本目录)`，否则只会在一部分调用方式下炸（测试先抓到了）。
+
+T3-维护者机器复跑：`contacts`/`sessions` 昵称正常；`search-messages` 命中且覆盖 100%；
+`dbkey --scan` 24/24（本机当前数据目录是 24 个库，非 26；扫描路径走的是改过的 `derive_uncovered`）。
 
 ## 下一轮深审候选（本文未覆盖，不下结论）
 

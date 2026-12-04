@@ -35,6 +35,7 @@ SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 import nt_decrypt as nd
+from _cli import emit  # 方向 4：统一信封（排版与 ensure_ascii 保持原样）
 
 # 4.1.11+ 内存布局里那段 blob 的异或掩码（40 字节；来自公开实现，我们只按它还原字节）
 CIPHER_NAME = b'com.Tencent.WCDB.Config.Cipher'
@@ -463,13 +464,13 @@ def main():
     cfg = load_config()
     storage, reason = resolve_db_storage(args.db_storage, cfg)
     if not storage or not storage.exists():
-        print(json.dumps({'success': False, 'ok': False, 'error': reason}, ensure_ascii=False))
+        emit({'success': False, 'ok': False, 'error': reason})
         sys.exit(1)
 
     # 全部库都进校验（原来 [:40] 截断：分片多的账号会漏掉后面的库，且无任何提示）
     dbs = sorted(storage.rglob('*.db'))
     if not dbs:
-        print(json.dumps({'success': False, 'ok': False, 'error': 'db_storage 里没有 .db'}, ensure_ascii=False))
+        emit({'success': False, 'ok': False, 'error': 'db_storage 里没有 .db'})
         sys.exit(1)
 
     # 共享口令（有就带上）：内存扫不到的库（客户端从未打开过）靠它派生补全
@@ -487,7 +488,7 @@ def main():
 
     pids = find_weixin_pids()
     if not pids:
-        print(json.dumps({'success': False, 'ok': False, 'error': '没有 Weixin.exe 在运行'}, ensure_ascii=False))
+        emit({'success': False, 'ok': False, 'error': '没有 Weixin.exe 在运行'})
         sys.exit(1)
 
     result = {'success': False, 'error': '扫描未命中'}
@@ -511,9 +512,9 @@ def main():
         result['keyMasked'] = key[:6] + '…' + key[-4:]
         if not args.show_key:
             result.pop('key', None)
-        print(json.dumps(result, ensure_ascii=False))
+        emit(result)
         return
-    print(json.dumps(result, ensure_ascii=False))
+    emit(result)
     sys.exit(1)
 
 

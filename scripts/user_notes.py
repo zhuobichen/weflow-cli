@@ -35,6 +35,7 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _cli import emit  # 方向 4：统一信封（排版与 ensure_ascii 保持原样）
 from _utils import (SEPARATOR, call_deepseek, get_api_key, load_config,  # noqa: E402
                     note_path, parse_frontmatter, plain, strip_wx_ads, write_with_frontmatter)
 
@@ -221,7 +222,7 @@ def main():
     args = parser.parse_args()
 
     if args.limit < 1:
-        print(json.dumps({'success': False, 'error': '--limit 要 ≥ 1'}))
+        emit({'success': False, 'error': '--limit 要 ≥ 1'}, ensure_ascii=True)
         return 1
 
     notes = list_human_notes(vault=args.vault)
@@ -244,7 +245,7 @@ def main():
             'note': '每条笔记一次调用；你的笔记**只读**，产出写到 %s' % args.out,
         }
         if args.json:
-            print(json.dumps(preview, ensure_ascii=False, indent=2))
+            emit(preview, indent=2)
         else:
             print('你的笔记 %d 篇：会调用模型 %d 次（空/太短跳过 %d 篇，已有卡 %d 篇）'
                   % (len(notes), len(runnable), len(empty), len(existing)))
@@ -300,7 +301,7 @@ def main():
               'written': written, 'failed': failed, 'empty': empty,
               'alreadyCarded': len(existing), 'notes': len(notes), 'calls': len(runnable)}
     if args.json:
-        print(json.dumps(result, ensure_ascii=False, indent=2))
+        emit(result, indent=2)
     else:
         for item in written:
             print('✓ %s（%d 个概念，其中你自己链的 %d 个）' % (item['title'], item['concepts'], item['ownLinks']))

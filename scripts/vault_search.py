@@ -10,6 +10,7 @@ Vault 全局搜索 — 关键词 + AI 排序，覆盖文章/概念/笔记。
 import sys, os, json, argparse, re
 from pathlib import Path
 from datetime import datetime, timedelta
+from _cli import emit  # 方向 4：统一信封
 
 SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, SCRIPTS_DIR)
@@ -181,9 +182,9 @@ def main():
     if args.json:
         # **带上范围**：`--line chat` 搜空了和"知识库里真没有"是两回事，而这一支的输出
         # 就是 JSON 本身（CLI 直接把它打给人看），没有别的地方能写这句。
-        print(json.dumps({'line': args.line, 'lineLabel': line_label(args.line),
+        emit({'line': args.line, 'lineLabel': line_label(args.line),
                           'type': args.type, 'results': results},
-                         ensure_ascii=False, indent=2))
+                         ensure_ascii=False, indent=2)
         return
 
     print(f'🔍 搜索 "{args.query}" 找到 {len(results)} 条 '

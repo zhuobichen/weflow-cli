@@ -16,6 +16,10 @@ import re
 import hmac
 import struct
 import hashlib
+# 同目录模块：`python -c "import nt_decrypt"` 这类调用 cwd 不一定是 scripts/，
+# 显式把脚本目录放进 sys.path，别依赖调用方的 cwd。
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _cli import emit  # 方向 4：统一信封（排版与 ensure_ascii 保持原样）
 import nt_common
 import ctypes
 import sqlite3
@@ -2335,10 +2339,10 @@ def main():
         pid = find_weixin_pid()
         if not pid:
             if IS_WINDOWS:
-                print(json.dumps({"error": "Weixin.exe 未运行", "databases": databases}))
+                emit({"error": "Weixin.exe 未运行", "databases": databases}, ensure_ascii=True)
             else:
-                print(json.dumps({"error": "未检测到 Linux 微信进程，请确认微信已启动并登录",
-                                  "databases": databases}))
+                emit({"error": "未检测到 Linux 微信进程，请确认微信已启动并登录",
+                                  "databases": databases}, ensure_ascii=True)
             return
 
         if not args.json:
@@ -2346,11 +2350,11 @@ def main():
 
         keys, scan_err = scan_memory_keys(pid)
         if scan_err == 'permission':
-            print(json.dumps({"error": "PERMISSION_DENIED: 读取微信进程内存需要 root 或 CAP_SYS_PTRACE 权限。可使用 sudo 运行，或执行: sudo setcap cap_sys_ptrace=ep $(which python3)",
-                              "databases": databases}))
+            emit({"error": "PERMISSION_DENIED: 读取微信进程内存需要 root 或 CAP_SYS_PTRACE 权限。可使用 sudo 运行，或执行: sudo setcap cap_sys_ptrace=ep $(which python3)",
+                              "databases": databases}, ensure_ascii=True)
             return
         if scan_err == 'gone':
-            print(json.dumps({"error": "微信进程已退出，请重试", "databases": databases}))
+            emit({"error": "微信进程已退出，请重试", "databases": databases}, ensure_ascii=True)
             return
         if not args.json:
             print(f"找到 {len(keys)} 个密钥")
@@ -2364,7 +2368,7 @@ def main():
             for db in matched:
                 print(f"  {db['name']} ({db['size']/1024/1024:.1f}MB) key={db['key'][:16]}... salt={db['salt'][:16]}...")
         else:
-            print(json.dumps({"keys": keys, "databases": databases, "matched": matched}))
+            emit({"keys": keys, "databases": databases, "matched": matched}, ensure_ascii=True)
         return
 
     if args.command == 'verify':
@@ -2375,7 +2379,7 @@ def main():
                 "SELECT count(*) FROM sqlite_master WHERE type='table'"
             ).fetchone()[0]
             conn.close()
-            print(json.dumps({"success": n > 0, "tables": n}, ensure_ascii=True))
+            emit({"success": n > 0, "tables": n}, ensure_ascii=True)
         except Exception as e:
             msg = str(e).split('\n')[0][:200]
             # 密钥对但库**正被客户端写**时，副本可能不一致，sqlcipher 会误报
@@ -2389,22 +2393,22 @@ def main():
                 except Exception:
                     native = None
             if native is True:
-                print(json.dumps({"success": True, "tables": 0, "native": True,
-                                  "note": "sqlcipher 校验失败（热 WAL 副本不一致），已用文件头 HMAC 确认"}, ensure_ascii=True))
+                emit({"success": True, "tables": 0, "native": True,
+                                  "note": "sqlcipher 校验失败（热 WAL 副本不一致），已用文件头 HMAC 确认"}, ensure_ascii=True)
             elif native is False:
-                print(json.dumps({"success": False, "native": False,
-                                  "error": "文件头 HMAC 不匹配：密钥或 salt 不对"}, ensure_ascii=True))
+                emit({"success": False, "native": False,
+                                  "error": "文件头 HMAC 不匹配：密钥或 salt 不对"}, ensure_ascii=True)
             else:
-                print(json.dumps({"success": False, "error": msg}, ensure_ascii=True))
+                emit({"success": False, "error": msg}, ensure_ascii=True)
         return
 
     if args.command == 'verify-native':
         verdict = verify_passphrase_native(args.passphrase, args.db,
                                            getattr(args, 'internal_key', '') or '')
         if verdict is None:
-            print(json.dumps({"success": False, "verified": None,
+            emit({"success": False, "verified": None,
                               "error": "无法判定（文件不可读、过短，或 passphrase 不是 64 位 hex）"},
-                             ensure_ascii=True))
+                             ensure_ascii=True)
             return
 
     if args.command == 'verify-passphrase-all':
@@ -2419,8 +2423,8 @@ def main():
             results.append({'db': path, 'verified': verdict})
         ok = [r for r in results if r['verified'] is True]
         if args.json:
-            print(json.dumps({'total': len(results), 'matched': len(ok),
-                              'results': results}, ensure_ascii=True))
+            emit({'total': len(results), 'matched': len(ok),
+                              'results': results}, ensure_ascii=True)
         else:
             print(f'共 {len(results)} 个数据库，口令可解开 {len(ok)} 个')
             for r in results:
@@ -2481,8 +2485,8 @@ def main():
                    else 'none' if mode == 'none'
                    else 'partial' if matched else 'mismatch')
         if args.json:
-            print(json.dumps({'mode': mode, 'total': total, 'matched': matched,
-                              'verdict': verdict, 'detail': detail}, ensure_ascii=True))
+            emit({'mode': mode, 'total': total, 'matched': matched,
+                              'verdict': verdict, 'detail': detail}, ensure_ascii=True)
         else:
             if verdict == 'no-databases':
                 print('未找到可读的数据库（检查数据目录路径与文件权限）')
@@ -2496,7 +2500,7 @@ def main():
                 elif verdict == 'partial':
                     print('  部分库可读，其余的可能是另一套凭据（多账号/多设备混装）')
         return
-        print(json.dumps({"success": True, "verified": verdict}, ensure_ascii=True))
+        emit({"success": True, "verified": verdict}, ensure_ascii=True)
         return
 
     # Build contact name map once if contact db provided
@@ -2513,7 +2517,7 @@ def main():
     if args.command == 'sessions':
         conns = connect_message_shards(args.db, args.key, args.salt, getattr(args, 'passphrase', '') or '')
         if not conns:
-            print(json.dumps({"error": "无法打开消息数据库，请检查密钥"}, ensure_ascii=True))
+            emit({"error": "无法打开消息数据库，请检查密钥"}, ensure_ascii=True)
             return
         result = get_sessions(conns)
         if 'sessions' in result:
@@ -2524,7 +2528,7 @@ def main():
                     s for s in result['sessions']
                     if kw in (s.get('username', '') + s.get('displayName', '') + s.get('summary', '')).lower()
                 ]
-        print(json.dumps(result, ensure_ascii=True))
+        emit(result, ensure_ascii=True)
         for conn in conns:
             conn.close()
 
@@ -2536,7 +2540,7 @@ def main():
             pairs, failures = connect_message_shards_detailed(
                 args.db, args.key, args.salt, passphrase)
             if not pairs:
-                print(json.dumps({"error": "无法打开消息数据库，请检查密钥"}, ensure_ascii=True))
+                emit({"error": "无法打开消息数据库，请检查密钥"}, ensure_ascii=True)
                 return
             conns = [conn for _path, conn in pairs]
             names = [os.path.basename(path) for path, _conn in pairs]
@@ -2556,26 +2560,26 @@ def main():
         else:
             conns = connect_message_shards(args.db, args.key, args.salt, passphrase)
             if not conns:
-                print(json.dumps({"error": "无法打开消息数据库，请检查密钥"}, ensure_ascii=True))
+                emit({"error": "无法打开消息数据库，请检查密钥"}, ensure_ascii=True)
                 return
             result = get_messages(conns, args.talker, args.limit, args.offset,
                                   contact_name_map, own_wxid,
                                   from_time=args.from_time, to_time=args.to_time)
 
-        print(json.dumps(result, ensure_ascii=True))
+        emit(result, ensure_ascii=True)
         for conn in conns:
             conn.close()
 
     elif args.command == 'contacts':
         conns = connect_message_shards(args.db, args.key, args.salt, getattr(args, 'passphrase', '') or '')
         if not conns:
-            print(json.dumps({"error": "无法打开消息数据库，请检查密钥"}, ensure_ascii=True))
+            emit({"error": "无法打开消息数据库，请检查密钥"}, ensure_ascii=True)
             return
         result = get_contacts(conns, args.limit, keyword=args.keyword)
         if 'contacts' in result:
             result['contacts'] = apply_contact_names(result['contacts'], contact_name_map)
             result['contacts'] = filter_contacts(result['contacts'], args.keyword, args.limit)
-        print(json.dumps(result, ensure_ascii=True))
+        emit(result, ensure_ascii=True)
         for conn in conns:
             conn.close()
 
@@ -2609,7 +2613,7 @@ def main():
 
     elif args.command == 'fav-schema':
         result = get_fav_schema(args.db, args.key)
-        print(json.dumps(result, ensure_ascii=True))
+        emit(result, ensure_ascii=True)
 
     elif args.command == 'fav-list':
         result = get_favorites(args.db, args.key, args.limit, args.offset,
@@ -2621,7 +2625,7 @@ def main():
                               getattr(args, 'passphrase', '') or '',
                               tables_per_shard=args.tables_per_shard,
                               rows_per_table=args.rows_per_table)
-        print(json.dumps(result, ensure_ascii=True))
+        emit(result, ensure_ascii=True)
 
     else:
         parser.print_help()

@@ -34,6 +34,7 @@ sys.path.insert(0, str(REPO))
 os.chdir(REPO)
 import wiki_lint as wl
 import _utils
+from _cli import emit  # 方向 4：统一信封（排版与 ensure_ascii 保持原样）
 
 # 页面要用的三个库随包发（`resources/` 整个进 npm 包），布局助手跟它们的库待在一起：
 # 它 `new Function` 跑的就是这几个 UMD，放一起就不会一个在包外、一个在包内。
@@ -568,7 +569,7 @@ def _parse_args(argv):
 
 def _fail(message, as_json):
     if as_json:
-        print(json.dumps({'success': False, 'action': 'graph-3d', 'error': message}, ensure_ascii=False))
+        emit({'success': False, 'action': 'graph-3d', 'error': message})
     else:
         print(message, file=sys.stderr)
     return 1
@@ -594,11 +595,11 @@ def main(argv=None):
         # 只报数：不写文件、也不算布局（布局是最慢的一步，预览不该等它）。
         # 库的存在性检查也放在这之后 —— 预览不内联任何库，缺库不该挡住"先看看有多少个点"。
         if args.json:
-            print(json.dumps({'success': True, 'action': 'graph-3d', 'dryRun': True,
+            emit({'success': True, 'action': 'graph-3d', 'dryRun': True,
                               'nodes': len(nodes), 'links': len(links), 'vault': str(vault),
                               'minDegree': args.min_degree, 'line': args.line,
                               'readsLocalData': True, 'invokesAI': False, 'sendsNothing': True},
-                             ensure_ascii=False))
+                             ensure_ascii=False)
         else:
             print('概念 %d 个、链接 %d 条（--dry-run：没有写文件）' % (len(nodes), len(links)))
         return 0
@@ -669,11 +670,11 @@ def main(argv=None):
     out.write_text(page, encoding='utf-8')
     mb = out.stat().st_size / 1048576
     if args.json:
-        print(json.dumps({'success': True, 'action': 'graph-3d', 'nodes': len(nodes), 'links': len(links),
+        emit({'success': True, 'action': 'graph-3d', 'nodes': len(nodes), 'links': len(links),
                           'out': str(out), 'vault': str(vault), 'mb': round(mb, 2),
                           'minDegree': args.min_degree, 'line': args.line,
                           'selfContained': True, 'readsLocalData': True, 'invokesAI': False,
-                          'sendsNothing': True}, ensure_ascii=False))
+                          'sendsNothing': True}, ensure_ascii=False)
     else:
         print('已生成 %s' % out)
         print('  节点 %d / 边 %d / 文件 %.1f MB' % (len(nodes), len(links), mb))

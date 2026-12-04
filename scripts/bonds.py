@@ -40,6 +40,7 @@ import sqlcipher3.dbapi2 as sqlcipher               # noqa: E402
 from _utils import load_config, decrypt_lock        # noqa: E402
 from reply_debt import collect_conversations        # noqa: E402
 from chat_notes import fetch_all_messages           # noqa: E402
+from _cli import emit  # 方向 4：统一信封
 
 TZ = timezone(timedelta(hours=8))
 TYPE_TEXT = 1
@@ -323,7 +324,7 @@ def main():
 
     view = budget(payload['people'], args.top)
     if args.json:
-        print(json.dumps({'success': True, 'action': 'bonds', 'days': payload['days'],
+        emit({'success': True, 'action': 'bonds', 'days': payload['days'],
                           'counts': view['counts'],
                           'cooling': view['cooling'], 'heating': view['heating'],
                           'onlyWechat': view['onlyWechat'],
@@ -332,7 +333,7 @@ def main():
                           'dropped': payload.get('dropped') or [],
                           'readsLocalData': True, 'invokesAI': False, 'writesFiles': False,
                           'note': '只读本地库；不发送、不生成话术'},
-                         ensure_ascii=False, indent=2))
+                         ensure_ascii=False, indent=2)
     else:
         print(render(payload, args.top))
     return 0

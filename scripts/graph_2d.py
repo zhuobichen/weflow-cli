@@ -26,6 +26,7 @@ sys.path.insert(0, str(REPO))
 # 先切到仓库根（`wiki_lint.CARD_DIRS` 是导入时按 cwd 算的，见 graph_3d.py 里那段）
 os.chdir(REPO)
 import graph_3d as g  # noqa: E402
+from _cli import emit  # 方向 4：统一信封
 
 VIEWER2D = g.LIB_DIR / 'viewer2d.js'
 LAYOUT = g.LIB_DIR / 'layout.mjs'
@@ -72,11 +73,11 @@ def main(argv=None):
                                            with_evidence=True)
     if args.dry_run:
         if args.json:
-            print(json.dumps({'success': True, 'action': 'graph-2d', 'dryRun': True, 'dims': 2,
+            emit({'success': True, 'action': 'graph-2d', 'dryRun': True, 'dims': 2,
                               'nodes': len(nodes), 'links': len(links), 'vault': str(vault),
                               'minDegree': args.min_degree, 'line': args.line,
                               'readsLocalData': True, 'invokesAI': False, 'sendsNothing': True},
-                             ensure_ascii=False))
+                             ensure_ascii=False)
         else:
             print('概念 %d 个、链接 %d 条（--dry-run：没有写文件）' % (len(nodes), len(links)))
         return 0
@@ -142,13 +143,13 @@ def main(argv=None):
     out.write_text(page, encoding='utf-8')
     mb = out.stat().st_size / 1048576
     if args.json:
-        print(json.dumps({'success': True, 'action': 'graph-2d', 'dims': 2,
+        emit({'success': True, 'action': 'graph-2d', 'dims': 2,
                           'nodes': len(nodes), 'links': len(links), 'out': str(out),
                           'vault': str(vault), 'mb': round(mb, 2),
                           'minDegree': args.min_degree, 'line': args.line,
                           'evidenceEdges': len(evidence),
                           'selfContained': True, 'readsLocalData': True, 'invokesAI': False,
-                          'sendsNothing': True}, ensure_ascii=False))
+                          'sendsNothing': True}, ensure_ascii=False)
     else:
         print('已生成 %s' % out)
         print('  概念 %d / 链接 %d / 带共同来源证据的边 %d / 文件 %.1f MB · 2D'

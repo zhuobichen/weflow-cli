@@ -38,6 +38,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _cli import emit  # 方向 4：统一信封（排版与 ensure_ascii 保持原样）
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # 手跑时 stdout 是本机编码（Windows 是 GBK）：中文会乱码、非 GBK 字符直接崩掉整次输出
@@ -259,7 +260,7 @@ def main(argv=None):
         raise
     except Exception as exc:
         if args.json:
-            print(json.dumps({'success': False, 'error': str(exc)[:200]}, ensure_ascii=False))
+            emit({'success': False, 'error': str(exc)[:200]})
         else:
             print('读库失败：%s' % str(exc)[:200], file=sys.stderr)
         return 1
@@ -279,10 +280,10 @@ def main(argv=None):
                              'bizType': decoded['bizType'], 'updatedAt': decoded['updatedAt'],
                              'unrecognized': decoded['unrecognized']})
         if args.json:
-            print(json.dumps({'success': True, 'action': 'contact-schema',
+            emit({'success': True, 'action': 'contact-schema',
                               'contacts': contacts, 'failures': failures,
                               'readsLocalData': True, 'invokesAI': False,
-                              'sendsNothing': True}, ensure_ascii=False))
+                              'sendsNothing': True}, ensure_ascii=False)
         else:
             print('看了 %d 个联系人；解不动 %d 个' % (len(contacts), len(failures)))
             print('（只输出已验证字段：#5 地区码 / #13 服务类型 / #41 资料更新时间；'
@@ -313,9 +314,9 @@ def main(argv=None):
                       'unrecognized': decoded['unrecognized']})
 
     if args.json:
-        print(json.dumps({'success': True, 'action': 'contact-schema', 'rooms': rooms,
+        emit({'success': True, 'action': 'contact-schema', 'rooms': rooms,
                           'failures': failures, 'readsLocalData': True,
-                          'invokesAI': False, 'sendsNothing': True}, ensure_ascii=False))
+                          'invokesAI': False, 'sendsNothing': True}, ensure_ascii=False)
     else:
         print('看了 %d 个群；解不动 %d 个' % (len(rooms), len(failures)))
         for room in rooms:

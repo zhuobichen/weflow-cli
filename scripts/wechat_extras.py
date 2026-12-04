@@ -37,6 +37,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import nt_common  # noqa: E402
 from _utils import decrypt_lock, load_config  # noqa: E402
+from _cli import emit  # 方向 4：统一信封
 
 #: 支持的种类。`overview` 是清单，其余各读一个域。
 KINDS = (
@@ -1005,14 +1006,14 @@ def main():
     # `--db` 优先，其次 CLI 通过环境变量传的（路径不进 argv），最后配置
     message_db = args.db or os.environ.get('WEFLOW_EXTRAS_DB') or nt_db
     if not message_db:
-        print(json.dumps({'success': False,
+        emit({'success': False,
                           'error': '未配置 ntDbPath（先 weflow-cli init）'},
-                         ensure_ascii=True))
+                         ensure_ascii=True)
         return 1
     if not Path(message_db).exists():
-        print(json.dumps({'success': False,
+        emit({'success': False,
                           'error': '数据库不存在：%s' % message_db},
-                         ensure_ascii=True))
+                         ensure_ascii=True)
         return 1
 
     dbs = db_paths(message_db)

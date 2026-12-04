@@ -17,6 +17,8 @@ from __future__ import annotations
 import argparse
 import html
 import json
+
+from _cli import emit, fail, ok  # noqa: E402  （方向 4：统一信封）
 import os
 import re
 import sys
@@ -399,7 +401,7 @@ def main() -> int:
 
     terms = _terms(args.query)
     if not terms and not (args.build_index or args.index_status):
-        print(json.dumps({'success': False, 'error': 'query 为空'}, ensure_ascii=False))
+        emit({'success': False, 'error': 'query 为空', 'code': 'MISSING_QUERY'})
         return 2
 
     config = load_config()
@@ -408,7 +410,7 @@ def main() -> int:
     if args.index_status:
         info = msg_index.status(config)
         if args.json:
-            print(json.dumps({'success': True, 'index': info}, ensure_ascii=False))
+            ok(index=info)
         else:
             print(msg_index.describe(config))
         return 0
@@ -417,7 +419,7 @@ def main() -> int:
         print('正在建立补充索引（首次会扫全部分片，之后按消息库变更自动重建）…')
         built = msg_index.build(config, progress=lambda m: print(m, flush=True), force=args.force)
         if args.json:
-            print(json.dumps({'success': bool(built.get('ok')), **built}, ensure_ascii=False))
+            emit({'success': bool(built.get('ok')), **built})
         elif built.get('ok'):
             if built.get('skipped'):
                 print('索引已是最新：%s 条' % built.get('rows'))
@@ -432,7 +434,7 @@ def main() -> int:
     try:
         conn, fts_path = rc._open_fts(config)
     except SystemExit as e:
-        print(json.dumps({'success': False, 'error': str(e)}, ensure_ascii=False))
+        fail(str(e), 'SEARCH_FAILED')
         return 1
 
     since = _since_to_epoch(args.since or None)
@@ -522,7 +524,7 @@ def main() -> int:
     }
 
     if args.json:
-        print(json.dumps(payload, ensure_ascii=False))
+        emit(payload)
         return 0
 
     if not hits:

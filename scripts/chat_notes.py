@@ -42,6 +42,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _cli import emit  # 方向 4：统一信封（排版与 ensure_ascii 保持原样）
 from _utils import (CHAT_CARD_PREFIX, LinkNamer, SEPARATOR,  # noqa: E402
                     call_deepseek, decrypt_lock, get_api_key, line_concepts_path, load_config,
                     note_path as _shared_note_path, plain, write_with_frontmatter)
@@ -530,7 +531,7 @@ def main():
     args = parser.parse_args()
 
     if args.days < 1:
-        print(json.dumps({'success': False, 'error': '--days 要 ≥ 1'}))
+        emit({'success': False, 'error': '--days 要 ≥ 1'}, ensure_ascii=True)
         return 1
 
     collected, failure = collect(args.out, args.days, args.limit,
@@ -538,7 +539,7 @@ def main():
                                  source=args.source)
     if collected is None:
         if args.json:
-            print(json.dumps({'success': False, 'error': failure}))
+            emit({'success': False, 'error': failure}, ensure_ascii=True)
         return 1
     cards = collected['cards']
     skipped = collected.get('skipped') or []
@@ -556,7 +557,7 @@ def main():
                    'voiceWithoutTranscript': (collected.get('voice') or {}).get('pending', 0),
                    'note': '每个会话一次调用；卡片写到 %s，之后用 compile_wiki --source 聚合' % args.out}
         if args.json:
-            print(json.dumps(preview, ensure_ascii=False, indent=2))
+            emit(preview, indent=2)
         else:
             print('会话 %d 个、消息 %d 条、%d 字符会发给 DeepSeek（每会话一次调用）'
                   % (len(cards), preview['messages'], preview['stateChars']))
@@ -574,8 +575,8 @@ def main():
 
     if not cards:
         if args.json:
-            print(json.dumps({'success': False, 'error': '最近 %d 天没有够得上产卡的会话' % args.days,
-                              'skipped': len(skipped)}))
+            emit({'success': False, 'error': '最近 %d 天没有够得上产卡的会话' % args.days,
+                              'skipped': len(skipped)}, ensure_ascii=True)
         else:
             print('最近 %d 天没有够得上产卡的会话（%d 个太薄）' % (args.days, len(skipped)),
                   file=sys.stderr)
@@ -632,7 +633,7 @@ def main():
               'written': written, 'failed': failed, 'skipped': skipped,
               'conversations': len(cards), 'calls': len(cards)}
     if args.json:
-        print(json.dumps(result, ensure_ascii=False, indent=2))
+        emit(result, indent=2)
     else:
         for item in written:
             print('✓ %s → %s（话题 %d、人物 %d）'

@@ -22,7 +22,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { TOOL_DEFS } from '../src/services/assistantTools.js'
 
@@ -75,7 +75,15 @@ test('ARCHITECTURE.md 的 scripts/ 工作流数 = 磁盘上的 *.py 数量', () 
 test('ARCHITECTURE.md 的 bin/ 命令数 = 源码里 .command( 的出现次数', () => {
   const claimed = claim(/(\d+) 处 `\.command\(`/, 'bin/ 的 .command( 次数')
   // 数**出现次数**而不是行数：一行可以挂两个 `.command(`，按行数会少报。
-  const real = (read('bin', 'weflow-cli.ts').match(/\.command\(/g) ?? []).length
+  // 方向 3 之后命令按域分文件，所以要连 bin/commands/*.ts 一起数。
+  let real = (read('bin', 'weflow-cli.ts').match(/\.command\(/g) ?? []).length
+  const cmdDir = join(ROOT, 'bin', 'commands')
+  if (existsSync(cmdDir)) {
+    for (const f of readdirSync(cmdDir)) {
+      if (!f.endsWith('.ts')) continue
+      real += (readFileSync(join(cmdDir, f), 'utf8').match(/\.command\(/g) ?? []).length
+    }
+  }
   assert.ok(real > 20, `只数到 ${real} 处 .command( —— 文件读错了？`)
   assert.equal(claimed, real, `ARCHITECTURE.md 说 ${claimed} 处 .command(，实际是 ${real} 处`)
 })
