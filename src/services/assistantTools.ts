@@ -5,6 +5,11 @@
 import { chatService } from './chatService.js'
 import { resolveOutputRoot } from '../utils/outputRoot.js'
 import { configService } from './configService.js'
+import type {
+  DailyStatsResult, DraftReplyPreview, DraftReplyResult, ReadDocumentResult, ReadImageResult,
+  ReplyDebtPreview, ReplyDebtResult, RouteCardsResult, SearchMessagesResult,
+  SemanticSearchResult, TodoListMeta, TodoMutationResult, WikiLintResult,
+} from '../types/pythonOutputs.js'
 import { runPythonJson } from './pythonBridge.js'
 import { exportService } from './exportService.js'
 import type { AssistantMemory } from './assistantMemory.js'
@@ -20,6 +25,26 @@ import { clipWithMarker } from '../utils/text.js'
 import { resolveSince, resolveUntil } from '../utils/dateRange.js'
 import { isAllowedWeChatArticleUrl, safeDate } from '../utils/mcpSecurity.js'
 import { checkFileAccess, readFileSafe, levelLabel, type PrivilegeLevel } from './assistantPrivilege.js'
+// 文本/HTML 簇已搬到 assistantToolText（方向 5）；原来 export 的四个继续从这里再导出，
+// 现有 import 与测试不用跟着改。
+import {
+  articleTextFromHtml, extractFromChallengePage, extractText, fetchArticleHtml,
+  isSafeUrl, readTextLimited, stripTags,
+} from './assistantToolText.js'
+export { isSafeUrl, stripTags, extractFromChallengePage, extractText }
+// 工具声明表已搬到 assistantToolDefs（方向 5）；类型与表都从这里再导出
+import { TOOL_DEFS } from './assistantToolDefs.js'
+import type { ToolDef } from './assistantToolDefs.js'
+export { TOOL_DEFS } from './assistantToolDefs.js'
+// 技能组实现已搬到 assistantToolSkills（方向 5）
+import { checkSkillsTool, listSkillsTool, readSkillTool } from './assistantToolSkills.js'
+export type { ToolDef } from './assistantToolDefs.js'
+import {
+  VAULT_LINE_LABELS, conceptBrief, conceptNeighbors, conceptSubgraph, findConceptPage, lineLabelOf, pageBody, relatedNames, safeConceptFile, sourceLinks, stripFrontmatter, toolLine, vaultDirs, vaultLineId, vaultLineLabel, vaultRoot,
+} from './assistantToolWiki.js'
+export {
+  VAULT_LINE_LABELS, conceptBrief, conceptNeighbors, conceptSubgraph, lineLabelOf, pageBody, safeConceptFile, sourceLinks, toolLine, vaultLineId, vaultLineLabel,
+} from './assistantToolWiki.js'
 
 const PKG_ROOT = resolvePackageRoot(import.meta.url)
 /**
@@ -52,307 +77,7 @@ export function wikiIndexPath(conceptDir: string): string {
   return join(conceptDir, '..', '00-Overview.md')
 }
 
-/**
- * 知识库那两条线的 `Concepts` 目录。**同样可注入**（`WEFLOW_ASSISTANT_VAULT_DIR`），
- * 与上面 `bizDailyDir` / `reviewsDir` 是同一条理由：评测跑在临时家目录里，包内那个
- * `output/wechat-vault/` 必然为空，`get_concepts` 就只能测到「还没编译过」那一支——
- * 要给它写用例，就得能把这个根换掉。（做成函数而不是常量：环境变量要在**每次调用**时读。）
- */
-const vaultRoot = (): string =>
-  process.env.WEFLOW_ASSISTANT_VAULT_DIR || join(resolveOutputRoot(), 'wechat-vault')
 
-const vaultDirs = (): string[] => {
-  const root = vaultRoot()
-  return [join(root, 'Wiki', 'Concepts'), join(root, 'Chat', 'Concepts')]
-}
-
-/**
- * 线的展示名 —— **TS 侧只此一份**。原来有两处各自从路径里找 `Chat` 这个词猜
- * （`wiki_health` 与 `get_vault_stats`），改词的那天只会改到一半。
- *
- * 与 Python 侧 `_utils.LINE_LABELS` 是同一份名单，靠 `test/concept-dirs-agreement.test.ts`
- * 钉住一致（跨语言没法共享一个常量，这个仓库对这类常量的既有做法就是"各写各的、由测试钉住"）。
- *
- * **两条线各自一个根之后这里要跟着改**：路径里不会再有 `Wiki`/`Chat` 这一段。
- * 到那时 `wiki_health` 已经直接取 Python 给的 `report.lineLabel`（认得线的目录它都会给），
- * 这里只剩"认不出的目录"这一支要兜底。
- */
-export const VAULT_LINE_LABELS: Record<string, string> = { wiki: '文章线', chat: '聊天线' }
-
-/** 概念目录 → 线 id（`wiki`/`chat`）。按**路径段**认（`…/Wiki/Concepts`）；认不出返回 null，不猜。 */
-export function vaultLineId(dir: string): string | null {
-  const segments = dir.split(/[\\/]/).map(s => s.toLowerCase())
-  for (const id of Object.keys(VAULT_LINE_LABELS)) {
-    if (segments.includes(id)) return id
-  }
-  return null
-}
-
-/** 概念目录 → 线的展示名。**认不出线就返回目录名，不猜成某一条**。 */
-export function vaultLineLabel(dir: string): string {
-  const id = vaultLineId(dir)
-  if (id) return VAULT_LINE_LABELS[id]
-  return dir.split(/[\\/]/).filter(Boolean).pop() || dir
-}
-
-/**
- * 工具参数里的 `line`：`wiki` / `chat` / `all`，不传就是 `wiki`（两条线分开之后，
- * **默认只看文章线**，要合起来看显式给 `all`）。
- *
- * 认不出的值返回 `null` 让调用方**报错**，而不是当 `all`：`line: 'wiki '` 或 `'Wiki'`
- * 悄悄变成"两条线都搜"的话，"我限定住了"就是句假话，而结果里看不出来。
- */
-export function toolLine(value: unknown): 'wiki' | 'chat' | 'all' | null {
-  const raw = String(value ?? '').trim().toLowerCase()
-  if (!raw) return 'wiki'
-  return raw === 'wiki' || raw === 'chat' || raw === 'all' ? raw : null
-}
-
-/** 线 id → 展示名（工具输出里说"搜了哪条"用）。 */
-export function lineLabelOf(line: 'wiki' | 'chat' | 'all'): string {
-  return line === 'all' ? '两条线' : (VAULT_LINE_LABELS[line] ?? line)
-}
-
-/**
- * 概念名 → 文件名。**与 `compile_wiki` 是同一套规则**（非法字符换下划线、截到 60 字）。
- *
- * 这里必须消毒：邻居名是从**文件内容**里读出来的，直接拼进路径就能走出目录
- * （`../../` 那类）。文件名规则两边不一致也会让"查得到"变成"查不到"。
- */
-export function safeConceptFile(name: string): string {
-  return `${name.replace(/[\\/:*?"<>|]/g, '_').slice(0, 60)}.md`
-}
-
-/** 概念页正文的第一句（跳过 frontmatter、标题、引用、列表）——给"这个邻居是什么"。 */
-/**
- * 页面里「正文」的那一部分：`## 来源` 之前。
- *
- * **来源段不算正文** —— 它列的是文章标题（可能 300+ 条），拿它做「这个词在这页里吗」的判断，
- * 会把「某篇来源的标题里含这个词」报成「正文提及」。
- */
-/**
- * 去掉 YAML frontmatter，只留正文。
- *
- * 概念页的 frontmatter 有 `title/type/tags/verified/created/topics/sources/summary_by`——
- * 那些是**元数据**，不是页内容。`search_knowledge` 原来直接把 `page.slice(0, 2000)` 给出去，
- * 于是模型读到的第一段是 `title: "…"`、`sources: [2026-05-06-…]`（EXP-026 真实数据验证时发现）。
- * 既占上下文，又容易让模型把元数据当正文复述。
- */
-function stripFrontmatter(text: string): string {
-  if (!text.startsWith('---')) return text
-  const end = text.indexOf('\n---', 3)
-  return end > 0 ? text.slice(end + 4).trim() : text
-}
-
-export function pageBody(text: string): string {
-  const at = text.indexOf('## 来源')
-  return at === -1 ? text : text.slice(0, at)
-}
-/**
- * 概念页里「来源」那一节指向的原文（按出现顺序）。
- *
- * **与 `relatedNames` 的分工**：那个取「## 相关概念」（图上的邻居），这个取「## 来源」
- * （`2026-03-26-标题` 这种原文锚点，指向 `biz-daily/<date>/<topic>/<公众号>-<标题>.md`）。
- *
- * 在此之前**两段只用了前一段**：`search_knowledge` 返回"概念正文 + 邻居概念"，
- * 来源段整个没进结果——而那正是"从概念下钻到原文"的唯一入口。
- * `pageBody()` 早就把来源段排除在"正文"之外（它会列 300+ 条标题），
- * 但排除之后没有别的地方把它读出来（2026-12-01）。
- *
- * 入参是**页面文本**（不是路径）：调用方已经读过文件了，不再多读一遍。
- */
-export function sourceLinks(text: string): string[] {
-  const start = text.indexOf('## 来源')
-  if (start < 0) return []
-  const rest = text.slice(start + 1)
-  const end = rest.indexOf('\n## ')
-  const section = end > 0 ? rest.slice(0, end) : rest
-  return [...section.matchAll(/\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g)]
-    .map(match => match[1].replace(/\.md$/, '').trim())
-    .filter(Boolean)
-}
-
-/**
- * 在知识库目录里找一个概念页。`fromDir` 只是**优先起点**（同名跨线时沿来处走），
- * 不是限制——另一条线的同名页仍会被回退找到，与 `conceptSubgraph` 同一条规则。
- *
- * 抽成模块级是为了 `trace_concepts` / `concept_bridges` 共用同一份定位逻辑：
- * 两份各写一次的话，改消毒规则或跨线回退时只会改到一半。
- */
-function findConceptPage(name: string, fromDir?: string): string | null {
-  const dirs = fromDir ? [fromDir, ...vaultDirs().filter(d => d !== fromDir)] : vaultDirs()
-  for (const dir of dirs) {
-    const candidate = join(dir, safeConceptFile(name))
-    if (existsSync(candidate)) return candidate
-  }
-  return null
-}
-
-/** 概念页里「相关概念」那一节指向的名字（按出现顺序）。 */
-function relatedNames(pagePath: string): string[] {
-  const text = readFileSync(pagePath, 'utf8')
-  const start = text.indexOf('## 相关概念')
-  if (start < 0) return []
-  const rest = text.slice(start + 1)
-  const end = rest.indexOf('\n## ')
-  const section = end > 0 ? rest.slice(0, end) : rest
-  return [...section.matchAll(/\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g)]
-    .map(match => match[1].replace(/\.md$/, '').trim())
-    .filter(Boolean)
-}
-
-/**
- * 从一页出发，**沿着图走若干跳**，逐层返回 `{名字, 一句定义, 从谁连过来}`。
- *
- * 与 `conceptNeighbors` 的分工：那个给"一跳"（本页 + 直接邻居），这个给"一片"。助手此前只能
- * 一跳一跳地查（工具说明里写着"可以顺着它们再用本工具逐跳查下去"），但那要**模型自己决定**
- * 下一跳查谁。一次给两跳，它就能直接看到"这个概念周围的生态"。
- *
- * 三条规矩：
- * - **去重**：一个概念在图上有多条路径时只留**最先到达**的那条（BFS 保证它跳数最少），
- *   否则同一个名字会在好几层里重复出现，读的人分不清；
- * - **封顶**（`maxNodes`）：4 个邻居乘 4 乘 4 就是 64 —— 不封顶第三跳能把输出撑爆，而模型
- *   读不完的图等于没给。截断了要**说出来**（`truncated`），不能默默少给；
- * - **没建页的邻居照旧报数**（`missing`），不静默吞掉。
- */
-export function conceptSubgraph(pageName: string, depth = 2, maxNodes = 30,
-                                wikiDirs: string[] = vaultDirs(), homeDir?: string): {
-  levels: Array<Array<{ name: string; brief: string; via: string }>>
-  truncated: boolean
-  missing: number
-} {
-  // 同 `conceptNeighbors`：传字符串会静默地按字符遍历，所以这里响，不猜。
-  if (typeof wikiDirs === 'string') {
-    throw new TypeError('conceptSubgraph 的 wikiDirs 要的是目录数组，不是单个字符串')
-  }
-  // 邻居可能住在另一个目录（文章概念指向聊天概念、反之亦然），所以查找跨目录。
-  // `homeDir` 只影响**起点那一页**：两条线各有一张同名页时，"第一个有这个文件的目录"
-  // 永远选出文章线那张，于是聊天线那张根本走不到 —— 而调用方（`search_knowledge`）
-  // 正好知道这一趟命中的是哪条线。
-  const find = (name: string, from?: string): string | null => {
-    const dirs = from ? [from, ...wikiDirs.filter((d) => d !== from)] : wikiDirs
-    for (const dir of dirs) {
-      const candidate = join(dir, safeConceptFile(name))
-      if (existsSync(candidate)) return candidate
-    }
-    return null
-  }
-  // **这一趟在哪条线上**：起点由 `homeDir` 定，之后沿 BFS **往下继承** —— 与图谱那边
-  // "先在页自己那条线里解析、线里没有才回退到另一条"是**同一条规则**。不继承的话每一跳
-  // 都会重新按"第一个有这个文件的目录"选，于是聊天线那一支走着走着就窜到文章线去了。
-  const resolved = new Map<string, string>()
-  const resolve = (name: string, from?: string): string | null => {
-    const hit = resolved.get(name)
-    if (hit) return hit
-    const path = find(name, from)
-    if (path) resolved.set(name, path)
-    return path
-  }
-  const start = resolve(pageName, homeDir)
-  if (!start) return { levels: [], truncated: false, missing: 0 }
-
-  const seen = new Set<string>([pageName])
-  const levels: Array<Array<{ name: string; brief: string; via: string }>> = []
-  let frontier = [pageName]
-  let truncated = false
-  let missing = 0
-  for (let hop = 0; hop < depth && frontier.length; hop += 1) {
-    const level: Array<{ name: string; brief: string; via: string }> = []
-    const next: string[] = []
-    for (const from of frontier) {
-      const fromPath = resolved.get(from) || resolve(from)
-      if (!fromPath) continue
-      const home = dirname(fromPath)
-      for (const name of relatedNames(fromPath)) {
-        if (seen.has(name)) continue
-        const target = resolve(name, home)
-        if (!target) {
-          missing += 1
-          continue
-        }
-        if (seen.size >= maxNodes) {
-          truncated = true
-          continue
-        }
-        seen.add(name)
-        level.push({ name, brief: conceptBrief(readFileSync(target, 'utf8')), via: from })
-        next.push(name)
-      }
-    }
-    if (level.length) levels.push(level)
-    frontier = next
-  }
-  return { levels, truncated, missing }
-}
-
-export function conceptBrief(text: string): string {
-  const body = text.startsWith('---') ? text.slice(text.indexOf('---', 3) + 3) : text
-  for (const raw of body.split('\n')) {
-    const line = raw.trim()
-    if (!line || /^[#>\-|`\[]/.test(line)) continue
-    return line.length > 60 ? `${line.slice(0, 60)}…` : line
-  }
-  return '(这页没写定义)'
-}
-
-/**
- * 一个概念页在 `## 相关概念` 里连到的邻居——**图谱在 Agent 侧的落地**。
- *
- * 为什么要有：Obsidian 的关系图谱是人眼视图，助手那条路一直读不到"图"。但概念页里
- * 本来就写着它的邻居，把它们一并给出去，"查一个概念"就变成"拿到一小块子图"。
- * 实测：全部概念页都短于这个工具返回的 2,000 字上限，所以那段一直在返回内容里
- * ——但**没人点明它可以顺着走**，也没人把邻居的一句话定义取出来。
- *
- * 有页的邻居连定义一起给；没有页的只报个数（`missing`），免得模型去追一个取不到的名字。
- */
-export function conceptNeighbors(pageName: string, wikiDirs: string[] = vaultDirs()): { linked: Array<{ name: string; brief: string }>; missing: number } {
-  // **传字符串会静默地按字符遍历**（`for (const dir of 'D:\vault')` 挨个字符看过去），
-  // 于是 `join('D', '某概念.md')` 不存在，函数安静地回一句「没有邻居」。2026-09-27 把参数
-  // 从单个目录改成目录数组时，测试里正好踩到这个——类型拦得住 `src/`（`tsc` 覆盖它），
-  // 拦不住测试与将来的 JS 调用方。所以这里响，不猜。
-  if (typeof wikiDirs === 'string') {
-    throw new TypeError('conceptNeighbors 的 wikiDirs 要的是目录数组，不是单个字符串')
-  }
-  // **邻居可能住在另一个目录**（文章概念指向聊天概念、反之亦然），所以查找也是跨目录的
-  const find = (name: string): string | null => {
-    for (const dir of wikiDirs) {
-      const candidate = join(dir, safeConceptFile(name))
-      if (existsSync(candidate)) return candidate
-    }
-    return null
-  }
-  const pagePath = find(pageName)
-  if (!pagePath) return { linked: [], missing: 0 }
-  const text = readFileSync(pagePath, 'utf8')
-  const start = text.indexOf('## 相关概念')
-  if (start < 0) return { linked: [], missing: 0 }
-  const rest = text.slice(start + 1)
-  const end = rest.indexOf('\n## ')
-  const section = end > 0 ? rest.slice(0, end) : rest
-
-  const linked: Array<{ name: string; brief: string }> = []
-  let missing = 0
-  for (const match of section.matchAll(/\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g)) {
-    const name = match[1].replace(/\.md$/, '').trim()
-    if (!name) continue
-    const target = find(name)
-    if (!target) {
-      missing += 1
-      continue
-    }
-    linked.push({ name, brief: conceptBrief(readFileSync(target, 'utf8')) })
-  }
-  return { linked, missing }
-}
-
-export interface ToolDef {
-  type: 'function'
-  function: {
-    name: string
-    description: string
-    parameters: Record<string, unknown>
-  }
-}
 
 export interface ToolContext {
   userId: string
@@ -509,179 +234,7 @@ export function transcriptLine(message: any): string {
   return `[${transcriptTime(message.createTime)}] ${speaker}：${body}`
 }
 
-/** SSRF 防护: 仅 http(s), 拒绝内网/环回地址
- *
- * 导出是为了能测它：这是**抓取前的安全边界**，而它守着的是"别让助手被一条收藏里的链接
- * 带去访问内网"。纯函数，没有副作用。
- */
-export function isSafeUrl(raw: string): boolean {
-  try {
-    const u = new URL(raw)
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') return false
-    const h = u.hostname.toLowerCase()
-    if (!h) return false
-
-    // IPv6 字面量（URL 里带方括号）。Node 会把 [0:0:0:0:0:0:0:1] 归一成 [::1]，
-    // 但不碰 [fd00::1] 这类——所以下面按前缀逐个挡。
-    if (h.startsWith('[')) {
-      const inner = h.slice(1, -1)
-      if (inner === '::' || inner === '::1') return false
-      if (inner.startsWith('::ffff:')) return false      // IPv4 映射（可能是 127.0.0.1）
-      if (/^f[cd]/.test(inner)) return false             // fc00::/7 唯一本地
-      if (/^fe[89ab]/.test(inner)) return false          // fe80::/10 链路本地
-      return true
-    }
-
-    if (h === 'localhost') return false
-    // 纯数字或 0x 形式的整型主机名：内核会把它当 IPv4 用，而域名不可能是这种形状。
-    // （实测 Node 对 2130706433 / 0x7f000001 会归一成 127.0.0.1，这道是双保险。）
-    if (/^(0x[0-9a-f]+|[0-9]+)$/.test(h)) return false
-    // 私网前缀**只在真的是点分四段时**才判：否则 `10.example.com` 这种公网域名会被
-    // `^10\.` 误杀，工具会回一句「链接不安全，拒绝抓取」，而链接其实是好的。
-    if (/^[0-9]{1,3}(\.[0-9]{1,3}){3}$/.test(h)) {
-      if (/^(127\.|10\.|192\.168\.|169\.254\.|0\.)/.test(h)) return false
-      if (/^172\.(1[6-9]|2[0-9]|3[01])\./.test(h)) return false
-    }
-    // 这是一份已知形态的黑名单，不是"这地址一定可公网路由"的证明：
-    // NAT64（64:ff9b::/96）等映射形式不在覆盖范围内。
-    return true
-  } catch { return false }
-}
-
-
-/** 标签剥离 → 纯文本 */
-export function stripTags(seg: string): string {
-  return seg.replace(/<script[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<[^>]+>/g, '\n')
-    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
-    .split('\n').map(s => s.trim()).filter(Boolean).join('\n')
-}
-
-/** WAF 挑战页兜底: 正文藏在 cgiDataNew.content_noencode (JS 转义字符串) */
-export function extractFromChallengePage(html: string): string | null {
-  const start = html.indexOf("content_noencode: '")
-  if (start < 0) return null
-  let i = start + "content_noencode: '".length
-  let out = ''
-  while (i < html.length && out.length < 1_000_000) {
-    const ch = html[i]
-    if (ch === "'") break
-    if (ch === '\\' && i + 1 < html.length) {
-      const n = html[i + 1]
-      if (n === 'x' && i + 3 < html.length) {
-        out += String.fromCharCode(parseInt(html.slice(i + 2, i + 4), 16))
-        i += 4
-        continue
-      }
-      if (n === 'n') { out += '\n'; i += 2; continue }
-      if (n === 'r') { out += '\r'; i += 2; continue }
-      if (n === 't') { out += '\t'; i += 2; continue }
-      if (n === '\\' || n === "'" || n === '"') { out += n; i += 2; continue }
-    }
-    out += ch
-    i++
-  }
-  return out.length > 100 ? out : null
-}
-
-/** 从 HTML 提取正文文本 (微信公众号 js_content 优先, 配平 div 边界; 兜底 body) */
-export function extractText(html: string): string {
-  let seg = html
-  const jc = html.indexOf('id="js_content"')
-  if (jc >= 0) {
-    // 配平 <div/</div> 找 js_content 完整区块; depth 从 1 起算 (自身开标签位于 jc 之前)
-    let depth = 1, end = -1
-    const tag = /<\/?div\b/g
-    tag.lastIndex = jc
-    let m: RegExpExecArray | null
-    while ((m = tag.exec(html))) {
-      if (m[0] === '</div') { depth--; if (depth === 0) { end = m.index; break } }
-      else depth++
-    }
-    seg = end > jc ? html.slice(jc, end) : html.slice(jc, jc + 100_000)
-  } else {
-    const body = html.indexOf('<body')
-    if (body >= 0) seg = html.slice(body)
-  }
-  return stripTags(seg)
-}
-
 /** 确保数据库已连接 (connect 幂等, 已连接时直接返回) */
-/**
- * 抓页面 HTML：微信内置浏览器 UA + Referer 绕 WAF，最多试两次。`read_favorite` 与 `fetch_article` 共用。
- *
- * `maxRedirects > 0` 时**自己跟跳转并逐跳复检白名单**：默认的 `redirect: 'follow'` 只看入口，
- * 一次 302 就能把白名单绕过去（拿到一个被允许的入口，跳到内网地址）。`fetch_article`
- * 收的是用户/模型给的任意 URL，所以要这道闸；`read_favorite` 收的是用户**自己收藏**的链接，
- * 保持原行为不动（那里用 denylist，且收藏里本来就有各种站）。
- */
-async function fetchArticleHtml(
-  url: string,
-  opts: { maxRedirects?: number; allowHop?: (u: string) => boolean } = {},
-): Promise<{ status: number; html: string }> {
-  const maxRedirects = opts.maxRedirects ?? 0
-  let current = url
-  let lastStatus = 0
-  for (let hop = 0; hop <= maxRedirects; hop++) {
-    if (maxRedirects > 0 && opts.allowHop && !opts.allowHop(current)) {
-      return { status: lastStatus, html: '' }   // 某一跳出了白名单：宁可空手而归
-    }
-    let html = ''
-    let status = 0
-    let followed = false
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const res = await fetch(current, {
-          headers: {
-            'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.38(0x18002633) NetType/WIFI Language/zh_CN',
-            'Referer': 'https://mp.weixin.qq.com/',
-            'Accept': 'text/html,application/xhtml+xml',
-            'Accept-Language': 'zh-CN,zh;q=0.9',
-          },
-          ...(maxRedirects > 0 ? { redirect: 'manual' as const } : {}),
-          signal: AbortSignal.timeout(20_000),
-        })
-        status = res.status
-        if (maxRedirects > 0 && status >= 300 && status < 400) {
-          const location = res.headers.get('location')
-          if (!location) return { status, html: '' }
-          current = new URL(location, current).toString()
-          followed = true
-          break     // 换一跳，重来
-        }
-        html = (await res.text()).slice(0, 500_000)
-        // 正文验证: 必须含 js_content (否则是验证页, 重试)
-        if (res.ok && html.includes('js_content')) break
-      } catch { /* 超时/网络错误 → 重试 */ }
-    }
-    if (html) return { status, html }
-    lastStatus = status
-    // 没跟跳转就走完了两次尝试：就是抓不到，别再拿同一个地址重试下去
-    if (!followed) return { status, html: '' }
-  }
-  return { status: lastStatus, html: '' }
-}
-
-/** 读响应体但设上限：第三方搜索页可能很大，不让它把内存吃掉（超了就截断，不报错） */
-async function readTextLimited(response: Response, maxBytes: number): Promise<string> {
-  const buf = await response.arrayBuffer()
-  return Buffer.from(buf).subarray(0, maxBytes).toString('utf8')
-}
-
-/**
- * 从抓到的 HTML 里取正文：优先正常页面的 `js_content`，取不到再走 WAF 挑战页的 `content_noencode`。
- * 返回的文本已按 `maxChars` 截断。
- */
-function articleTextFromHtml(html: string, maxChars: number): string {
-  let text = html.includes('js_content') ? extractText(html) : ''
-  if (!text || (text.match(/[一-鿿]/g) || []).length < 50) {
-    const decoded = extractFromChallengePage(html)
-    if (decoded) text = stripTags(decoded)
-  }
-  return text.slice(0, maxChars)
-}
 
 async function ensureDb(): Promise<void> {
   await chatService.connect()
@@ -792,711 +345,6 @@ async function resolveTalker(name: string): Promise<string> {
   return fromBook ?? talker
 }
 
-export const TOOL_DEFS: ToolDef[] = [
-  {
-    type: 'function',
-    function: {
-      name: 'list_sessions',
-      description: '列出用户最近的微信聊天会话(显示名+最后一条消息摘要)。用于了解用户最近在和谁聊天。',
-      parameters: {
-        type: 'object',
-        properties: {
-          limit: { type: 'number', description: '返回条数, 默认15' },
-        },
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'get_messages',
-      description: '读取用户与某位联系人的聊天记录。默认给最近若干条；'
-        + '问**某一天或某段时间**时给 since/until —— 不给的话久远的日子按条数是取不到的。'
-        + '**用户说"最近/这几天"就直接用默认，不要反问他要具体日期**：不给 since 就是最近若干条，'
-        + '这已经是能回答的；宁可先给这些内容再问要不要往前翻。'
-        + '联系人名用会话里出现的显示名。',
-      parameters: {
-        type: 'object',
-        properties: {
-          contact: { type: 'string', description: '联系人显示名或备注名' },
-          limit: { type: 'number', description: '消息条数, 默认20, 上限50' },
-          since: { type: 'string', description: '起点：2026-09-16 或相对写法 3d / 2w / 12h' },
-          until: { type: 'string', description: '终点（含当天）：2026-09-16' },
-        },
-        required: ['contact'],
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'look_at_image',
-      description: '看一张图片（把图片本身交给模型看，不只是"这里有一张图"）。'
-        + '看聊天记录里的图：`image` 填 get_messages 输出里 `[图片 #1234]` 的编号，`contact` 给会话。'
-        + '看**本轮来信自带**的图：`image` 填 `#信1`（只有来信带图时才会出现这个句柄），不用 contact。'
-        + '一轮最多看两张；隐私模式为 strict 时不可用（图片不出发本机）。',
-      parameters: {
-        type: 'object',
-        properties: {
-          contact: { type: 'string', description: '聊天记录那条路：这张图所在会话的联系人显示名（#信N 不需要）' },
-          image: { type: 'string', description: '[图片 #N] 的编号 N，或来信图片的 #信N' },
-        },
-        required: ['image'],
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'search_favorites',
-      description: '搜索用户的微信收藏(主要是收藏的公众号文章)；**不给关键词就是最近收藏了什么**。',
-      parameters: {
-        type: 'object',
-        properties: {
-          keyword: { type: 'string', description: '搜索关键词' },
-          limit: { type: 'number', description: '返回条数, 默认8' },
-        },
-              },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'read_favorite',
-      description: '读取一篇收藏文章的正文内容。先用 search_favorites 或按关键词找到文章标题, 再用标题关键词调本工具抓取正文。适合「这篇文章讲了啥」「总结第一篇」类问题。',
-      parameters: {
-        type: 'object',
-        properties: {
-          keyword: { type: 'string', description: '文章标题中的关键词' },
-          max_chars: { type: 'number', description: '返回正文字数上限, 默认3000' },
-        },
-        required: ['keyword'],
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'get_daily_report',
-      description: '获取公众号日报: 推送了哪些文章(标题/来源/分类/AI摘要)。'
-        + '适合「今天/某天公众号推了什么」「最近有哪些AI文章」「搜一下关于X的文章」类问题。'
-        + '**给 date 就是那一天的；不给 date 只给关键词/分类就是跨日期搜**（默认最近 7 天，用 days 调）。'
-        + '要当天那份**人读的日报正文**（不是条目清单）加 full。'
-        // **别让它变成万能工具**（EXP-033）：本地有 394 天日报时，一个与本工具无关的追问
-        // 也会让模型 0/3 都去调它；把日报数据移走则 3/3 不调。见下句。
-        + '**只在用户问「公众号/日报里有什么」时用**——不要用它回答某个概念或技术'
-        + '「是什么/怎么用」（那是 search_knowledge / search_semantic 的活），'
-        + '也不要拿它给别的话题凑材料。',
-      parameters: {
-        type: 'object',
-        properties: {
-          date: { type: 'string', description: '日期 YYYY-MM-DD。**省略 = 只给最新一期那一天**'
-            + '（不是"多天合起来"）。要跨多天用 days 参数，一次就够——'
-            + '**不要为了凑天数重复调多次，每次都只会拿到同一期**' },
-          topic: { type: 'string', description: '分类过滤: AI | 学术 | 新闻 | 文学 | 投资' },
-          keyword: { type: 'string', description: '标题/摘要/来源关键词。不给 date 时跨日期搜' },
-          days: { type: 'number', description: '跨日期搜的时间窗(天), 默认 7, 上限 60' },
-          full: { type: 'boolean', description: '返回当天日报的正文（人读的那份），而不是条目清单' },
-          max_chars: { type: 'number', description: 'full 时正文上限, 默认 3000, 上限 6000' },
-          limit: { type: 'number', description: '返回条数, 默认15' },
-        },
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'read_article',
-      description: '读一篇公众号日报文章的**全文**。参数是「日期-标题」形式的来源标识——'
-        + '`search_knowledge` 返回的「这一页的原文来源」列表里的名字就是这个格式，'
-        + '用它就能从概念页下钻到原文。'
-        + '**只给日期或只给标题都定位不到**；同一标题命中多篇时会把候选全列出来，不替你挑。',
-      parameters: {
-        type: 'object',
-        properties: {
-          source: { type: 'string', description: '来源标识，形如 `2026-03-26-文章标题`'
-            + '（概念页「## 来源」段里的写法）' },
-          max_chars: { type: 'number', description: '正文上限, 默认 4000, 上限 12000' },
-        },
-        required: ['source'],
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'trace_concepts',
-      description: '查两个概念在知识库里**是怎么关联起来的**：沿概念页的「相关概念」链接找一条最短路径。'
-        + '适合「A 和 B 有什么关系」「这两个概念怎么连上的」这类问题。'
-        + 'N 跳内找不到会明说——那不等于没有关联，只是链更长（可加 max_hops）。',
-      parameters: {
-        type: 'object',
-        properties: {
-          from: { type: 'string', description: '起点概念名（概念页文件名，不带 .md）' },
-          to: { type: 'string', description: '终点概念名' },
-          max_hops: { type: 'number', description: '最多走几跳, 默认 3, 上限 5' },
-        },
-        required: ['from', 'to'],
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'concept_bridges',
-      description: '找两个概念之间的**共同相关概念**（桥接）：同时能连到两边的那些。'
-        + '与 `trace_concepts` 的分工——那个给一条路径，这个给「它们共享哪些邻居」。'
-        + '适合「A 和 B 有什么共同的相关概念」「什么东西同时连到这两个」。'
-        + '没有共同邻居时会明说，且不等于两者无关（可能只是路径更长）。',
-      parameters: {
-        type: 'object',
-        properties: {
-          a: { type: 'string', description: '概念 A 的名字（概念页文件名，不带 .md）' },
-          b: { type: 'string', description: '概念 B 的名字' },
-          max_hops: { type: 'number', description: '两边各走几跳, 默认 2, 上限 3' },
-        },
-        required: ['a', 'b'],
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'get_sns',
-      description: '查看用户朋友圈: 最新动态时间线或统计概览(发帖数/好友数)。适合「朋友圈最近发了啥」「谁常发朋友圈」类问题。',
-      parameters: {
-        type: 'object',
-        properties: {
-          mode: { type: 'string', description: 'timeline (最新动态) / stats (统计) / users (谁发得最多), 默认 timeline' },
-          limit: { type: 'number', description: 'timeline 模式条数, 默认10' },
-        },
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'get_weread',
-      description: '查看用户微信读书数据。mode: shelf(书架) | notebooks(有笔记的书) | search(按书名搜) '
-        + '| stats(近期阅读时长) | book(某本书详情+我的进度) | review(某本书的热门书评) '
-        + '| discover(推荐/相似书) | profile(累计阅读画像)。适合「我在读什么书」「某本书讲什么」「读了多少」类问题。'
-        + 'book / review 需要先用 search 拿到 book_id。',
-      parameters: {
-        type: 'object',
-        properties: {
-          mode: { type: 'string', description: 'shelf | notebooks | search | stats | book | review | discover | profile, 默认 shelf' },
-          keyword: { type: 'string', description: 'search 模式的书名关键词' },
-          book_id: { type: 'string', description: 'book / review 模式的书籍 id（search 或 shelf 的结果里有）' },
-        },
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'get_todos',
-      description: '查看用户从聊天记录提取的待办任务清单(含优先级和截止时间)。适合「我最近有什么待办」「有什么紧急的事」类问题。'
-        + '每条后面方括号里的 id 用来改某一条的状态（set_todo_status 需要它）。按紧急度分组看用 group_by。',
-      parameters: {
-        type: 'object',
-        properties: {
-          status: { type: 'string', description: 'pending | done, 默认 pending' },
-          group_by: { type: 'string', description: '传 urgency 就按紧急度分组列出' },
-        },
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'search_messages',
-      description: '按关键词检索本地聊天记录（跨会话、可按时间与类型过滤），返回会话名、时间与命中片段。'
-        + '覆盖的是**微信自带全文索引**（实测约 74% 的消息；纯图片/语音/视频/文件的内容不在其中），'
-        + '返回体会带 coverage 说明实际覆盖了多少。'
-        + '和 search_chats 的分工：那条是"想不起原话、让判断模型猜词"；这条是你**已经知道要找什么**，'
-        + '只做字面匹配、纯本地、不出网。适合"谁提过这个客户""那周说过交付时间吗"。'
-        + '默认只回片段；要正文传 with_text，要看是不是图片/文件传 with_media。',
-      parameters: {
-        type: 'object',
-        properties: {
-          query: { type: 'string', description: '关键词，空格分隔表示 OR（如"部署 上线"）' },
-          since: { type: 'string', description: '起点：2026-01-01 或相对写法 30d / 12h / 2w' },
-          until: { type: 'string', description: '终点（含当天）：2026-01-01' },
-          scope: {
-            type: 'string',
-            enum: ['all', 'chatroom', 'private', 'official'],
-            description: '只搜某一类：all（默认）/ chatroom 群聊 / private 单聊 / official 公众号',
-          },
-          talker: { type: 'string', description: '只在这几个会话里找：显示名或 id 的子串，多个用逗号分隔' },
-          limit: { type: 'number', description: '最多返回几条，默认 20，上限 50' },
-          with_text: { type: 'boolean', description: '返回正文（每条截断到 1500 字），默认只给片段' },
-          with_media: { type: 'boolean', description: '额外判断这条是图片/视频/文件/链接（只报类型）' },
-          expand_forward: { type: 'boolean', description: '合并转发给出条目与预览（嵌套展开有上限）' },
-          build_index: { type: 'boolean', description: '重建本地补充索引（覆盖纯媒体与文件；首次约数秒）' },
-          all: { type: 'boolean', description: '所有关键词都要命中（默认任一命中即可）' },
-          sort: { type: 'string', enum: ['time', 'relevance'], description: 'time=按时间倒序（默认）| relevance=按命中词数' },
-        },
-        required: ['query'],
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'search_chats',
-      description: '在**聊天记录**里检索「在哪聊过某件事」，按字面词匹配。适合「上次说的那个部署方案是在哪聊的」。'
-        + '（知识库用 search_knowledge；助手记得的关于你的事用 search_memory）'
-        + '「谁提过这个客户」这类问题。它只匹配字面词（同义改写要靠别的路子），所以问题描述得具体些。'
-        + '代价：会把你的问题与候选词发给判断模型（不发聊天正文），约 1-2 秒。',
-      parameters: {
-        type: 'object',
-        properties: {
-          question: { type: 'string', description: '要找的事，用自然语言描述' },
-          per_card: { type: 'number', description: '每个会话最多回几条消息，默认 3' },
-          confirm: {
-            type: 'boolean',
-            description: '仅当用户**明确同意**这个工具会把内容发出去时才传 true。不传或传 false 时只返回预览（要发什么、发给谁），零出境。',
-          },
-        },
-        required: ['question'],
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'draft_reply',
-      description: '帮用户**起草**一条回复（只产出候选文本，绝不替他发送）。适合「帮我回老王那句话」'
-        + '「这条怎么回」。会先判断对方要什么、该不该给实质内容、风险多高，再给几条候选。'
-        + '涉及钱或风险很高时**不给草稿**，只说明风险与该先确认什么——别把这种情况当失败。'
-        + '（想看对方写了什么用 get_messages；想知道谁在等用 who_owes_reply。）'
-        + '代价：要把这段对话发给判断模型与生成模型（两个云端模型），约几秒；'
-        + '**外部机器调用（MCP）不带 confirm 时只返回预览**（发多少字符给谁），不实际出境。',
-      parameters: {
-        type: 'object',
-        properties: {
-          contact: { type: 'string', description: '给谁起草（联系人名，和 get_messages 一样解析）' },
-          count: { type: 'number', description: '要几条候选，默认 3（最多 5）' },
-          confirm: {
-            type: 'boolean',
-            description: '仅当用户**明确同意**把这段对话发给两个云端模型时才传 true。'
-              + '不传或传 false 时只返回预览（多少条消息、多少字符、发给哪两个模型），零出境。',
-          },
-        },
-        required: ['contact'],
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'who_owes_reply',
-      description: '看看谁在等你回话（对方说完就没下文的那种）。适合「我有没有漏回谁的消息」。'
-        + '代价：逐会话问一次判断模型，可能要几十秒；只报谁在等，不回正文。',
-      parameters: {
-        type: 'object',
-        properties: {
-          days: { type: 'number', description: '只看最近多少天有动静的会话，默认 14' },
-          confirm: {
-            type: 'boolean',
-            description: '仅当用户**明确同意**这个工具会把内容发出去时才传 true。不传或传 false 时只返回预览（要发什么、发给谁），零出境。',
-          },
-        },
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'search_semantic',
-      description: '按**意思**找聊天记录（语义/同义检索），而 search_chats 只匹配字面词——'
-        + '想不起原话、只记得大意时用它。'
-        + '「上次说的那个部署方案是在哪聊的」用 search_chats；「和钱有关的讨论」这种同义改写用这条。'
-        + '代价：查询词会发给阿里云百炼做嵌入、候选片段会发给判断模型重排（都是仓库既有的云端路径），'
-        + '需要先建过索引（weflow-cli search-index）。'
-        + '用户要「正文 / 具体内容」时传 with_text: true（每条约 1500 字，比片段长得多）。',
-      parameters: {
-        type: 'object',
-        properties: {
-          query: { type: 'string', description: '要找的意思，用自然语言描述' },
-          line: {
-            type: 'string',
-            description: '搜哪一条知识库：wiki=公众号文章线与聊天记录里的文章（默认）、'
-              + 'chat=你的微信聊天记录、all=两条都搜。**默认只搜 wiki**，'
-              + '问"我们聊过什么"「上次说的那个」这类一定要给 chat 或 all，否则会搜不到。',
-          },
-          top_k: { type: 'number', description: '要几条，默认 8，上限 20' },
-          with_text: {
-            type: 'boolean',
-            description: '用户**明确要正文/具体内容**时传 true：每条会带回本地正文'
-              + '（约 1500 字/条，比默认片段长得多，注意上下文占用）。默认 false 只给标题＋片段。',
-          },
-          confirm: {
-            type: 'boolean',
-            description: '仅当用户**明确同意**这个工具会把内容发出去时才传 true。不传或传 false 时只返回预览（要发什么、发给谁），零出境。',
-          },
-        },
-        required: ['query'],
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'export_chat',
-      description: '把某个人的聊天记录导出成 HTML（含图片），落到 output/exports/ 下。'
-        + '适合「帮我把和某某的聊天导出备份一下」。**会写文件**：每次新建一个带时间戳的目录，绝不覆盖已有的，'
-        + '路径也不是你给而是固定的。',
-      parameters: {
-        type: 'object',
-        properties: {
-          contact: { type: 'string', description: '联系人显示名或备注名' },
-          limit: { type: 'number', description: '最多导出多少条，默认 500，上限 5000' },
-          format: { type: 'string', description: 'html(默认,含图片) / txt / json / excel' },
-        },
-        required: ['contact'],
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'search_knowledge',
-      description: '搜索**本地知识库**的概念页（公众号文章沉淀的是一条线、你自己的微信对话沉淀的是另一条），'
-        + '适合查概念解释、找之前整理过的知识。**默认只搜文章那条线**，`line` 可以换成聊天那条或两条都搜。'
-        + '**返回时会一并给出这一页连到的相关概念（每个一句定义）**——可以顺着它们再用本工具逐跳查下去，'
-        + '这样一次追问能走开一小块知识，而不是停在一个孤立页面上。'
-        + '（聊天里说过什么用 search_chats；助手记得的关于你的事用 search_memory）',
-      parameters: {
-        type: 'object',
-        properties: {
-          keyword: { type: 'string', description: '概念名或关键词, 如 RAG、Agent' },
-          line: {
-            type: 'string',
-            description: '搜哪一条知识库：wiki=公众号文章沉淀的概念（默认）、'
-              + 'chat=你自己的微信对话沉淀的概念、all=两条都搜。'
-              + '**默认只搜 wiki**；问"我们聊过的某个概念"要给 chat 或 all。'
-              + '同一个概念名两条线可能各有一张页（那是设计），返回里会指明给的是哪一条。',
-          },
-          depth: { type: 'integer', description: '沿「相关概念」走几跳：默认 1 只给直接邻居，2 能一次看到这个概念周围的生态（最多 3）' },
-        },
-        required: ['keyword'],
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'answer_directly',
-      description: '**当你判断这条消息不需要查任何本机数据、可以直接回答时，调用这个工具**。'
-        + '它不执行查询，只是明确记录"我判断这条不用查"并给出一句理由。'
-        + '在 tool_choice=required 的模式下，它是你的"直接回答"出口——用它代替空谈，'
-        + '不要为了凑工具调用去调无关的查询工具。调用后请直接基于已有上下文给出最终答复。',
-      parameters: {
-        type: 'object',
-        properties: { reason: { type: 'string', description: '为什么不需要查（一句话）' } },
-        required: ['reason'],
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'get_stats',
-      description: '本地数据总览：会话数、收藏总数、日报文章数与覆盖天数、主题分布、概念页数。'
-        + '适合「我一共有多少数据」这类总览问题；单看公众号推送用 get_reading_stats。',
-      parameters: { type: 'object', properties: {} },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'get_reading_stats',
-      description: '**公众号**推送与日报处理的统计：哪些号发得多、哪些被日报处理得多。'
-        + '适合"哪个号发得最多""日报处理了多少篇"这类问题。'
-        // 原文写的是「回答"我最近都在读什么/哪个号发得最多"这类问题时用它」——
-        // 而"我最近在读什么"**正是微信读书的问题**。2026-09-28 实测：用户问"我在读什么书"，
-        // 模型抓住这一句用了它，返回一串公众号推送量（"发得最多的是红星新闻"），
-        // 用户看到的就是一个答非所问的答复。工具没错，错在这句说明侵占了读书的问题空间。
-        + '**它统计的是公众号推送与日报，不含读书数据**——"我在读什么书"那类问题不要用它。'
-        + '**日报没在跑的时候它会直说**（那不是"没内容"）。',
-      parameters: {
-        type: 'object',
-        properties: {
-          days: { type: 'number', description: '统计最近多少天，默认 7，上限 90' },
-        },
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'search_memory',
-      description: '搜索**助手记得的关于你的事**（此前对话里提取的长期事实：偏好、项目、关系）。'
-        + '（聊天正文用 search_chats，整理过的知识用 search_knowledge）',
-      parameters: {
-        type: 'object',
-        properties: {
-          keyword: { type: 'string', description: '搜索关键词' },
-        },
-        required: ['keyword'],
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'save_memory',
-      description: '把关于用户的重要持久事实存入长期记忆(如偏好、项目背景、重要关系)。',
-      parameters: {
-        type: 'object',
-        properties: {
-          content: { type: 'string', description: '事实内容, 40字以内' },
-        },
-        required: ['content'],
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'list_skills',
-      description: '列出本机装好的技能包(名字+一句话说明+版本)。技能是一份说明文档,'
-        + '用 read_skill 读它的正文再照着做；不要凭名字猜它怎么用。',
-      parameters: {
-        type: 'object',
-        properties: {
-          query: { type: 'string', description: '可选：按关键词过滤（匹配 id、名称、说明和触发词）' },
-        },
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'read_skill',
-      description: '读取某个技能包的完整说明（SKILL.md 正文）。要用某个技能前先读它。'
-        + 'id 用 list_skills 查到的那个。',
-      parameters: {
-        type: 'object',
-        properties: {
-          id: { type: 'string', description: '技能 id，如 wechat-article-extract' },
-        },
-        required: ['id'],
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'list_contacts',
-      description: '列出通讯录里的联系人（显示名、备注、昵称）。**不含 wxid 等本机标识**，'
-        + '只有能叫得出名字的人。'
-        + '（要看最近跟谁聊过用 list_sessions；要按名字查某个会话的聊天用 get_messages）',
-      parameters: {
-        type: 'object',
-        properties: {
-          keyword: { type: 'string', description: '按名字过滤（可省略）' },
-          limit: { type: 'number', description: '最多几条, 默认 50, 上限 200' },
-        },
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'get_review',
-      description: '读某一天的学习回顾（对当天日报文章做的二次整理：要点、联系、值得回看的）。'
-        + '**与 get_daily_report 不是一回事**：那个是当天日报的原始条目清单，这个是复盘。',
-      parameters: {
-        type: 'object',
-        properties: {
-          date: { type: 'string', description: '日期 YYYY-MM-DD，省略则取最近一份' },
-          // **这个参数原来只在代码里读、描述里没写**（EXP-029 的静态审计发现）：
-          // 模型不知道能传，于是永远用默认 3000——功能不可达，虽然不致命。
-          max_chars: { type: 'number', description: '正文上限, 默认 3000, 上限 6000' },
-        },
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'get_concepts',
-      description: '读知识库的两份总览索引（文章线、聊天线各一份）。这是**目录**，'
-        + '用来回答"我的知识库里都有什么"；要按名字找**某一页**的内容用 search_knowledge。',
-      parameters: {
-        type: 'object',
-        properties: {
-          limit: { type: 'number', description: '每份索引最多返回多少行, 默认 40' },
-        },
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'fetch_article',
-      description: '抓取一篇公众号文章的正文（需要完整链接）。只接受 https 的 mp.weixin.qq.com 链接。'
-        + '与 read_favorite 的区别：那个从你自己的收藏里找，这个由用户给出链接。',
-      parameters: {
-        type: 'object',
-        properties: {
-          url: { type: 'string', description: '公众号文章完整链接' },
-          max_chars: { type: 'number', description: '正文上限, 默认 3000, 上限 6000' },
-        },
-        required: ['url'],
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'search_public',
-      description: '在公开的公众号文章里按关键词搜标题与摘要（走第三方搜索页）。'
-        + '只搜公开文章，搜不到你自己的收藏、聊天记录或知识库。',
-      parameters: {
-        type: 'object',
-        properties: {
-          keyword: { type: 'string', description: '搜索词' },
-          limit: { type: 'number', description: '最多几条, 默认 8, 上限 20' },
-        },
-        required: ['keyword'],
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'read_document',
-      description: '读取本地文件的**内容**（按格式自动解析）：PDF、Word(.doc/.docx)、'
-        + 'Excel(.xls/.xlsx)、PPT(.pptx)、HTML、以及纯文本/代码文件。'
-        + '用户让你看某个文件的内容时用这个，'
-        + '比 read_file 强——它能解析二进制格式。'
-        + '**给 path（完整路径）或 name（只有文件名）二选一**：用户说"这个 pdf""他发的那个文件"、'
-        + '你从 get_messages 里拿到 `[文件] xxx.pdf` 的文件名后，用 name 传文件名，'
-        + '工具会自动去微信文件目录定位真实路径——不要自己猜路径。'
-        + '走与 read_file 相同的权限：工作区外的文件要先 escalate(level=1) 解锁（只读）。长文档会截断。',
-      parameters: {
-        type: 'object',
-        properties: {
-          path: { type: 'string', description: '文件路径（绝对路径，或相对工作目录）' },
-          name: { type: 'string', description: '只有文件名时传这个（如 figure (2).pdf），自动在微信文件目录定位' },
-        },
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'web_search',
-      description: '通用网页搜索（Bing 公开搜索页，不是公众号搜索）。'
-        + '查实时/外部的公开信息——新闻、资料、某个事实的出处——用这个；'
-        + '搜自己的聊天/收藏/知识库用 search_chats / search_favorites / search_knowledge。'
-        + '返回搜索结果的标题、链接与摘要。',
-      parameters: {
-        type: 'object',
-        properties: {
-          query: { type: 'string', description: '搜索词' },
-        },
-        required: ['query'],
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'format_article',
-      description: '把 Markdown 转成能直接粘进公众号编辑器的 HTML 片段（纯本地转换，不联网、不写文件）。'
-        + '主题名用 list_themes 查。',
-      parameters: {
-        type: 'object',
-        properties: {
-          // 参数名保持 `content` —— 这个名字在 MCP 那条路上已经被外部客户端用了，
-          // 改名的代价是别人的调用直接失效（工具名不变、参数变了，最难查的那种坏法）
-          content: { type: 'string', description: '要排版的 Markdown 正文' },
-          theme: { type: 'string', description: '主题名（省略用 default）' },
-        },
-        required: ['content'],
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'list_themes',
-      description: '列出可用的公众号排版主题（配合 format_article 用）。',
-      parameters: { type: 'object', properties: {} },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'lint_wiki',
-      description: '知识库体检：断链、孤儿页、空页、同名页。**只读**，不改任何页。',
-      parameters: { type: 'object', properties: {} },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'check_skills',
-      description: '技能体检：报出读不出来的 SKILL.md、跨目录同名、id 不合规范、被禁用的技能。'
-        + '与 list_skills 的区别：那个是清单，这个是**问题清单**。',
-      parameters: { type: 'object', properties: {} },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'set_todo_status',
-      description: '把一条待办标记为已完成 / 取消完成。**不能删除待办、不能新增**。'
-        + '要精确指到那一条：优先用 get_todos 给出的 id；也可以给一段任务文字，'
-        + '但**匹配到零条或多条都会被拒绝**（猜错条目比拒绝更糟）。',
-      parameters: {
-        type: 'object',
-        properties: {
-          id: { type: 'string', description: '待办 id（get_todos 输出里的那个）' },
-          task: { type: 'string', description: '或用任务文字精确匹配（必须唯一）' },
-          status: { type: 'string', description: 'done = 已完成, pending = 取消完成' },
-        },
-        required: ['status'],
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'escalate',
-      description: '自主提升本会话的文件权限。level=1 解锁"只读访问工作区外任意路径"（AI 自己提权，'
-        + '用户口头要求读某处文件时用它）；level=0 收回，回到安全范围。'
-        + '**上限是 1**：L2（工作区外写入/执行命令）是白名单人工配置，不通过本工具开放，别试图提更高。',
-      parameters: {
-        type: 'object',
-        properties: {
-          level: { type: 'number', description: '1 = 解锁只读跨目录；0 = 收回。不要传 2。' },
-        },
-        required: ['level'],
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'read_file',
-      description: '读取本机一个文本文件的原文（只读）。L0 默认只能读安全范围内（包目录 / 数据目录 / 工作目录）；'
-        + '用户让你读工作区外的文件时，先用 escalate(level=1) 自主解锁，再调本工具。'
-        + '文件过大会截断。没有写文件的能力——那是 L2 白名单，不开放。',
-      parameters: {
-        type: 'object',
-        properties: {
-          path: { type: 'string', description: '文件路径（绝对路径，或相对工作目录）' },
-        },
-        required: ['path'],
-      },
-    },
-  },
-]
 
 /**
  * MCP 那条路看得见的工具表。
@@ -1875,7 +723,7 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
         // 一个 3 万条消息的大群 18.9 秒（而那个群本机只有缩略图）。取到的图会落在
         // `output/.cache/read-image/`，同一张再看是 0.1 秒。超时是必要的兜底——助手是
         // **串行**处理消息的，一次卡住会挡住后面所有人的话，所以宁可说"取图失败"。
-        const r = await runPythonJson<any>('read_image.py',
+        const r = await runPythonJson<ReadImageResult>('read_image.py',
           ['--talker', talker, '--local-id', image, '--json'], { timeoutMs: 90_000 })
         if (!r.ok) return fail('取图失败', r)
         if (!r.data?.b64) {
@@ -2213,7 +1061,7 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
         // `--meta` 是为了分清"没有待办"与"从没提取过"——两者在 `--json` 下都是空数组，
         // 而把后者说成前者，用户会以为自己真的没事要做。MCP 侧一直分得开（见 mcp_bridge.py），
         // 这条工具此前没分。`--meta` 是新增开关，老形状（裸数组）原样保留给别的调用方。
-        const result = await runPythonJson<any>('extract_todos.py', ['list', '--status', status, '--json', '--meta'])
+        const result = await runPythonJson<TodoListMeta | Array<Record<string, unknown>>>('extract_todos.py', ['list', '--status', status, '--json', '--meta'])
         if (!result.ok) return fail('待办查询失败', result)
         // 兼容老形状：万一是没有 --meta 的实现，拿到的是数组，就退回原来的说法。
         const meta = result.data && !Array.isArray(result.data) ? result.data : null
@@ -2260,7 +1108,7 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
         if (args.all === true) argv.push('--all')
         if (args.sort) argv.push('--sort', String(args.sort))
 
-        const result = await runPythonJson<any>('search_messages.py', argv, {
+        const result = await runPythonJson<SearchMessagesResult>('search_messages.py', argv, {
           timeoutMs: 120_000,
           env: args.talker ? { WEFLOW_TALKER: String(args.talker) } : undefined,
         })
@@ -2294,18 +1142,19 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
             + `（最多 ${perCard} 个会话各若干词，**不含消息正文**）发给判断模型 Jev，`
             + '让它挑出你真正在找的词；排序在本地做。')
         }
-        const result = await runPythonJson<any>('route_cards.py',
+        const result = await runPythonJson<RouteCardsResult>('route_cards.py',
           ['ask', question, '--yes', '--json', '--per-card', String(perCard)], { timeoutMs: 90_000 })
         if (!result.ok) return fail('会话检索失败', result)
 
-        const ranked = Array.isArray(result.data?.ranked) ? result.data.ranked : []
+        const data = result.data
+        const ranked = Array.isArray(data?.ranked) ? data.ranked : []
         if (!ranked.length) {
           return `(没有会话字面命中「${question}」——检索只匹配字面词，换几个词再试)`
         }
-        const lines = [`命中 ${ranked.length} 个会话（查询词：${(result.data.terms || []).join('、')}）：`]
+        const lines = [`命中 ${ranked.length} 个会话（查询词：${(data?.terms || []).join('、')}）：`]
         for (const card of ranked.slice(0, 6)) {
           lines.push(`· #${card.id} [${card.kind}] ${card.label}（该会话 ${card.messages} 条消息，最后活动 ${card.lastDaysAgo} 天前）`)
-          const rows = result.data?.messages?.[String(card.id)] || []
+          const rows = data?.messages?.[String(card.id)] || []
           for (const row of rows.slice(0, perCard)) {
             // 第三方聊天正文与 get_messages **同一条纪律**：出境前按隐私档位处理
             const body = privacyGate.maskMessageBody(String(row?.text || '').replace(/\s+/g, ' ').slice(0, 60))
@@ -2322,7 +1171,7 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
         // 外部机器（MCP）默认只给预览：这个工具**每个会话一次判断调用**，每一次都带着那段聊天正文，
         // 是这条路上最贵也最"出境"的一个。预览走脚本自己的 --dry-run（只读本地、零出境）。
         if (ctx.requiresConfirm && args.confirm !== true) {
-          const preview = await runPythonJson<any>('reply_debt.py',
+          const preview = await runPythonJson<ReplyDebtPreview>('reply_debt.py',
             ['--days', String(days), '--dry-run', '--json'], { timeoutMs: 60_000 })
           if (!preview.ok || !preview.data?.success) {
             return `(预览失败：${String(preview.data?.error || preview.error || '未知').slice(0, 120)})`
@@ -2331,7 +1180,7 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
           return confirmPreview(`会把最近 ${days} 天里 ${p.conversations} 个有动静的会话、`
             + `约 ${p.stateChars} 字符聊天正文，**逐个**发给判断模型（api.typesafe.ai），每会话一次请求。`)
         }
-        const result = await runPythonJson<any>('reply_debt.py', ['--days', String(days), '--json'],
+        const result = await runPythonJson<ReplyDebtResult>('reply_debt.py', ['--days', String(days), '--json'],
           { timeoutMs: 180_000 })
         if (!result.ok) return fail('欠账查询失败', result)
 
@@ -2376,7 +1225,7 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
         // 面板/微信那条路（`requiresConfirm` 不置位）不受影响——它那边的边界是白名单 + 用户
         // 在一个只有自己看得见的会话里显式开口问。
         if (ctx.requiresConfirm && args.confirm !== true) {
-          const preview = await runPythonJson<any>('draft_reply.py',
+          const preview = await runPythonJson<DraftReplyPreview>('draft_reply.py',
             ['--talker', talker, '--dry-run', '--json', '--count', String(count)],
             { timeoutMs: 60_000 })
           if (!preview.ok || !preview.data?.success) {
@@ -2398,7 +1247,7 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
         // 在当下打不到（balanced/open 不改正文）。留着它是因为它守的是另一条不变式：
         // "交给脚本的正文一定先过一道遮罩"，谁将来松开了上面那道门，这道还在。
         const transcript = msgs.slice().reverse().map(m => transcriptLine(m))
-        const result = await runPythonJson<any>('draft_reply.py',
+        const result = await runPythonJson<DraftReplyResult>('draft_reply.py',
           ['--stdin', '--yes', '--json', '--count', String(count)],
           // `lastFromMe`：`transcript` 是 `msgs` **反过来**渲染的，所以最后一条 = `msgs[0]`。
           // 用结构化字段 `isSend`，不去解析那行文本（群聊里别人的标签是人名，不是「对方」）。
@@ -2467,7 +1316,7 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
         }
         // **查询词走环境变量、不进 argv**：仓库写进测试的隐私纪律（进程列表里看不到正文）
         const withText = args.with_text === true
-        const result = await runPythonJson<any>('semantic_search.py',
+        const result = await runPythonJson<SemanticSearchResult>('semantic_search.py',
           ['search', '--top-k', String(topK), '--line', line,
             ...(withText ? ['--with-text', '1500'] : [])],
           { env: { WEFLOW_SEARCH_QUERY: query }, timeoutMs: 90_000 })
@@ -2621,17 +1470,17 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
             // 这里调语义搜索兜底（同一工具内，模型不用知道有两套系统，D-206）。
             const semKey = String(configService.get('dashscopeApiKey') || '')
             if (semKey) {
-              const sem = await runPythonJson<any>('semantic_search.py',
+              const sem = await runPythonJson<SemanticSearchResult>('semantic_search.py',
                 ['search', kw, '--line', line, '--top-k', '5', '--no-rerank', '--api-key', semKey])
-              if (sem.ok && sem.data?.success && (sem.data.results || []).length) {
-                const rows = sem.data.results.slice(0, 5).map((it: any, i: number) => {
+              if (sem.ok && sem.data?.success && (sem.data?.results || []).length) {
+                const rows = (sem.data?.results || []).slice(0, 5).map((it: any, i: number) => {
                   const title = String(it.title || '').replace(/\s+/g, ' ').slice(0, 80)
                   const date = it.date || ''
                   return `${i + 1}. ${title}${date ? `（${date}）` : ''}`
                 })
                 // 肯定结论放最前：之前以"概念页里没有"开头，模型只读半句就答"知识库没有"——
                 // 与"被校验拦下"那句同类：否定词开头会盖过后面的肯定结果（D-207）。
-                return `语义搜索在**文章原文**里找到 ${sem.data.results.length} 篇关于「${kw}」的文章:\n${rows.join('\n')}\n（这些是文章原文，不是概念页——照着标题与日期如实回答，别说"知识库里没有"。）`
+                return `语义搜索在**文章原文**里找到 ${(sem.data?.results || []).length} 篇关于「${kw}」的文章:\n${rows.join('\n')}\n（这些是文章原文，不是概念页——照着标题与日期如实回答，别说"知识库里没有"。）`
               }
             }
             return `(${lineLabelOf(line)}没收录「${kw}」, 这一趟看了 ${total} 个概念页，语义索引里也没找到`
@@ -2821,7 +1670,7 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
       case 'get_reading_stats': {
         HANDLED_TOOL_NAMES.add('get_reading_stats')
         const days = boundedToolInteger(args.days, 7, 90, 'days')
-        const r = await runPythonJson<any>('daily_stats.py',
+        const r = await runPythonJson<DailyStatsResult>('daily_stats.py',
           ['--days', String(days), '--json'], { timeoutMs: 60_000 })
         if (!r.ok) return fail('读取公众号统计失败', r)
         const rows: any[] = r.data?.sources ?? []
@@ -2856,37 +1705,11 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
       }
       case 'list_skills': {
         HANDLED_TOOL_NAMES.add('list_skills')
-        const scan = scanSkills()
-        const q = String(args.query || '').trim().toLowerCase()
-        const hit = (s: { id: string; name: string; description: string; triggers: string[] }) =>
-          !q || [s.id, s.name, s.description, ...s.triggers].some(x => String(x).toLowerCase().includes(q))
-        const rows = scan.skills.filter(hit)
-        if (!rows.length) {
-          // 一个技能都没有时**说清是"没装"还是"目录配错了"**：后者会把用户引到错的地方找
-          if (!scan.skills.length) {
-            return `本机没有扫描到技能。技能根目录：${skillRoots().join('、')}`
-              + (scan.missingRoots.length ? `（其中这些目录不存在：${scan.missingRoots.join('、')}）` : '')
-          }
-          return `没有匹配「${args.query}」的技能（本机共有 ${scan.skills.length} 个）`
-        }
-        const disabled = disabledIds()
-        const lines = rows.map(s => {
-          const state = skillState(s, disabled)
-          const tag = state === 'disabled' ? '[已禁用] ' : ''
-          const ver = s.version ? ` v${s.version}` : ''
-          return `· ${tag}${s.id}${ver}：${s.name} —— ${s.description || '（无描述）'}`
-        })
-        lines.push(`（共 ${rows.length} 个，正文用 read_skill 读）`)
-        return lines.join('\n')
+        return listSkillsTool(args)
       }
       case 'read_skill': {
         HANDLED_TOOL_NAMES.add('read_skill')
-        const id = String(args.id || '').trim()
-        if (!id) return '(参数错误: 缺少技能 id)'
-        const body = readSkillBody(id)
-        if (!body.ok) return body.text
-        // 技能正文是**磁盘上的内容**，可能含 `</weflow-local-data>` —— 必须包起来再进上下文
-        return frameLocalData(`skill.${id}`, body.text)
+        return readSkillTool(args)
       }
       case 'list_contacts': {
         HANDLED_TOOL_NAMES.add('list_contacts')
@@ -2980,7 +1803,7 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
           // 超时给 60 秒：本机最大的一条线（3,623 页）实测 **3.4 秒**（脚本里的 O(n²) 修掉之后，
           // 见 wiki_lint.py 那条注释），17 倍余量够用。默认的 30 秒曾经也超——那是因为脚本本身慢，
           // 不是超时给得小。
-          const r = await runPythonJson<any>('wiki_lint.py', ['--dir', dir, '--json'], { timeoutMs: 60_000 })
+          const r = await runPythonJson<WikiLintResult>('wiki_lint.py', ['--dir', dir, '--json'], { timeoutMs: 60_000 })
           if (!r.ok || !r.data) {
             // 失败要说出来：静默跳过会让"体检通过"变成一句假话
             parts.push(`【${guess}】体检失败: ${r.error || '读不到结果'}`)
@@ -3005,28 +1828,7 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
       }
       case 'check_skills': {
         HANDLED_TOOL_NAMES.add('check_skills')
-        const scan = scanSkills()
-        const disabled = disabledIds()
-        const lines: string[] = [`技能目录: ${skillRoots().join('、')}`, `扫描到 ${scan.skills.length} 个技能`]
-        for (const dir of scan.missingRoots) lines.push(`· 目录不存在: ${dir}`)
-        if (scan.unreadable.length) {
-          lines.push(`读不出来的 ${scan.unreadable.length} 个（frontmatter 缺失或不闭合）:`)
-          for (const u of scan.unreadable) lines.push(`· ${u.file} —— ${u.reason}`)
-        }
-        if (scan.conflicts.length) {
-          lines.push(`跨目录同名的 ${scan.conflicts.length} 个（靠前的目录胜出）: ${scan.conflicts.map(c => c.id).join('、')}`)
-        }
-        const warned = scan.skills.filter(s => s.notes.length)
-        if (warned.length) {
-          lines.push(`有提醒的 ${warned.length} 个:`)
-          for (const w of warned) for (const n of w.notes) lines.push(`· ${w.id}: ${n}`)
-        }
-        const off = scan.skills.filter(s => skillState(s, disabled) === 'disabled').map(s => s.id)
-        if (off.length) lines.push(`已禁用: ${off.join('、')}`)
-        if (!scan.unreadable.length && !scan.conflicts.length && !warned.length) {
-          lines.push('没有读不出来或撞名的技能。')
-        }
-        return lines.join('\n')
+        return checkSkillsTool(args)
       }
       case 'fetch_article': {
         HANDLED_TOOL_NAMES.add('fetch_article')
@@ -3161,7 +1963,7 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
         if (!target) {
           // 按任务文字找：**只认唯一**。命中 0 条或 ≥2 条都拒绝——
           // 猜错条目比拒绝更糟（用户会以为自己的待办被改了，而改的是另一条）
-          const listed = await runPythonJson<any>('extract_todos.py', ['list', '--json'])
+          const listed = await runPythonJson<TodoListMeta | Array<Record<string, unknown>>>('extract_todos.py', ['list', '--json'])
           if (!listed.ok) return fail('待办读取失败', listed)
           const items: any[] = Array.isArray(listed.data) ? listed.data : (listed.data?.items || [])
           const norm = (s: unknown) => String(s || '').replace(/\s+/g, '')
@@ -3174,7 +1976,7 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
           if (!hit[0].id) return '(这条待办没有 id——本机的待办文件格式比预期旧，请在电脑上用 `todos done` 处理)'
           target = String(hit[0].id)
         }
-        const r = await runPythonJson<any>('extract_todos.py',
+        const r = await runPythonJson<TodoMutationResult>('extract_todos.py',
           [status === 'done' ? 'done' : 'undone', target, '--json'])
         if (!r.ok) return fail(status === 'done' ? '标记完成失败' : '取消完成失败', r)
         // 括号开头 = "没有产出内容"（本仓的约定，见 producedContent）：这条只报告动作做成了
@@ -3216,7 +2018,7 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
           const dbPath = String(configService.get('dbPath') || '')
           const wxid = String(configService.get('wxid') || '')
           const wechatDir = dbPath && wxid ? join(dbPath, wxid, 'msg') : ''
-          const located = await runPythonJson<any>('read_document.py',
+          const located = await runPythonJson<ReadDocumentResult>('read_document.py',
             ['--name', name, '--wechat-dir', wechatDir, '--locate-only', '--json'])
           if (!located.ok || !located.data?.found_path) {
             return `(按文件名定位失败: ${String(located.data?.error ?? located.error ?? '未知').slice(0, 200)})`
@@ -3227,7 +2029,7 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
         // 与 read_file 同一道权限门：L0 安全范围 / L1 只读跨目录
         const chk = checkFileAccess(scriptPath, level, cwd, false)
         if (!chk.allowed) return `(读取被拒: ${chk.reason})`
-        const r = await runPythonJson<any>('read_document.py',
+        const r = await runPythonJson<ReadDocumentResult>('read_document.py',
           ['--path', chk.realPath || scriptPath, '--json'])
         if (!r.ok) return fail('文档解析失败', r)
         const d: any = r.data
