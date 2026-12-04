@@ -25,8 +25,20 @@ export interface AppMsgInfo {
 export const QUOTE_SEP = ' ｜ 引：'
 /** 被引原文的截断长度。实测 37 条真实引用消息：中位 36 字、最长的 12733 字。 */
 export const QUOTE_CLIP = 120
-/** 标题类文本的截断长度 */
+/** 标题类文本的截断长度（链接/文件/未知 AppMsg 的 `<title>`） */
 export const TITLE_CLIP = 60
+/**
+ * 引用回复（type 57）**回复正文**的截断长度。
+ *
+ * `<title>` 在 57 里不是标题，是**这条消息自己说的话**——普通文本没有长度上限，回复正文
+ * 也不该有。此前它跟着标题一起走 60 字：本机 402 条真实引用回复里有 8 条正文超过 60 字
+ * （最长 208 字），输出被压成固定 192 字（issue #22）。
+ *
+ * 留一个上限只为"解析走偏时别把整段 XML 当正文"——4000 字远大于任何真实回复，
+ * 不会咬到正常消息。**这个值必须与 `nt_decrypt.py` 的 `REPLY_CLIP` 相同**，否则同一条
+ * 消息在 3.x 与 4.x 下读起来不一样。
+ */
+export const REPLY_CLIP = 4000
 
 /** 占位值不是内容——`<content>null</content>` 按"没有原文"处理 */
 const PLACEHOLDERS = ['null', 'undefined', '0']
@@ -90,7 +102,9 @@ export function parseAppMsgXml(xml: string): AppMsgInfo {
 /** AppMsgInfo → 给人看的文本。取不到任何东西时回 `[链接/文件]`（原有兜底）。 */
 export function formatAppMsg(info: AppMsgInfo): string {
   const parts: string[] = []
-  const title = clipWithMarker(info.title ?? '', TITLE_CLIP)
+  // 57 的 `<title>` 是回复正文，按正文的上限；其余才是"标题"，走 TITLE_CLIP。
+  const title = clipWithMarker(info.title ?? '',
+    info.type === '57' ? REPLY_CLIP : TITLE_CLIP)
 
   switch (info.type) {
     case '5': // 链接分享

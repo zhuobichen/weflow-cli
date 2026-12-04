@@ -6694,3 +6694,28 @@ qwen-flash 在 required 下疯狂调工具，6 轮全耗在"查了但没答"，�
 属于本仓库最贵的那类 bug；只把债写进审计不防回潮，守卫是唯一拦得住的东西。
 OPT-2 那条则是因为 sweep 原来每进程只跑一次，长驻入口（panel / MCP）活几天也不回收副本，
 TTL 与容量上限只在启动那一刻生效。
+
+## D-220: 引用回复（57）的正文不套"标题"的截断上限
+
+**Decision.** `apptype=57` 的 `<title>` 是**回复正文**，不跟着链接/文件标题一起按 60 字截断：
+- Python `nt_decrypt.non_text_display()`：`_clip(title, REPLY_CLIP if apptype == 57 else 60)`；
+- TS `appMsgFormat.formatAppMsg()`：同样按 `info.type === '57' ? REPLY_CLIP : TITLE_CLIP`；
+- `REPLY_CLIP = 4000`，两边**同值**（`test/appmsg-format.test.ts` 钉住），只作"解析走偏时别把
+  整段 XML 当正文"的护栏；
+- `_message_dict()` 的 `parsedContent` 那个 **200 字非文本上限**对 57 不再适用（`carries_body`），
+  否则放宽 60 仍会被第二道墙切掉。
+
+**Reason.** 同一个假设错了两次：`non_text_display` 里把 57 的 title 当"标题"（60 字），
+`_message_dict` 里把 57 的显示形态当"标签"（200 字）。两道上限各自看都合理，叠在 57 上就是
+**正文被切两次**——issue #22 报的就是这个，而它的现象（`parsedContent` 只剩前 200 字、
+`content`/`rawContent` 为空）看不出是哪一道切的和切在哪。
+
+本机真实库量过（402 条 `apptype=57`）：8 条正文超过 60 字、最长 208 字，正好两条上限都踩到。
+同一批数据前后对照：修前 `replyBodyKept=0/8`、修后 `8/8`；**同批 8 条超长链接标题仍然照旧截在
+60 字**（正对照）——说明放宽的边界是"带正文的那一类"，不是"所有非文本"。
+
+**为什么不是"干脆不截断".** 截断在这里的真实作用是"解析走偏时别把 XML 当正文交给下游"
+（`_xml_text` 取错标签就会那样）。这个目的用 4000 字护栏就能达到，不需要牺牲正常消息。
+
+**边界仍在.** 标签类非文本（图片/文件/表情/系统消息）的 60/200 上限**没有动**，
+`test/nt_quote_reply_test.py` 最后两条就是钉这个，防止下次"修截断"顺手把标签也放大。

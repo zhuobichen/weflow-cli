@@ -18,6 +18,18 @@ purpose** - a hand-written "latest is X" is exactly the claim that goes stale he
 
 All notable user-facing changes are recorded here. This project follows [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+> 验证过的微信：沿用上一版 `4.1.15.56`（本版不涉及微信数据读取路径，只改引用回复的**展示**上限；
+> 在本机真实库上实测了 402 条 `apptype=57` 引用回复）。
+
+- **引用回复不再被截掉后半段（issue #22）。** `apptype=57` 的 `<title>` 是**本条消息的回复正文**，
+  此前被当成链接/文件标题一起按 60 字截断，`parsedContent` 对非文本消息又套了一层 200 字上限 ——
+  两条叠起来，一条 208 字的引用回复只剩前 200 字，`content`/`rawContent` 为空时后半段就彻底看不到。
+  现在回复正文不再套标题上限（保留 4000 字护栏，只防解析走偏），**链接/文件标题仍按 60 字截断**。
+  本机 402 条真实引用回复里 8 条超过 60 字（最长 208），修复后 8 条全部完整；同批 8 条超长
+  链接标题的行为没有变化。微信 3.x 与 4.x 两条实现同步改，`REPLY_CLIP` 两边同值。
+
 ## 1.26.0
 
 > 验证过的微信：沿用上一版（本版改的是取密钥的入口统一与检索覆盖，读取格式未变）。

@@ -89,6 +89,26 @@ class NonTextDisplayTests(unittest.TestCase):
                    '<refermsg><type>3</type><content></content></refermsg></appmsg></msg>')
         self.assertEqual(nt.non_text_display(57 * 2 ** 32 + 49, payload), '[引用] 好的')
 
+    def test_a_long_quote_reply_keeps_its_whole_body(self):
+        # issue #22：`<title>` 在 57 里是**回复正文**，却被当成标题一起按 60 字截断。
+        # 本机 402 条真实引用回复里 8 条正文超过 60 字（最长 208），输出被压成固定 192 字。
+        # 正文就是正文——普通文本没有上限，它也不该有。
+        body = '这是一段比较长的引用回复，' * 12 + '\n第二段也要在。'
+        payload = ('<msg><appmsg><title>%s</title>'
+                   '<refermsg><type>1</type><content>被引原文</content></refermsg>'
+                   '</appmsg></msg>' % body)
+        out = nt.non_text_display(57 * 2 ** 32 + 49, payload)
+        self.assertIn(body, out, '回复正文被截断了：%r' % out[:80])
+        self.assertNotIn('…', out.split(nt.QUOTE_SEP)[0], '回复正文不该带省略号')
+
+    def test_a_long_link_title_is_still_clipped(self):
+        # 正对照：60 字上限对**标题类**文本仍然生效。上面那条放宽的是"回复正文"，
+        # 不是把标题也放开——否则链接/文件名会把整段 XML 带进下游。
+        title = '标' * 200
+        payload = '<msg><appmsg><title>%s</title></appmsg></msg>' % title
+        out = nt.non_text_display(6 * 2 ** 32 + 49, payload)
+        self.assertEqual(out, '[文件] ' + '标' * 60 + '…')
+
     def test_a_long_quoted_text_is_clipped_and_marked(self):
         # 被引原文最长的 12733 字（引用了一整篇公众号文章）。截断必须留省略号：
         # 不标记的截断读起来像说完的话，模型会把半句当整句。

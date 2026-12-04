@@ -1530,6 +1530,12 @@ QUOTE_SEP = ' ｜ 引：'
 # 12733 字（引用了一整篇公众号文章）。60 会切掉近一半，120 能留住大多数完整句子，
 # 又把那个极端值压住。
 QUOTE_CLIP = 120
+# 引用回复（apptype 57）的**回复正文**上限。`<title>` 在 57 里不是标题，是这条消息自己
+# 说的话——普通文本没有长度上限，回复正文也不该有。此前它跟着标题一起走 60 字：本机 402 条
+# 真实引用回复里 8 条正文超过 60 字（最长 208 字），输出被压成固定 192 字（issue #22）。
+# 留一个上限只为"解析走偏时别把整段 XML 当正文"，4000 远大于任何真实回复。
+# **与 `src/core/appMsgFormat.ts` 的 `REPLY_CLIP` 必须相同**，否则 3.x 与 4.x 读起来不一样。
+REPLY_CLIP = 4000
 
 
 ZSTD_MAGIC = bytes([0x28, 0xB5, 0x2F, 0xFD])
@@ -1599,7 +1605,9 @@ def non_text_display(local_type, raw):
         if title.lower() in ('null', 'undefined', '0'):
             title = ''
         # 截断：解析万一走偏，也不许把一段 XML 当成标题交给下游。
-        title = _clip(title, 60)
+        # 但 57 的 `title` 是**本条消息的回复正文**，不是标题：套 60 字会把正常长度的引用
+        # 回复切掉后半段（issue #22），所以它走 REPLY_CLIP。
+        title = _clip(title, REPLY_CLIP if apptype == 57 else 60)
         # 引用消息（apptype 57）：`title` 是**回复正文**，被引用的原文在 `refermsg/content`。
         # 实测 37 条真实引用消息，被引原文中位 36 字。此前只留回复，模型看到的是一句
         # "是呀，够得意个"却不知道在回什么——引用不带原文等于没引用。
@@ -1677,6 +1685,13 @@ def _message_dict(row, sender_id_map, name_map, own_wxid, is_group=False):
     else:
         display = non_text_display(local_type, raw_content)
 
+    # 引用回复（57）的显示形态里装着**本条消息的正文**——回复正文 + 被引原文，不是标签。
+    # 下面那个 200 字上限会把长回复再切一刀，正好越线的就是本机最长的那条（208 字），
+    # 于是"放宽了 60 字上限"仍然看不到后半段（issue #22）。正文的长度已经在
+    # `non_text_display` 里由 REPLY_CLIP / QUOTE_CLIP 管住，这里不再套第二个上限。
+    carries_body = (int(local_type or 0) & 0xFFFFFFFF == APPMSG_SUBTYPE
+                    and int(local_type or 0) >> 32 == 57)
+
     return {
         "localId": row.get('local_id') or 0,
         "serverId": str(row.get('server_id') or ''),
@@ -1688,8 +1703,9 @@ def _message_dict(row, sender_id_map, name_map, own_wxid, is_group=False):
         "content": content,
         "rawContent": content,
         # 文本不截断：末尾的 `@所有人` 一类关键词正是下游筛选要用的，截掉等于静默漏消息
-        # （issue #12）。非文本仍保留 200 字的展示上限——它们是标签和标题，不是正文。
-        "parsedContent": display if local_type == 1 else display[:200],
+        # （issue #12）。非文本仍保留 200 字的展示上限——它们是标签和标题，不是正文；
+        # 但**带正文的那一类（57 引用回复）不在此列**，见上面 `carries_body`。
+        "parsedContent": display if (local_type == 1 or carries_body) else display[:200],
     }
 
 

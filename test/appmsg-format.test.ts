@@ -15,7 +15,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-const { parseAppMsgXml, formatAppMsg, decodeXmlEntities, QUOTE_SEP, QUOTE_CLIP, TITLE_CLIP } =
+const { parseAppMsgXml, formatAppMsg, decodeXmlEntities,
+        QUOTE_SEP, QUOTE_CLIP, TITLE_CLIP, REPLY_CLIP } =
   await import('../src/core/appMsgFormat.js')
 const { clipWithMarker } = await import('../src/utils/text.js')
 
@@ -57,11 +58,29 @@ test('标题也截断并留省略号', () => {
   assert.equal(formatAppMsg(parseAppMsgXml(xml)), '[文件] ' + '标'.repeat(TITLE_CLIP) + '…')
 })
 
+test('引用回复的正文不被标题的 60 字上限切掉（issue #22）', () => {
+  // `<title>` 在 57 里是**这条消息自己说的话**。本机 402 条真实引用回复里 8 条正文超过
+  // 60 字（最长 208），此前输出被压成固定 192 字：后半段直接消失。
+  const body = '这是一段比较长的引用回复，'.repeat(12) + '\n第二段也要在。'
+  const xml = `<msg><appmsg><title>${body}</title><type>57</type>` +
+    '<refermsg><type>1</type><content>被引原文</content></refermsg></appmsg></msg>'
+  const out = formatAppMsg(parseAppMsgXml(xml))
+  assert.ok(out.includes(body), `回复正文被截断了：${out.slice(0, 80)}`)
+  assert.ok(!out.split(QUOTE_SEP)[0].includes('…'), '回复正文不该带省略号')
+})
+
+test('链接标题仍然按 60 字截断（正对照：放宽的只是回复正文）', () => {
+  const xml = `<msg><appmsg><title>${'标'.repeat(200)}</title><type>6</type></appmsg></msg>`
+  assert.equal(formatAppMsg(parseAppMsgXml(xml)), '[文件] ' + '标'.repeat(TITLE_CLIP) + '…')
+})
+
 test('截断长度与分隔符要与 Python 侧一致（4.x 是另一份实现）', () => {
   // 这组值是 `nt_decrypt.py` 里的 QUOTE_CLIP / QUOTE_SEP / title 的 60。分叉了的话，
   // 同一条消息在 3.x 与 4.x 下读起来会不一样。
   assert.equal(QUOTE_CLIP, 120)
   assert.equal(TITLE_CLIP, 60)
+  // 回复正文的上限：两边必须同值，否则同一条引用回复在 3.x/4.x 下长短不一
+  assert.equal(REPLY_CLIP, 4000)
   assert.equal(QUOTE_SEP, ' ｜ 引：')
 })
 
