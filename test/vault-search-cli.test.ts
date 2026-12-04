@@ -48,11 +48,15 @@ function runVaultSearch(args: string[]) {
  * **6 分 32 秒** —— 而 CLI 给这个命令的超时是 120 秒（`runPythonCmd`，早已存在），
  * 于是端到端只会得到 `执行失败`。这不是这条守卫要守的东西，也不该让守卫靠"语料还小"才绿。
  *
- * `--days 1` 只扫最新一天（实测 7 个文件、整条命令 15.9 秒），走的仍是同一条代码路径：
+ * `--days 1 --type article` 只扫最新一天的日报文章（实测 7 个文件），走的仍是同一条代码路径：
  * 旗标还是由 commander 解析、参数仍由同一段 action 转发、`--json` 与否仍决定脚本的模式。
- * 断言一条没放松；`--days` 本身的"声明 ↔ 转发"仍由本文件最后那条静态守卫负责。
+ * 断言一条没放松；`--days` / `--type` 本身的"声明 ↔ 转发"仍由本文件最后那条静态守卫负责。
+ *
+ * 为什么连 `--type` 也限上：默认 `--type all` 还要扫笔记层（本机 5 万多个 md），
+ * 全量并发跑测试时那一段能顶到 120 秒的 CLI 超时 —— 于是这条守卫会因为"机器忙"而红，
+ * 报出来的却是"stdout 不是 JSON"。语料规模不该决定守卫绿不绿。
  */
-const BOUNDED: string[] = ['--days', '1']
+const BOUNDED: string[] = ['--days', '1', '--type', 'article']
 
 
 function isSingleJson(text: string): boolean {

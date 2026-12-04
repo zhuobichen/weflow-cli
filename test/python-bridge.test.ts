@@ -61,6 +61,29 @@ test('a non-zero exit is reported as such, with the stderr tail', async () => {
   assert.match(result.stderr!, /缺少 TypeSafe key/)
 })
 
+test('a non-zero exit that also gave a structured error reports THAT message', async () => {
+  // issue #20 的实际形态：`route_cards.py` 说"还没有卡片索引，先跑 …"打到 stderr，
+  // 而 `fail()` 那条正确规则（不带异常字样的 stderr 不当原因）会把它丢掉 ——
+  // 用户最后只看到「脚本退出码 1」。脚本按统一信封给 `{"success": false, "error": …}` 后，
+  // 这一层要优先用那句话。
+  install(async () => ({
+    stdout: '{"success": false, "error": "还没有会话卡片索引", "code": "CARDS_BUILD_FAILED"}',
+    stderr: '', code: 1,
+  }))
+  const result = await runPythonJson('route_cards.py', ['ask', 'x', '--json'])
+  assert.equal(result.ok, false)
+  assert.match(result.error!, /还没有会话卡片索引/, '要带脚本给的那句原因，而不是只报退出码')
+  assert.doesNotMatch(result.error!, /脚本退出码/, '有结构化原因时不该退回退出码')
+})
+
+test('a non-zero exit with no structured error still reports the exit code', async () => {
+  // 正对照：没有信封时行为不变（这条防"顺带把退出码信息也丢了"）
+  install(async () => ({ stdout: '只有进度行\n没有 JSON', stderr: 'boom', code: 3 }))
+  const result = await runPythonJson('x.py', [])
+  assert.equal(result.ok, false)
+  assert.match(result.error!, /退出码 3/)
+})
+
 test('exit 0 without JSON is a distinct failure from a non-zero exit', async () => {
   install(ok('我打印了一段给人看的话，没有 JSON'))
   const result = await runPythonJson('x.py', [])

@@ -375,12 +375,22 @@ class MainWiringTests(unittest.TestCase):
         self.assertIsNone(code)
         self.assertIn('字面命中', text)
 
-    def test_a_missing_card_index_asks_for_build_first(self):
-        with patch.object(rc, 'CARDS_PATH', str(Path(self.tmp.name) / 'nope.json')):
+    def test_a_missing_card_index_is_built_instead_of_failing(self):
+        """缺索引从"要求人手动 build"改成"自己建一份"（issue #20）。
+
+        原来的判据是"缺索引时以退出码失败、且那句提示里提到 build"。那个行为本身是 bug 的
+        来源：`search_chats` 是升级后就会用到的工具，而没有任何东西自动建索引，于是新装/
+        刚升级的机器上它必然 exit 1，用户只看到「脚本退出码 1」。
+
+        现在断言换成"建出来了、这次查询照常跑完"。**没有放松**：`test/route_cards_cards_test.py`
+        另外钉住"已有索引不重建"与"建不出来时要给结构化原因"。
+        """
+        missing = str(Path(self.tmp.name) / 'nope.json')
+        with patch.object(rc, 'CARDS_PATH', missing):
             text, code = self.run_main(['ask', '会议', '--keyword', '会议'])
-        # `raise SystemExit('...')` 的字符串是被我们捕获的，不会写进 stdout——
-        # 所以这里断言的是退出码本身，而不是输出文本。
-        self.assertIn('build', str(code))
+        self.assertIsNone(code, '缺索引不该再以退出码失败')
+        self.assertTrue(Path(missing).is_file(), '缺索引时应当自己建一份')
+        self.assertIn('群A', text, '建完索引后这次查询要照常给出结果')
 
     def test_build_writes_the_index_it_reads_back(self):
         """`build` 的产物要被 `ask` 认。夹具里 aux 表与内部表都不该被算成正文。"""

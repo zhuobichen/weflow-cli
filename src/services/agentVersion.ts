@@ -14,7 +14,8 @@
  * 单一真相源：`capabilities --json` 从这里读，用户与脚本都能查询当前安装的版本。
  */
 export const AGENT_VERSION = {
-  version: '1.0.13',
-  released: '2026-12-03',
-  note: '新增 search_messages：给定关键词扫全库（纯本地，可按时间/类型过滤，可选正文与媒体类型），与「让模型猜词」的 search_chats 分工（EXP-034）。',
+  version: '1.0.14',
+  released: '2026-12-04',
+  note: '修 search_chats 在"没建过会话卡片索引"的机器上必然失败（缺索引就自己建），'
+    + '并让脚本的结构化错误优先于"脚本退出码 N"（issue #20）。',
 } as const

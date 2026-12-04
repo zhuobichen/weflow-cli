@@ -192,6 +192,14 @@ export async function runPythonJson<T = any>(
   const stderrTail = run.stderr.trim().split(/\r?\n/).filter(Boolean).slice(-3).join(' | ').slice(0, 300)
 
   if (run.code !== 0) {
+    // 脚本已经按统一信封给了结构化错误（`_cli.fail` 的 `{"success": false, "error": …}`）：
+    // 用它，别让调用方只看到"退出码 1"。这是 issue #20 的实际形态 ——
+    // `route_cards.py` 把"还没有卡片索引，先跑 …"打到 stderr，而工具层按"stderr 不带异常字样
+    // 就不当原因"的规则把它丢了，用户最后看到的是「脚本退出码 1」，无从下手。
+    if (parsed.ok && parsed.data && typeof parsed.data === 'object'
+        && typeof parsed.data.error === 'string' && parsed.data.error.trim()) {
+      return { ok: false, error: String(parsed.data.error).slice(0, 300), stderr: stderrTail }
+    }
     return { ok: false, error: `脚本退出码 ${run.code}`, stderr: stderrTail }
   }
   if (!parsed.ok) {

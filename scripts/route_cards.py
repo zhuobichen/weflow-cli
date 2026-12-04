@@ -40,7 +40,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _utils import load_config, decrypt_lock  # noqa: E402
 from nt_common import derive_database_key  # noqa: E402
-from _cli import emit  # 方向 4：统一信封
+from _cli import emit, fail  # 方向 4：统一信封（失败也要给结构化原因，否则工具层只剩退出码）
 
 CARDS_DIR = os.path.join(os.path.expanduser('~'), '.weflow-cli', 'cards')
 CARDS_PATH = os.path.join(CARDS_DIR, 'sessions.json')
@@ -70,7 +70,11 @@ def _open_fts(config):
     msg_dir = os.path.dirname(os.path.normpath(config.get('ntDbPath', '')))
     path = os.path.join(msg_dir, 'message_fts.db')
     if not os.path.isfile(path):
-        raise SystemExit('找不到 message_fts.db：%s' % path)
+        # **不带绝对路径**：这条消息会进工具返回值（模型的上下文），而本机目录结构属于
+        # 隐私面（AGENTS.md）。说清"缺什么、怎么办"就够了。
+        raise RuntimeError(
+            '找不到微信自带的消息索引 message_fts.db（与消息库同级）——'
+            '在微信里随便搜一次让它把索引建起来，或者先跑 weflow-cli search-messages --build-index')
     passphrase = decrypt_lock(config.get('favPassphrase', ''))
     key, salt = derive_database_key(path, '', '', passphrase)
     conn = sqlcipher.connect(path)
@@ -353,15 +357,33 @@ def main():
               % (args.out, data['sessions'], data['messages']))
         return
 
+    # **没有索引就自己建**（issue #20）。这个索引此前只有人手动 `build` 过才有，
+    # 而 `search_chats` 是升级后就会用到的工具：新装/刚升级的机器上 `ask` 必然 exit 1，
+    # 用户只看到「脚本退出码 1」——因为脚本把原因打到了 stderr，而工具层认为
+    # "不带异常字样的 stderr 不是原因"（那条规则本身是对的，防进度条冒充原因）。
+    # 建一次实测 0.9 秒、只读本地库、不出网，所以按需自动建比报错更有用。
     if not os.path.isfile(CARDS_PATH):
-        raise SystemExit('还没有卡片索引，先跑：python scripts/route_cards.py build')
+        print('（没有会话卡片索引，先本地建一份……）')
+        try:
+            built = build_cards(config)
+            os.makedirs(os.path.dirname(CARDS_PATH), exist_ok=True)
+            with open(CARDS_PATH, 'w', encoding='utf-8') as fh:
+                json.dump(built, fh, ensure_ascii=False, indent=1)
+            print('  已建：%d 个会话、%d 条消息（只读了本地库，没有出网）'
+                  % (built['sessions'], built['messages']))
+        except Exception as exc:
+            fail('还没有会话卡片索引，自动建立也失败了：%s（可手动跑 '
+                 'python scripts/route_cards.py build 看详细报错）' % exc,
+                 'CARDS_BUILD_FAILED')
+            return
     with open(CARDS_PATH, encoding='utf-8') as fh:
         data = json.load(fh)
 
     terms = ([t.strip() for t in args.keyword.split(',') if t.strip()] if args.keyword
              else candidate_terms(args.question))
     if not terms:
-        raise SystemExit('问题里没有可用的中文查询词；用 --keyword 指定')
+        fail('问题里没有可用的中文查询词；用 --keyword 指定', 'NO_QUERY_TERMS')
+        return
 
     # Jev 只做这一件事：从候选词里挑出真正的查询词。会话排序不走它（实测无区分度）。
     kept, scores, missing = terms, {}, 0
@@ -386,7 +408,8 @@ def main():
             from jev_client import create_client
             client = create_client(config=config)
             if client is None:
-                raise SystemExit('没有 TypeSafe key；改用 --keyword 手动给查询词')
+                fail('没有 TypeSafe key；改用 --keyword 手动给查询词', 'NO_JEV_KEY')
+                return
             started = time.time()
             kept, scores, missing = pick_terms(client, args.question, terms)
             if missing:
