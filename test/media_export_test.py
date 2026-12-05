@@ -63,7 +63,7 @@ class HeaderTests(unittest.TestCase):
 
 class KeyDerivationTests(unittest.TestCase):
     def test_keys_follow_documented_formula(self):
-        uin, wxid = 433895278, 'wxid_example'
+        uin, wxid = 135792468, 'wxid_example'
         aes, xor = m.derive_keys(uin, wxid)
         expect = hashlib.md5(f'{uin}{wxid}'.encode()).hexdigest()[:16].encode()
         self.assertEqual(aes, expect)
@@ -79,10 +79,10 @@ class KeyDerivationTests(unittest.TestCase):
     def test_uin_candidates_come_from_kvcomm_filenames(self):
         with tempfile.TemporaryDirectory() as d:
             p = pathlib.Path(d)
-            (p / 'key_433895278_4065599540_1_1795101345_13117_3600_input.statistic').write_text('')
+            (p / 'key_135792468_4065599540_1_1795101345_13117_3600_input.statistic').write_text('')
             (p / '0_4065599540_1_1795102584_30185_3600_input.statistic').write_text('')
             cands = m.find_uin_candidates([p])
-        self.assertIn(433895278, cands)
+        self.assertIn(135792468, cands)
         self.assertIn(4065599540, cands)
 
 
@@ -92,7 +92,7 @@ class DecryptTests(unittest.TestCase):
             self.skipTest('pycryptodome 未安装')
 
     def test_roundtrip_returns_original_bytes(self):
-        aes_key, xor_key = m.derive_keys(433895278, 'wxid_example')
+        aes_key, xor_key = m.derive_keys(135792468, 'wxid_example')
         data = build_v2(JPEG, aes_key, xor_key)
         self.assertEqual(m.decrypt_v2(data, aes_key, xor_key), JPEG)
 
@@ -181,7 +181,7 @@ class CalibrationTests(unittest.TestCase):
             self.skipTest('pycryptodome 未安装')
 
     def test_picks_the_uin_that_actually_decrypts(self):
-        real_uin, wxid = 433895278, 'wxid_example'
+        real_uin, wxid = 135792468, 'wxid_example'
         aes_key, xor_key = m.derive_keys(real_uin, wxid)
         with tempfile.TemporaryDirectory() as d:
             p = pathlib.Path(d) / 'aaaa_t.dat'

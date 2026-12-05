@@ -83,6 +83,8 @@ weflow-cli is a local-first command-line tool and MCP server for user-authorized
     | `login-wechat --dry-run --json` / `skill list` / `plugin list` | ✅ 都是平台无关路径，逐条实跑正常 |
     | `daily-server`（本地日报阅读器） | ✅ 真机跑通：`--yes --json` 后台起服务（`started:true`）→ `--status` 报 `running:true` → HTTP 200 → `pkill` 后 `running:false`（无残留）。顺带修了前台路径的**顺序 bug**：`--open` 原来在 `spawn` 之前就打开浏览器，浏览器必然拿到"无法连接"（`--json` 那条路反而是对的） |
     | `panel` | ✅ 真机端到端跑通：`panel --yes` 起守护进程 → 换一次性口令 → 用系统默认浏览器（Safari）打开，页面正常渲染（HTTP 200 / `<title>第二大脑</title>`）。探测器补了 darwin 的 `.app/Contents/MacOS/*` 候选；没有 Electron/Chromium 时改走系统浏览器，并说明口令 60 秒过期 |
+    | `wiki lint` / `vault --help` | ✅ 真机跑通：`wiki lint` 在空知识库上输出「概念页 0 张 … ✓ 没有需要修的问题」、退出码 0；`vault` 的子命令表正常（`--path` 不是 `--dir`） |
+    | 虚拟机重开流程 | ✅ 记进 `docs/MACOS.md`（`subst W:` → `launch_qemu.py` → 等 QMP/桌面 → 登录；登录后窗口与微信登录态都保留） |
     | `capabilities --json` 的 `platform` 段 | ✅ 真机输出正确：`platform: darwin / manualKey: true`，`dbkey` 与进程内存扫描 `unavailable`、图片解密 `not-calibrated`、`capture-passphrase` 与 `setup` `available`。三态分开是为了让 AI 不把"尚未标定"当成"平台不支持" |
     | `init`（装好 venv 后） | ✅ 真机跑通：`步骤 0/3` 认出微信 4.2.1 → `1/3` 找到容器里的 `xwechat_files` → `2/3` 找到 1 个账号 → `3/3` 按平台提示取密钥。给一个**假口令**时，sqlcipher3 真的打开了三个库并做 HMAC 校验（`派生密钥验证失败（文件头 HMAC 不匹配）`）⇒ macOS 的读库栈本身是通的，只差真口令 |
     | `init` / 扫描的 macOS 文案 | ✅ 三处误导已修：① 开头不再打红字 `WCDB数据服务不存在`（mac 上本就没有原生服务）；② Python 侧不再说"未检测到 **Linux** 微信进程"；③ CLI 不再在 mac 上尝试进程内存扫描（原来会补一句"内存扫描也没命中：未知原因"） |

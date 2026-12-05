@@ -111,6 +111,34 @@ xcode-select --install     # 提供 lldb
 > 它先 AES 解 16 字节再异或，而正确顺序是**先按 `xor_size` 异或整块、再 AES**。
 > 仓库里的 `decrypt_v2` 一直是对的，脚本一次就成功了。
 
+## 真机环境怎么重开（VM 崩溃/关机后）
+
+这台 macOS 是 QEMU 里的虚拟机（数据目录在仓库外的 `_wf-macos`），崩溃后重开的步骤是固定的：
+
+1. 先确认 `subst W:` 还在（数据目录挂在 `W:` 上）：
+   ```powershell
+   subst            # 没有就先建：subst W: "D:\...\_wf-macos"
+   ```
+2. 起虚拟机（后台跑，脚本自己打印 pid）：
+   ```powershell
+   python tmp_test/launch_qemu.py     # 监听 127.0.0.1:4455 的 QMP
+   ```
+3. 等 QMP 端口开（约 1 分钟）→ 再等约 2–3 分钟让 guest 到桌面。
+   登录界面出现后：点密码框 → 输入密码 → 回车。
+   账户与密码见本机笔记（不在仓库里）。
+4. 登录后桌面上会恢复上次的 Safari / 终端 / 微信窗口；**微信登录状态是保留的**。
+
+输入用 `tmp_test/qmp.py`（`shot` / `click x y` / `text` / `key` / `keys`）。
+两条实测教训：**窗口可能是层叠的**，点之前先截图确认前台是终端；否则命令会被打给微信/浏览器。
+
+## 已验证「不碰本地库」也能跑的命令
+
+除了 `check` / `init` / `setup` / `panel` / `daily-server`，这些不含数据库读取的命令也在真机上跑过：
+
+- `wiki --help` / `vault --help`：子命令表渲染正常
+- `wiki lint`：空知识库时输出「概念页 0 张 … ✓ 没有需要修的问题」，退出码 0
+- `capabilities --json`：`platform` 段按平台给出可用性（见 README 的 macOS 行）
+
 ## Python 依赖（macOS 的两个坑）
 
 macOS 自带 Python 3.9.6，pip 也旧，直接 `pip install` 会撞两次：

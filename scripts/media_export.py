@@ -27,9 +27,9 @@ XOR key = UIN & 0xFF
 
 **两个坑**（本机踩过，值得写下来）：
 
-1. `wxid` 是账号 wxid **去掉目录后缀**。账号目录名是 `wxid_mgnjdl8034eh22_4c8e`，
-   而公式里要用 `wxid_mgnjdl8034eh22`——带上 `_4c8e` 时 12 个 UIN 候选全部解不出来，
-   去掉之后一次命中（6/6 样本）。
+1. `wxid` 是账号 wxid **去掉目录后缀**。账号目录名形如 `wxid_abcd1234efgh_1a2b`，
+   而公式里要用 `wxid_abcd1234efgh`——带上 `_1a2b` 后缀时全部 UIN 候选都解不出来，
+   去掉之后一次命中。
 2. `UIN` 不写在配置里，它是 kvcomm 目录下那些 `key_*` / `*_input.statistic`
    **文件名里的数字**之一（同一目录里有好几个，多数是版本号/时间戳）。
    kvcomm 的位置**按平台不同**（Windows `%APPDATA%\\Tencent\\xwechat\\{net,net_1}\\kvcomm`；

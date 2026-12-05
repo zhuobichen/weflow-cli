@@ -115,13 +115,13 @@ test('Electron 那条路不接受 URL 参数 —— 它自己去读端点文件�
 test('macOS 上 electron 二进制在 .app 里，不是 electron.exe', () => {
   const seen: string[] = []
   const found = resolveElectronBinary({
-    packageRoot: '/Users/wf/wf',
+    packageRoot: '/Users/example/weflow-cli',
     platform: 'darwin',
     // 判据用 basename 而不是 '/Electron'：测试在 Windows 上跑，分隔符是反斜杠
     exists: (p: string) => { seen.push(p); return basename(p) === 'Electron' },
   })
   // 用 join 拼期望值：这条测试在 Windows 上也会跑，字面 POSIX 路径会因分隔符报红
-  const expected = join('/Users/wf/wf', 'node_modules', 'electron', 'dist', 'Electron.app', 'Contents', 'MacOS', 'Electron')
+  const expected = join('/Users/example/weflow-cli', 'node_modules', 'electron', 'dist', 'Electron.app', 'Contents', 'MacOS', 'Electron')
   assert.ok(seen.some(p => p.includes(join('Electron.app', 'Contents', 'MacOS', 'Electron'))),
     'macOS 必须找 .app 内的二进制，只认 electron.exe 的话永远是 null')
   assert.equal(found.found, expected)
@@ -131,7 +131,7 @@ test('macOS 上浏览器降级在 /Applications 里找 Chrome/Edge', () => {
   const seen: string[] = []
   const found = resolveBrowserBinary({
     platform: 'darwin',
-    home: '/Users/wf',
+    home: '/Users/example',
     exists: (p: string) => {
       seen.push(p)
       return p === join('/Applications', 'Google Chrome.app', 'Contents', 'MacOS', 'Google Chrome')
@@ -143,7 +143,7 @@ test('macOS 上浏览器降级在 /Applications 里找 Chrome/Edge', () => {
 })
 
 test('macOS 上两个浏览器都没有时仍然是 null（降级成只打印地址，不假装能开窗）', () => {
-  const found = resolveBrowserBinary({ platform: 'darwin', home: '/Users/wf', exists: () => false })
+  const found = resolveBrowserBinary({ platform: 'darwin', home: '/Users/example', exists: () => false })
   assert.equal(found.found, null)
   assert.ok(found.candidates.length >= 4)
 })
@@ -153,7 +153,7 @@ test('Windows 的候选顺序没被 macOS 改动影响', () => {
   resolveBrowserBinary({
     programFilesX86: 'C:/Program Files (x86)',
     programFiles: 'C:/Program Files',
-    localAppData: 'C:/Users/wf/AppData/Local',
+    localAppData: 'C:/Users/example/AppData/Local',
     platform: 'win32',
     exists: (p: string) => { seen.push(p); return false },
   })

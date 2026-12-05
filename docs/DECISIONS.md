@@ -6778,3 +6778,103 @@ stderr 不当原因"（D-202 那一课：`Connection refused` 被「判断完成
 `export_chat_html` 也仍要求能验证出密钥才使用。`test/wechat_kvcomm_paths_test.py` 钉住：
 两个平台的根目录、缺 `net_1` 不算失败、扫描能发现未知分片、`only_existing`/`first_kvcomm_dir`
 只返回真实存在的目录、以及两个调用方**确实**走同一份解析（否则测试全绿而线上仍是旧路径）。
+
+## D-223: `setup` 在 macOS 上钉 `cryptography<42`，并把 `sqlcipher3` 拆成单独一批安装
+
+**Status:** Active
+
+真机（2026-12-05，Ventura 13.7.8 / x86_64 / 系统 Python 3.9.6）上 `weflow-cli setup` 曾表现为
+"等了十几分钟，然后 venv 里只有 pip 与 setuptools，其余 9 个包一个没装"。
+唯一能看到的线索是 pip 最后那句 `Failed to build installable wheels ... cryptography`——
+因为 **pip 是"全部解析成功才安装"**：一个包装不上，整批回滚。
+
+**Decision.**
+
+1. macOS 上把 `requirements.txt` 里的 `cryptography` 换成 `cryptography<42`。
+   41.x 有 cp39 的 abi3 轮子，直接装；最新版在该平台没有轮子，会去编 Rust（CLT 里没有 Rust）。
+   `resolvePackages()` 把这个替换写进 `substitutions`，`setup --dry-run` 能看见。
+2. 安装分成两批：先装其余依赖，再单独装 `sqlcipher3`。它失败时不再拖垮另外 9 个包，
+   报告里也能精确说是哪一条失败（`pip-install-sqlcipher3` 这一步）。
+3. 建完 venv 后先 `pip install --upgrade pip`（软失败，不致命），再装依赖。
+
+**Reason.** 这三条都不是"优化"，而是把一次**误导性的失败**变成可诊断的失败：
+现象（venv 是空的）与原因（一个包编译失败）之间隔着六个步骤，用户看不出来。
+分包之后，同一台机器上 `setup` 一次成功（`create-venv → upgrade-pip → pip-install(9) →
+pip-install-sqlcipher3 → verify-sqlcipher3 通过 → runtime-prefers-venv`），`check` 里四个依赖全 ✓。
+
+**Alternatives considered.**
+- 让人先 `brew install sqlcipher`：**实测不需要**，`pip install sqlcipher3` 在该平台能装上
+  （0.6.5 自带 `_sqlite3.cpython-39-darwin.so`）。早前写过这条指引，已更正。
+- 把 `cryptography` 钉死到 `==41.0.7`：能装，但会挡住 41.x 的安全更新；用 `<42` 更合适。
+- 只升 pip 不钉版本：实测升级到 pip 26.0.1 后**仍然**去编 Rust 并失败，所以钉版本是必需的。
+
+**边界.** 只影响 `setup` 装的 venv；用户自己 `pip install` 装到系统 Python 里时不受这里约束，
+`sqlcipherInstallHint` / `sqlcipher_install_hint` 会给出手工命令（同样带 `<42`）。
+
+## D-224: `dbkey` 加平台门，且判定抽成纯函数
+
+**Status:** Active
+
+**Decision.** `dbkey` 在 macOS 上直接拒绝并指向 `capture-passphrase`；Linux 保留默认路径
+（走 `/proc`）但拦 `--scan`（依赖 `tasklist`）；`--dry-run` 一律放行。
+判定逻辑放在 `src/utils/dbkeyPlatform.ts`（纯函数），命令里只负责输出。
+
+**Reason.** 原先没有平台门：真机（macOS Ventura）上 `dbkey` 会**挂住不出声**——
+子进程起不来（`tasklist`/`powershell.exe` 都不存在），交互确认在等 stdin，
+而 stdout 被管道化时连提示都不渲染。用户看到的只有"CLI 卡死"。
+把它抽成纯函数是因为这里的平台差异有**三种**（Windows 全可用 / Linux 半可用 / macOS 不可用），
+埋在命令的 action 里没法测。
+
+**Alternatives considered.**
+- 一刀切"非 Windows 全拒"：会误伤 Linux 的 `/proc` 路径（那是支持的）。
+- 在 macOS 上试着降级到 `capture-passphrase`：那需要临时关 SIP，属于用户决策，不能自动做。
+
+**边界.** 只拦"不可用"，不改任何取密钥的实现；`capabilities.platform`（D-225 见下）对外说明同一件事。
+
+## D-225: `capabilities` 增加 `platform` 段，用 available / unavailable / not-calibrated 三态
+
+**Status:** Active
+
+**Decision.** `capabilities --json` 里新增 `platform: { name, requiresManualKey, capabilities[] }`，
+每条是 `{feature, status, detail}`，`status` 只有三种取值：
+
+- `available`：能用
+- `unavailable`：这个平台**没有**这条实现（例如 macOS 上的 `dbkey` 依赖 `tasklist`）
+- `not-calibrated`：实现存在，但参数/密钥还没在真机上标定
+
+**Reason.** 这个命令是**给 AI 看的**功能清单。它以前只回答"本包能做什么"，不回答
+"在这台机器上哪些做不了"，于是 Agent 在 macOS 上照着调 `dbkey` 只会撞墙。
+三种状态必须分开：把"尚未标定"写成 `unavailable` 会让维护者以为功能不存在，
+写成 `available` 又会让 Agent 去调一个必然失败的命令。
+
+**Alternatives considered.**
+- 只在 `check` 里说：`check` 是给人看的，Agent 调的是 `capabilities`。
+- 用布尔 `supported: true/false`：表达不了"有实现但没标定"这第三种情况。
+
+**边界.** `platform` 只是**声明**，不含探测：它按 `process.platform` 给静态结论，
+真实可用性仍以命令自己跑一遍为准。`test/platform-support.test.ts` 钉住三平台的差异，
+包括"Linux 的默认 `dbkey` 不许被误标成不可用"。
+
+## D-226: "macOS 的 V2 图片密钥推导与 Windows 不同"这个结论是错的，已撤销
+
+**Status:** Superseded（撤销错误结论，留档避免重犯）
+
+**Decision.** 撤销 2026-12-05 早些时候写进 `docs/PROJECT_STATE.md` / `docs/MACOS.md` /
+`capabilities.platform` 的"macOS 微信 4.2.1 的 V2 图片密钥推导变了"。同一台真机上
+`media-export --dry-run` 一次就标定出 UIN 与 wxid，实跑解出 6 张图片，
+产物是带 JFIF/EXIF 的 JPEG（`xxd` 头 `ffd8 ffe0`）。
+
+**Reason.** （为什么错）我当时的判断依据是一个**自己写的探针**：它取 `.dat` 前 16 字节，
+先 AES 解密、再异或，然后看是不是图片魔数。正确的顺序是**先按 `xor_size` 异或整块、再 AES**
+（`media_export.decrypt_v2` 一直这么写）。于是"解不出来"其实是探针的算序错，
+我却把它记成了平台的限制——一个**假阴性被当成了阴性结论**。
+
+**这条错误的教训（写进 D 是为了下次不重犯）.**
+- 否定一个能力之前，**先用仓库里已经在用的实现跑一遍**（`media-export --dry-run`），
+  而不是自己另写一个探针；自写探针与主线实现不一致时，先怀疑探针。
+- 判据要落在**产物**上（解出来的文件是不是带 JFIF/EXIF 的 JPEG），而不是脚本的返回码。
+- 结论反转时，**同时改**代码注释、`check` 的提示、`capabilities` 的声明和 README 双语——
+  否则下次有人照着旧文档又写一遍错结论。
+
+**边界.** 这次撤销只针对 V2 图片密钥；`dbkey`（要读进程内存）与"读库要用户自己给密钥"
+这两条与平台相关的限制仍然成立（见 D-224、`docs/MACOS.md`）。

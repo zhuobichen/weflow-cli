@@ -51,7 +51,7 @@ class KvcommDirTests(unittest.TestCase):
         for shard in shards:
             kv = app_data / shard / 'kvcomm'
             kv.mkdir(parents=True)
-            (kv / 'key_433895278_1_v2.statistic').write_text('')
+            (kv / 'key_135792468_1_v2.statistic').write_text('')
         return app_data
 
     def test_macos_real_layout_net_and_ilink_without_net_1(self):
