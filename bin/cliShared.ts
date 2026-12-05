@@ -1,0 +1,229 @@
+/**
+ * CLI 与命令域**共用的小工具**（方向 3 第二批拆域前先把它们挪出来）。
+ *
+ * 为什么单独一个文件而不是继续塞 `cliHelpers.ts`：那里装的是「调 Python / 校验参数 /
+ * 格式化失败」这类**约定**；这里装的是「这个 CLI 自己的小动作」——包根、开浏览器、
+ * 日报阅读器的进程管理。两者变更理由不同，混在一起会让人不敢动其中一边。
+ *
+ * 抽出来的直接原因：抽取器有条安全前提——域段里不许依赖 bin 本地的函数/常量。
+ * `daily-server` 那一域就是因为要这五个才被拦下的（硬搬会产出语法坏代码，实测 tsc TS1128）。
+ */
+import chalk from 'chalk'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { getPythonCommand } from '../src/utils/python.js'
+import { createPythonProcessEnv, safeSubprocessError } from '../src/utils/pythonProcessEnv.js'
+import { resolvePackageRoot as resolvePackageRootFrom } from '../src/utils/packageRoot.js'
+import { resolveOutputRoot } from '../src/utils/outputRoot.js'
+import { exportService } from '../src/services/exportService.js'
+
+/** 包根（含 package.json 与 scripts/ 的那一层）。域文件在 bin/commands/ 下也能用。 */
+export function resolvePackageRoot(): string {
+  return resolvePackageRootFrom(import.meta.url)
+}
+
+/** 用系统默认浏览器/查看器打开一个本地 URL 或文件。不等待、不接管子进程。 */
+export async function openLocalUrl(url: string): Promise<void> {
+  const { spawn } = await import('child_process')
+  const command = process.platform === 'win32' ? 'rundll32.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open'
+  const args = process.platform === 'win32' ? ['url.dll,FileProtocolHandler', url] : [url]
+  const child = spawn(command, args, { detached: true, stdio: 'ignore', windowsHide: true })
+  child.unref()
+}
+
+/**
+ * Python 子进程的环境（在 `createPythonProcessEnv` 之上补一个 API key）。
+ *
+ * 留在 CLI 侧而不是 utils 侧：这里要的是「命令行的 `--api-key` 该塞进哪个变量」这种
+ * 命令行语义，utils 那份只管编码与密钥纪律。
+ */
+export function pythonProcessEnv(apiKey?: string, variable = 'DEEPSEEK_API_KEY'): NodeJS.ProcessEnv {
+  return createPythonProcessEnv(apiKey ? { [variable]: apiKey } : {})
+}
+
+/** 日报阅读器（`daily-server`）在本机是否已在跑，跑的是哪一天。 */
+export async function getDailyReaderStatus(port: number): Promise<{ running: boolean; date: string | null }> {
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}/api/status`, { signal: AbortSignal.timeout(500) })
+    const status = await response.json() as { ok?: boolean; service?: string; date?: string }
+    const running = response.ok && status.ok === true && status.service === 'weflow-daily-reader'
+    return { running, date: running && status.date ? status.date : null }
+  } catch {
+    return { running: false, date: null }
+  }
+}
+
+/**
+ * 后台拉起日报阅读器并等它就绪（最多约 3 秒）。
+ *
+ * 返回码是给命令行看的：`DAILY_READER_PORT_IN_USE` / `DAILY_READER_DATE_NOT_FOUND` /
+ * `DAILY_READER_START_FAILED` 三种失败分得很细——它们在 `check` 与 `daily-server` 里
+ * 各自对应不同的下一步动作，混成一个 "failed" 用户就不知道该重试还是改日期。
+ */
+export async function startDetachedDailyReader(script: string, date: string, port: number): Promise<{
+  success: boolean
+  started: boolean
+  alreadyRunning?: boolean
+  code?: string
+}> {
+  const existing = await getDailyReaderStatus(port)
+  if (existing.running) {
+    if (existing.date === date) return { success: true, started: false, alreadyRunning: true }
+    return { success: false, started: false, code: 'DAILY_READER_PORT_IN_USE' }
+  }
+
+  const dateDir = join(resolveOutputRoot(), 'biz-daily', date)
+  if (!existsSync(dateDir)) return { success: false, started: false, code: 'DAILY_READER_DATE_NOT_FOUND' }
+
+  const { spawn } = await import('child_process')
+  const child = spawn(getPythonCommand(), [script, '--date', date, '--port', String(port)], {
+    detached: true,
+    stdio: 'ignore',
+    windowsHide: true,
+    env: pythonProcessEnv(),
+  })
+  let spawnFailed = false
+  child.once('error', () => { spawnFailed = true })
+
+  for (let attempt = 0; attempt < 30; attempt++) {
+    if (spawnFailed || child.exitCode !== null) break
+    const status = await getDailyReaderStatus(port)
+    if (status.running && status.date === date) {
+      child.unref()
+      return { success: true, started: true }
+    }
+    await new Promise(resolve => setTimeout(resolve, 100))
+  }
+
+  if (child.exitCode === null && !child.killed) child.kill()
+  return { success: false, started: false, code: 'DAILY_READER_START_FAILED' }
+}
+
+/** 今天的本地日期 `YYYY-MM-DD`（按本机时区，不按 UTC——UTC 会在东八区把日期算前一天）。 */
+export const defaultDailyDate = (): string => {
+  const now = new Date()
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+}
+
+/**
+ * 会话名（wxid / 群名 / 备注 / 序号）→ talker 的**打印版**：解析结果会顺手回显一行。
+ *
+ * 两个变体是有区别的，别合并：
+ * - 本函数（`resolveTalker`）在失败时**直接退出进程**、并按 `quiet` 决定打 JSON 还是红字，
+ *   这是给人手敲的命令用的；
+ * - `resolveTalkerQuiet` 只返回 `{ok, error}`，让批量导出能自己收集失败项（它不能退出，
+ *   否则一条错的会话名会中断整批）。
+ */
+export async function resolveTalker(input: string, quiet = false, nonInteractive = false): Promise<string> {
+  const { chatService } = await import('../src/services/chatService.js')
+  const { resolveTalker: resolveTalkerCore } = await import('../src/utils/talkerUtils.js')
+  const chalk = (await import('chalk')).default
+  try {
+    const result = await resolveTalkerCore(input, { interactive: !nonInteractive })
+    if (!quiet && !input.startsWith('wxid_') && !input.includes('@chatroom') && !input.includes('@openim')) {
+      const isNum = /^\[?\d+\]?$/.test(input)
+      const sessions = await chatService.listSessions(undefined, 50)
+      const match = sessions.find(s => s.username === result)
+      if (match) {
+        const prefix = isNum ? `序号[${input.replace(/[\[\]]/g, '')}] ` : ''
+        console.log(chalk.gray(`  → ${prefix}${match.displayName} (${match.username})`))
+      }
+    }
+    return result
+  } catch (e: any) {
+    if (quiet) {
+      console.log(JSON.stringify({ success: false, code: 'TALKER_RESOLUTION_FAILED', error: e.message }))
+      process.exit(1)
+    }
+    console.log(chalk.red(`\n❌ ${e.message}\n`))
+    process.exit(1)
+  }
+}
+
+/** 同上但**不退出进程**：批量路径要自己收集失败项（`export-batch` 用）。 */
+export async function resolveTalkerQuiet(raw: string): Promise<{ ok: boolean; talker?: string; error?: string }> {
+  const { resolveTalker: resolveTalkerCore } = await import('../src/utils/talkerUtils.js')
+  const text = String(raw || '').trim()
+  if (!text) return { ok: false, error: '空的会话名' }
+  try {
+    const talker = await resolveTalkerCore(text, { interactive: false })
+    return { ok: true, talker }
+  } catch (e: any) {
+    const msg = String(e?.message ?? e)
+    return { ok: false, error: msg.length > 120 ? msg.slice(0, 120) : msg }
+  }
+}
+
+export async function runOneExport(
+  talker: string,
+  format: string,
+  opts: any,
+  limit: number,
+  from: number | undefined,
+  to: number | undefined,
+): Promise<{ result: any; zip: { path: string; entries: number; encrypted: boolean } | null; error?: string }> {
+  const { execFile } = await import('child_process')
+  const { promisify } = await import('util')
+
+  if (opts.media && (format === 'json' || format === 'txt' || format === 'excel')) {
+    const media = await exportService.extractMedia(talker, opts.output, !!opts.json, { fullImages: opts.fullImages === true }, limit, opts.date || '')
+    if (!media.success) {
+      return { result: media, zip: null, error: media.error || '媒体抽取失败' }
+    }
+  } else if (opts.media && format === 'html' && !opts.json) {
+    // HTML 的用法是"单文件可分享"，不写文档本体。静默忽略开关会让人以为它生效了。
+    console.error(chalk.gray('  提示：HTML 导出不含文档本体（单文件分享的用法），--media 对它不生效；'))
+    console.error(chalk.gray('        要连文档一起导出请用 md，或 json|txt|excel --media。'))
+  }
+
+  let result: any
+  switch (format) {
+    case 'json':
+      result = await exportService.exportJson(talker, opts.output, limit, from, to, opts.contract)
+      break
+    case 'txt':
+      result = await exportService.exportTxt(talker, opts.output, limit, from, to)
+      break
+    case 'html':
+      result = await exportService.exportHtml(talker, opts.output, limit, opts.date || '', from, to, !!opts.json, { fullImages: opts.fullImages === true })
+      break
+    case 'md':
+      result = await exportService.exportMarkdown(talker, opts.output, limit, opts.date || '', from, to, !!opts.json, { fullImages: opts.fullImages === true })
+      break
+    case 'excel':
+      result = await exportService.exportExcel(talker, opts.output, limit, from, to)
+      break
+    default:
+      return { result: { success: false, error: `不支持的格式: ${format}` }, zip: null, error: 'INVALID_FORMAT' }
+  }
+
+  let zip: { path: string; entries: number; encrypted: boolean } | null = null
+  if (opts.zip && result?.success) {
+    // 只打包本次产物：导出文件 + 同名的 _assets 目录 + 媒体报告。
+    // 绝不打整个输出目录——那会把以前导出的别的会话一起带进去。
+    const outDir = join(opts.output)
+    const base = (result.path ? result.path.replace(/\\/g, '/').split('/').pop() ?? '' : '').replace(/\.[^.]+$/, '')
+    const includes: string[] = []
+    if (result.path && existsSync(result.path)) includes.push(result.path)
+    for (const cand of [join(outDir, `${base}_assets`), join(outDir, `${base}_media.json`)]) {
+      if (existsSync(cand)) includes.push(cand)
+    }
+    if (includes.length === 0) return { result, zip: null, error: '没有可打包的产物' }
+    const zipPath = join(outDir, `${base}.zip`)
+    const argv = [join(resolvePackageRoot(), 'scripts', 'archive_zip.py'), '--out', zipPath]
+    for (const inc of includes) argv.push('--src', inc)
+    if (opts.password) argv.push('--password', String(opts.password))
+    try {
+      const { stdout } = await promisify(execFile)(getPythonCommand(), argv, {
+        timeout: 300_000, maxBuffer: 4 * 1024 * 1024, env: createPythonProcessEnv({}),
+      })
+      const line = stdout.trim().split(/\r?\n/).filter(Boolean).pop() ?? '{}'
+      const parsed = JSON.parse(line)
+      if (!parsed.success) throw new Error(parsed.error || '打包失败')
+      zip = { path: parsed.path, entries: parsed.entries, encrypted: parsed.encrypted }
+    } catch (e: any) {
+      return { result, zip: null, error: safeSubprocessError(e, '打包失败') }
+    }
+  }
+  return { result, zip }
+}
