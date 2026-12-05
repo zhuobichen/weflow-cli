@@ -14,7 +14,7 @@
  */
 export function dbkeyUnsupportedReason(platform: string, scan: boolean): string | null {
   if (platform === 'darwin') {
-    return 'macOS 上用 `weflow-cli capture-passphrase --write-config`'
+    return 'macOS 上用 `weflow-cli capture-passphrase`'
       + '（lldb 断在 CCKeyDerivationPBKDF；需临时关 SIP），'
       + '或从 Windows 机器复制 decryptKey 后 `weflow-cli config set decryptKey <64位密钥>`'
   }

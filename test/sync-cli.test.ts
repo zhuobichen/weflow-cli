@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 
+import { wcdbFallbackNote } from '../src/services/cursorProbe.js'
+
 /** Runs the real CLI with HOME redirected, so nothing touches the user's state. */
 function runCli(home: string, args: string[]) {
   return spawnSync(process.execPath, [
@@ -174,4 +176,27 @@ test('cursor-probe rejects out-of-range sampling bounds', () => {
     assert.equal(result.status, 1)
     assert.equal(payload(result.stdout).code, 'INVALID_ARGUMENT')
   })
+})
+
+// ── WCDB 兜底说明必须按平台说（2026-12-05 真机）───────────────────────────
+//
+// 真机上 `sync cursor-probe` 报 "connect4x 的最后兜底是 WCDB API"，而同一台机器的运行
+// 日志里刚说过 "darwin 上没有 WCDB 原生服务"——仓库里 `resources/wcdb/` 只有 `win32/`。
+// 两句话自相矛盾，会把排查方向带偏：用户会以为自己只是没走通 WCDB，其实是这条路在
+// 这个平台上根本不存在。
+
+test('Windows 上 WCDB 兜底是"可用的兜底"，说明里不提平台限制', () => {
+  const note = wcdbFallbackNote('win32')
+  assert.match(note, /WCDB API/)
+  assert.doesNotMatch(note, /没有随包发布|走不通/)
+})
+
+test('macOS / Linux 上要说清"这条路在这里走不通"，并指出改用什么', () => {
+  for (const platform of ['darwin', 'linux']) {
+    const note = wcdbFallbackNote(platform)
+    assert.match(note, new RegExp(platform), '要点名是哪个平台')
+    assert.match(note, /没有随包发布的 WCDB 原生库/, '要说清缺的是什么')
+    assert.match(note, /走不通/, '要明确否掉，而不是"可能不行"')
+    assert.match(note, /NT 配置|MSG0/, '要给出替代路径')
+  }
 })

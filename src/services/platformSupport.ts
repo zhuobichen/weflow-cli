@@ -32,7 +32,7 @@ export interface PlatformCapabilities {
   capabilities: PlatformCapability[]
 }
 
-const MANUAL_KEY_MACOS = 'macOS 上没有自动取密钥的路径：用 `capture-passphrase --write-config`，'
+const MANUAL_KEY_MACOS = 'macOS 上没有自动取密钥的路径：用 `capture-passphrase`，'
   + '或从 Windows 机器复制 decryptKey 后 `config set decryptKey <64位密钥>`'
 const MANUAL_KEY_LINUX = 'Linux 上用 `capture-passphrase`，或 `fav set-key --passphrase <64位hex>`（也可用 WEFLOW_PASSPHRASE 环境变量）'
 

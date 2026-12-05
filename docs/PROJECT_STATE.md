@@ -83,6 +83,11 @@ weflow-cli is a local-first command-line tool and MCP server for user-authorized
     | `login-wechat --dry-run --json` / `skill list` / `plugin list` | ✅ 都是平台无关路径，逐条实跑正常 |
     | `daily-server`（本地日报阅读器） | ✅ 真机跑通：`--yes --json` 后台起服务（`started:true`）→ `--status` 报 `running:true` → HTTP 200 → `pkill` 后 `running:false`（无残留）。顺带修了前台路径的**顺序 bug**：`--open` 原来在 `spawn` 之前就打开浏览器，浏览器必然拿到"无法连接"（`--json` 那条路反而是对的） |
     | `panel` | ✅ 真机端到端跑通：`panel --yes` 起守护进程 → 换一次性口令 → 用系统默认浏览器（Safari）打开，页面正常渲染（HTTP 200 / `<title>第二大脑</title>`）。探测器补了 darwin 的 `.app/Contents/MacOS/*` 候选；没有 Electron/Chromium 时改走系统浏览器，并说明口令 60 秒过期 |
+    | 打包加密 `export --zip --password` | ✅ 真机跑 `scripts/archive_zip.py`：明文 ZIP 2 条；带密码走 WinZip **AES-256**（`encrypted: true`），且不用密码读不出来（标准库读报 `RuntimeError`）。顺带发现 `check` 的"可选依赖"清单里**没有 pyzipper**——已在 macOS 真机上补上并确认显示 `pyzipper ✓` |
+    | `check --json` 的 `nextSteps` | ✅ 真机确认字段存在（`grep -c nextSteps` = 1）：Agent 拿到 JSON 就知道下一条跑什么，不必去读 `--report` 的文本 |
+    | `check --report` 的【下一步】 | ✅ 真机验证：报告末尾按当前状态给出可复制的命令。这台 VM 正好处在"消息库不存在"的状态，输出的是 `init --refresh` + `check --report`（而不是让用户去读一个不存在的库）。修之前它会把人引向 `sessions --json`——必然失败的那种假下一步。四种状态都在真机上看过：缺依赖 → `setup` + `check`（把 venv 里的 sqlcipher3 临时挪走验的，验完还原、`import` 恢复正常）；库不存在 → `init --refresh`；清掉密钥 → `capture-passphrase` 起头；都齐了 → 只给 `sessions --json`。**顺序也纠正过一次**：mac 上"没初始化"与"没密钥"是同一个状态，先给 `init` 没用（`init` 不会取密钥），现在先给取密钥的路 |
+    | `sync cursor-probe` | ✅ 真机跑通（不需要密钥）：返回 `weflow-cursor-probe/v1` 的完整判据 JSON。顺手修了一处自相矛盾——它说"最后兜底是 WCDB API"，而同一台机器的运行日志说"darwin 上没有 WCDB 原生服务"（仓库 `resources/wcdb/` 只有 `win32/`）。现在按平台说清"这条路在这里走不通，需要 NT 配置或已解密的 MSG0" |
+    | `check --report` 的版本说明 | ✅ 真机复查：不再写"版本探测仅支持 Windows"（macOS 读 Info.plist、Linux 读 uh.dat 都支持了）；"本机版本比验证版新"那条在 macOS 上会补一句"已实测目录/账号/版本/图片解密，仅读库未验证" |
     | 交互提示被取消（Ctrl+C） | ✅ 真机修好并验证：`vault init` 的 `(y/N)` 上按 Ctrl+C，以前是一整段 `ExitPromptError … at @inquirer/core/...` 堆栈，现在是「已取消，未做任何改动。」+ 退出码 130。判定收敛到 `cliShared.isPromptCancel()`，入口装一次全局兜底（只接管提示取消，其它异常照旧打印完整堆栈） |
     | `wiki lint` / `vault --help` | ✅ 真机跑通：`wiki lint` 在空知识库上输出「概念页 0 张 … ✓ 没有需要修的问题」、退出码 0；`vault` 的子命令表正常（`--path` 不是 `--dir`） |
     | 虚拟机重开流程 | ✅ 记进 `docs/MACOS.md`（`subst W:` → `launch_qemu.py` → 等 QMP/桌面 → 登录；登录后窗口与微信登录态都保留） |

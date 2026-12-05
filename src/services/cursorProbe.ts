@@ -48,7 +48,24 @@ export interface CursorProbeReport {
  * （先已解密 MSG0，再 NT，最后 WCDB），但只看配置与文件存在性、不开库——真正的
  * 开库判定在 connect 里，而探测命令不该为了报一个名字去连数据库。
  */
-export function likelyMessageBackend(): { backend: MessageBackend | null; note: string } {
+/**
+ * `wcdb-4x` 这条兜底在**这个平台**上到底存不存在。
+ *
+ * 仓库里 `resources/wcdb/` 只有 `win32/`，所以 macOS/Linux 上"最后兜底是 WCDB API"
+ * 指不到任何东西。真机（macOS 2026-12-05）上 `sync cursor-probe` 就是这么报的，
+ * 而同一台机器的运行日志里刚说过"darwin 上没有 WCDB 原生服务"——两句话自相矛盾，
+ * 排查方向会被带偏。抽成纯函数是为了能在两个平台上都钉住。
+ */
+export function wcdbFallbackNote(platform: string): string {
+  if (platform === 'win32') {
+    return '无解密 MSG0、无 NT 配置，connect4x 的最后兜底是 WCDB API'
+  }
+  return '无解密 MSG0、无 NT 配置；connect4x 的最后兜底是 WCDB API，'
+    + `但本平台（${platform}）没有随包发布的 WCDB 原生库——这条路在这里走不通，`
+    + '需要 NT 配置或已解密的 MSG0'
+}
+
+export function likelyMessageBackend(platform: string = process.platform): { backend: MessageBackend | null; note: string } {
   const version = configService.get('dataVersion')
   const dbPath = configService.get('dbPath')
   const wxid = configService.get('wxid')
@@ -71,7 +88,7 @@ export function likelyMessageBackend(): { backend: MessageBackend | null; note: 
     return { backend: 'nt', note: 'NT 配置完整（db_storage/message 分片）' }
   }
   if (dbPath) {
-    return { backend: 'wcdb-4x', note: '无解密 MSG0、无 NT 配置，connect4x 的最后兜底是 WCDB API' }
+    return { backend: 'wcdb-4x', note: wcdbFallbackNote(platform) }
   }
   return { backend: null, note: '4.x 配置不完整：既无 dbPath 也无 NT 三件套' }
 }

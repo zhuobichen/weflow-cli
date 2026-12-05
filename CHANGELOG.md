@@ -18,6 +18,31 @@ purpose** - a hand-written "latest is X" is exactly the claim that goes stale he
 
 All notable user-facing changes are recorded here. This project follows [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### macOS：从“只认 Windows”到“真机能用”
+
+- **数据目录与 kvcomm 按平台解析。** macOS 的微信数据在沙箱容器里
+  （`~/Library/Containers/com.tencent.xinWeChat/Data/Documents`）。此前 `media-export` 与 HTML 导出
+  各自硬编码了 Windows 的 `%APPDATA%\Tencent\xwechat`，在 macOS 上必然找不到；现在两处共用
+  `scripts/_wxpaths.py`，并且**缺 `net_1` 不算失败**（那是 Windows 的分片命名）。
+- **`weflow-cli setup` 在 macOS 上能装成了。** 以前失败在两处：最新版 `cryptography` 在该平台没有
+  cp39 轮子（会去编 Rust 然后失败），而 pip 一旦有包失败就**整批回滚**，表现成“什么都没装上”。
+  现在会先把 venv 里的 pip 升到最新、把 `cryptography` 钉到 `<42`、并把 `sqlcipher3` 单独一批安装。
+- **`media-export` 解 `.dat` 图片在 macOS 上验证通过**（真机 macOS Ventura + 微信 4.2.1，解出 JPEG）。
+- **`panel` 与 `daily-server` 在 macOS 上真的能打开。** 面板的窗口程序探测补了 darwin 路径
+  （以前只找 `electron.exe` / `msedge.exe`），两者都没有时改用系统默认浏览器，并说明链接里的
+  一次性口令 **60 秒**后过期；阅读器的 `--open` 改成**先起服务、就绪后再开浏览器**
+  （以前必然先打开一个“无法连接”的页面）。
+- **`dbkey` 在 macOS 上不再挂住不出声。** 它的两条实现都依赖 Windows 的 `tasklist` / `powershell.exe`；
+  现在直接说明当前平台不可用并指向 `capture-passphrase`，`--dry-run` 仍可看预览。
+- **`capabilities --json` 新增 `platform` 段。** 用 `available` / `unavailable` / `not-calibrated`
+  三态说明“这台机器上哪些做不了”，避免 AI 照着清单去调一个本平台没有的命令。
+- **`check` 与 `init` 的提示按平台给。** 不再出现“版本探测仅支持 Windows”（macOS 读 `Info.plist`、
+  Linux 读 `uh.dat` 都已支持），`init` 也不会再在 macOS 上打“未检测到 **Linux** 微信进程”。
+- **`export --zip --password` 在 macOS 上验证通过**（WinZip AES-256，且不用密码读不出来）；
+  `check` 的“可选依赖”清单补上了此前完全看不到的 `pyzipper`。
+
 ## 1.26.1
 
 > 验证过的微信：沿用上一版 `4.1.15.56`（本版只改引用回复正文的展示上限、会话卡片索引按需自建，

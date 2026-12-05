@@ -16,7 +16,7 @@ import { keyService } from '../src/core/keyService.js'
 import { NtCore } from '../src/core/ntCore.js'
 import { configService } from '../src/services/configService.js'
 import { redactForReport } from '../src/services/diagnosticReport.js'
-import { renderDiagnosticReport } from '../src/services/diagnosticReport.js'
+import { nextSteps, renderDiagnosticReport } from '../src/services/diagnosticReport.js'
 import { chatService } from '../src/services/chatService.js'
 import { emptyMessagesNote, looksLikeTalkerId } from '../src/services/messageQuery.js'
 import { exportService } from '../src/services/exportService.js'
@@ -677,6 +677,11 @@ program
   .option('--db-dir <path>', '库目录；缺省自动找微信的默认位置')
   .option('--json', '输出机器可读结果')
   .option('--no-sudo', '提权被拒时不自动重试 sudo（不想让本工具提权时用）')
+  // `--write-config` 是**兼容位**：macOS 上内部一直会把 `--write-config` 传给
+  // scripts/macos_capture.py，而文档/issue 里长期写的是 `weflow-cli capture-passphrase`。
+  // 真机（macOS 2026-12-05）上撞到：照文档敲，得到 `error: unknown option '--write-config'`。
+  // 与其让用户怀疑自己，不如把这个拼写接住（它是默认行为，不需要额外开关）。
+  .option('--write-config', '（兼容旧文档）macOS/Linux 上本来就会把口令写回配置，此开关不改变行为')
   .action(async (opts) => {
     if (process.platform !== 'linux' && process.platform !== 'darwin') {
       console.log(chalk.yellow('这条命令用于 Linux / macOS：Windows 的密钥提取由 init 自动完成。'))
@@ -1000,7 +1005,7 @@ program
               console.log(chalk.gray('     （sudo 后需修复配置属主: sudo chown -R $(id -u):$(id -g) ~/.weflow-cli）'))
             } else {
               console.log(chalk.gray('  0. 一条命令自动捕获（会等你在微信里退出登录、再重新登录）：'))
-              console.log(chalk.gray('       weflow-cli capture-passphrase --write-config'))
+              console.log(chalk.gray('       weflow-cli capture-passphrase'))
               console.log(chalk.gray('  1. 确保微信已启动并完成登录（登录后才会在内存中缓存密钥）'))
               console.log(chalk.gray('  2. 确保以 root 或 CAP_SYS_PTRACE 运行（sudo setcap cap_sys_ptrace=ep $(which python3)）'))
                 console.log(chalk.gray('  3. 较新微信版本（4.1.12.26+）改用「共享口令 + 每分片派生」，'
@@ -1035,7 +1040,7 @@ program
         // macOS：自动提取走不通（Windows 读进程内存、Linux 读库文件），要用户自己提供密钥。
         console.log(chalk.yellow('  ⚠ 本平台不走自动提取（Windows 读进程内存；Linux 在建库文件里取）'))
         console.log(chalk.gray('\n  macOS 获取密钥的三条路（任选其一）：'))
-        console.log(chalk.gray('  1. 用本仓库的命令自己抓：weflow-cli capture-passphrase --write-config'))
+        console.log(chalk.gray('  1. 用本仓库的命令自己抓：weflow-cli capture-passphrase'))
         console.log(chalk.gray('     lldb 断在 CCKeyDerivationPBKDF 上取口令；微信带 Hardened Runtime，'))
         console.log(chalk.gray('     抓之前要在恢复模式临时 csrutil disable，抓完再恢复。'))
         console.log(chalk.gray('  2. 或从 Windows 机器上的 WeFlow 配置复制 decryptKey'))
@@ -1198,7 +1203,7 @@ program
             // mac 上要走的是 capture-passphrase（lldb + 临时关 SIP）。
             if (process.platform === 'darwin') {
               console.log(chalk.gray('  macOS 上不做进程内存扫描（Hardened Runtime 会拒绝 task_for_pid）。'))
-              console.log(chalk.gray('  要密钥就走: weflow-cli capture-passphrase --write-config'))
+              console.log(chalk.gray('  要密钥就走: weflow-cli capture-passphrase'))
             } else {
               console.log(chalk.gray('  换一种方式：直接扫描进程内存（不注入、不等事件）...'))
               const scanned = await scanKeysViaMemory(120)
@@ -6388,8 +6393,11 @@ program
       const { execFileSync } = await import('child_process')
       const requiredDependencies = ['sqlcipher3', 'html2text', 'zstandard', 'cryptography']
       // 可选依赖按功能分组：缺了只是对应功能不可用，不该让整个 check 变红。
-    // PIL / requests / fitz 分别服务图片与头像、面板抓取、PDF 渲染。
-    const optionalDependencies = ['scrapling', 'PIL', 'requests', 'fitz']
+      // PIL / requests / fitz / pyzipper 分别服务图片与头像、面板抓取、PDF 渲染、
+      // `export --zip --password`（WinZip AES-256）。pyzipper 是 2026-12-05 真机补上的：
+      // 它在 requirements.txt 里，但 check 的清单里没有，于是"打包加密为什么报缺包"
+      // 在 check 输出里找不到任何线索。
+      const optionalDependencies = ['scrapling', 'PIL', 'requests', 'fitz', 'pyzipper']
       let pythonVersion = ''
       try {
         pythonVersion = execFileSync(getPythonCommand(), ['--version'], { windowsHide: true, encoding: 'utf8', timeout: 5000 }).trim()
@@ -6469,8 +6477,47 @@ program
       return data
     }
 
+    /**
+     * 把 `collectCheckData()` 的结果转成诊断输入。
+     *
+     * 抽出来是因为**两份输出要用同一份判定**：`--report` 渲染成人读的文本，
+     * `--json` 要带上同一套 `nextSteps` 给 Agent。以前只有 `--report` 那份构造了输入，
+     * 于是"报告里说下一步是 A、JSON 里什么都没有"——Agent 只能猜。
+     */
+    const buildDiagnosticInput = (data: Awaited<ReturnType<typeof collectCheckData>>) => ({
+      cliVersion: CLI_VERSION,
+      // 本地时间：用户对照日志/截图时要能直接对上，UTC 会多一步换算
+      generatedAt: new Date().toLocaleString('zh-CN', { hour12: false }),
+      platform: process.platform,
+      arch: process.arch,
+      nodeVersion: process.versions.node,
+      python: {
+        command: getPythonCommand(),
+        available: !!data.runtime.python.available,
+        version: String(data.runtime.python.version || ''),
+      },
+      dependencies: data.dependencies,
+      configuration: data.configuration,
+      keys: {
+        messageKeyConfigured: !!configService.get('ntKey') || !!configService.get('decryptKey'),
+        passphraseConfigured: !!configService.get('favPassphrase'),
+      },
+      wechatClient: {
+        running: data.wechatClient.running,
+        version: data.wechatClient.version,
+        note: data.wechatClient.note,
+        dataDirMatchesConfig: data.wechatClient.dataDirMatchesConfig,
+        dataDirs: data.wechatClient.dataDirs,
+        unusableVersionDirs: data.wechatClient.unusableVersionDirs,
+        compatibility: data.wechatClient.compatibility,
+      },
+    })
+
     if (opts.json) {
-      console.log(JSON.stringify(await collectCheckData(), null, 2))
+      const data = await collectCheckData()
+      // `--json` 是给 Agent 读的：它下一步要做什么，不该只能靠人去读 `--report` 的文本。
+      // 这里带上同一套 nextSteps（纯函数，与报告同源），避免两处各说一套。
+      console.log(JSON.stringify({ ...data, nextSteps: nextSteps(buildDiagnosticInput(data)) }, null, 2))
       return
     }
 
@@ -6478,34 +6525,7 @@ program
     // 那个循环的出口 —— issue #3/#9/#10 与 2026-10-18 那封邮件都是同一个根因被描述成四种现象。
     if (opts.report) {
       const data = await collectCheckData()
-      console.log(renderDiagnosticReport({
-        cliVersion: CLI_VERSION,
-        // 本地时间：用户对照日志/截图时要能直接对上，UTC 会多一步换算
-        generatedAt: new Date().toLocaleString('zh-CN', { hour12: false }),
-        platform: process.platform,
-        arch: process.arch,
-        nodeVersion: process.versions.node,
-        python: {
-          command: getPythonCommand(),
-          available: !!data.runtime.python.available,
-          version: String(data.runtime.python.version || ''),
-        },
-        dependencies: data.dependencies,
-        configuration: data.configuration,
-        keys: {
-          messageKeyConfigured: !!configService.get('ntKey') || !!configService.get('decryptKey'),
-          passphraseConfigured: !!configService.get('favPassphrase'),
-        },
-        wechatClient: {
-          running: data.wechatClient.running,
-          version: data.wechatClient.version,
-          note: data.wechatClient.note,
-          dataDirMatchesConfig: data.wechatClient.dataDirMatchesConfig,
-          dataDirs: data.wechatClient.dataDirs,
-          unusableVersionDirs: data.wechatClient.unusableVersionDirs,
-          compatibility: data.wechatClient.compatibility,
-        },
-      }))
+      console.log(renderDiagnosticReport(buildDiagnosticInput(data)))
       return
     }
 
@@ -6577,6 +6597,7 @@ program
         ['PIL', 'pillow'],
         ['requests', 'requests'],
         ['fitz', 'pymupdf'],
+        ['pyzipper', 'pyzipper'],
       ]
       console.log(chalk.white('\n可选依赖（按功能需要，缺了对应命令会提示安装）:'))
       for (const [dep, pkgName] of optDeps) {

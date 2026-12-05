@@ -129,13 +129,13 @@ export function sqlcipherInstallHint(platform: string = process.platform): strin
  */
 export function initAdvice(platform: string = process.platform): string {
   if (platform === 'darwin') {
-    return 'macOS 没有自动提取：用 `weflow-cli capture-passphrase --write-config` 抓口令'
+    return 'macOS 没有自动提取：用 `weflow-cli capture-passphrase` 抓口令'
       + '（lldb 断在 CCKeyDerivationPBKDF 上；微信带 Hardened Runtime，需在恢复模式临时 `csrutil disable`，'
       + '抓的时候要在微信里**退出登录 → 重新登录**一次），或者从 Windows 机器复制 decryptKey 后 '
       + '`weflow-cli config set decryptKey <64位密钥>`。'
   }
   if (platform === 'linux') {
-    return 'Linux 4.1.12.26+ 不再支持自动提取：用 `weflow-cli capture-passphrase --write-config`'
+    return 'Linux 4.1.12.26+ 不再支持自动提取：用 `weflow-cli capture-passphrase`'
       + ' 抓共享口令（需要在微信里退出登录 → 重新登录），或 `weflow-cli fav set-key --passphrase <64位hex>` 后重跑 `weflow-cli init`。'
   }
   return '运行 `weflow-cli init`，并保持微信已登录、不要退出。'
@@ -220,10 +220,18 @@ export function diagnose(input: DiagnosticInput): DiagnosticFinding[] {
       })
     }
     if (client.compatibility?.verdict === 'newer-than-verified') {
+      // macOS 上这条要说得更具体：4.2.1 已经在真机上实测过"目录/账号/版本/图片解密"，
+      // 没验证的只有"读库"（那需要用户自己的口令）。否则用户会把"版本更新"当成
+      // "整条链路都不可靠"，反而不敢用。
+      const extra = (input.platform || process.platform) === 'darwin'
+        ? 'macOS 上这条版本已经在真机实测过数据目录发现、账号扫描、版本探测与图片解密'
+          + '（都正常）；没有验证的只有"读库"——那一步需要你自己提供口令。'
+        : ''
       out.push({
         level: 'warning',
         title: `本机微信（${client.version}）比本版本验证过的 ${client.compatibility.verifiedVersion} 更新`,
-        hint: '如果读不出数据，先怀疑版本变化——去 GitHub 看有没有更新版本的 weflow-cli，'
+        hint: (extra ? extra + ' ' : '')
+          + '如果读不出数据，先怀疑版本变化——去 GitHub 看有没有更新版本的 weflow-cli，'
           + '或把这份报告贴进 issue（版本差就是第一条线索）。',
       })
     }
@@ -248,6 +256,76 @@ function depLine(label: string, deps: Record<string, boolean> | undefined): stri
   const entries = Object.entries(deps || {})
   if (!entries.length) return `${label}: （无）`
   return `${label}: ` + entries.map(([name, ok]) => `${name} ${ok ? '✓' : '✗'}`).join(' / ')
+}
+
+/**
+ * 「下一步可以直接复制执行」的那几条命令。
+ *
+ * 为什么值得单独做：结论段已经把"卡在哪"说清楚了，但用户读完还要自己去文档里找命令——
+ * 真机上（macOS 2026-12-05）我自己就来回翻了三次。这里按**当前状态**裁出最小的一组，
+ * 平台差异（macOS 没有自动取密钥、Linux 要装 C 库）都按平台给。
+ *
+ * 返回空数组表示"没发现要做的"，调用方不该硬凑命令。
+ */
+export function nextSteps(input: DiagnosticInput): string[] {
+  const platform = input.platform || process.platform
+  const steps: string[] = []
+  const missing = Object.entries(input.dependencies.required || {})
+    .filter(([, ok]) => !ok).map(([name]) => name)
+
+  // 1) 环境不齐：先修环境，后面的命令才有意义
+  if (!input.python.available || missing.length) {
+    steps.push('weflow-cli setup')
+    if (missing.includes('sqlcipher3') && platform === 'linux') {
+      steps.push('sudo apt install libsqlcipher-dev   # 装完再跑一次 weflow-cli setup')
+    }
+    steps.push('weflow-cli check            # 再看一次，确认依赖齐了')
+    return steps
+  }
+
+  // 2) 没密钥：**先给取密钥的路，再 init**。
+  //    真机（macOS 2026-12-05）上验过一次顺序错：清掉密钥之后 `initialized` 也变成 false，
+  //    于是落到"先 init"，而 mac 上 `init` 自己不会取密钥——用户跑完 init 还是卡在同一步。
+  //    Windows 不同：init 会尝试自动捕获，所以那边"先 init"是对的。
+  if (!input.keys.messageKeyConfigured) {
+    if (platform === 'darwin') {
+      steps.push('weflow-cli capture-passphrase   # 需临时关 SIP，并在微信里退出登录后重新登录一次')
+      steps.push('weflow-cli config set decryptKey <64位密钥>     # 或者从 Windows 机器的 WeFlow 配置复制这条')
+    } else if (platform === 'linux') {
+      steps.push('weflow-cli capture-passphrase   # 需要在微信里退出登录后重新登录一次')
+      steps.push('weflow-cli fav set-key --passphrase <64位hex>  # 或者手动提供共享口令')
+    }
+    steps.push('weflow-cli init')
+    steps.push('weflow-cli sessions --json')
+    return steps
+  }
+
+  // 3) 配置指向的消息库不存在：这是"配置写了但文件没了"（换账号、挪过目录）。
+  //    真机上就是这样：报告说"卡住了：消息库不存在"，而下一步若给 `sessions --json`
+  //    那条命令必然失败——属于给了一个假的下一步。
+  if (!input.configuration.messageDatabase) {
+    steps.push('weflow-cli init --refresh    # 重新识别数据目录（换过微信账号时尤其需要）')
+    steps.push('weflow-cli check --report')
+    return steps
+  }
+
+  // 3.5) 有库有密钥但没初始化完（少见）：补一次 init
+  if (!input.configuration.initialized) {
+    steps.push('weflow-cli init')
+    steps.push('weflow-cli check --report')
+    return steps
+  }
+
+  // 4) 客户端没在跑：读已解密的库不需要它，但版本与目录会判不出来
+  if (input.wechatClient && !input.wechatClient.running) {
+    steps.push('# 微信没在运行——先启动并登录；读已配置好的库不需要它，但版本与数据目录会判不出来')
+    steps.push('weflow-cli check --report')
+    return steps
+  }
+
+  // 5) 都齐了：给一条验证命令，别让人对着报告发呆
+  steps.push('weflow-cli sessions --json')
+  return steps
 }
 
 /**
@@ -284,9 +362,16 @@ export function renderDiagnosticReport(input: DiagnosticInput): string {
       const word = v === 'verified' ? '就是验证过的版本'
         : v === 'newer-than-verified' ? '比验证过的更新（读不出数据先怀疑这里）'
         : v === 'older-than-verified' ? '比验证过的更旧（一般兼容）'
-        : (process.platform === 'win32'
+        // 版本探测现在**三个平台都有**：Windows 读进程模块，macOS 读
+        // `WeChat.app/Contents/Info.plist`，Linux 读 `~/.xwechat/uh/uh.dat`。
+        // 原来这里写"版本探测仅支持 Windows"，在 mac 上会让人以为永远拿不到版本。
+        // 用 `input.platform` 而不是 `process.platform`：报告里其它平台化文案都这样，
+        // 否则测试里注入 'darwin' 会拿到 Windows 那句话（本机第一次就是这么红的）。
+        : ((input.platform || process.platform) === 'win32'
             ? '无法判定（微信没在运行或探测失败）'
-            : `无法判定（版本探测仅支持 Windows，当前平台 ${process.platform}）`)
+            : (input.platform || process.platform) === 'darwin'
+              ? '无法判定（没读到 /Applications/WeChat.app/Contents/Info.plist；客户端未安装或路径不同）'
+              : '无法判定（没读到 ~/.xwechat/uh/uh.dat；客户端未安装或路径不同）')
       say(`与本版本的关系: ${word}（本版本验证过 ${client.compatibility.verifiedVersion}，${client.compatibility.verifiedAt}）`)
     }
     if (client.dataDirs?.length) say(`客户端自报数据目录: ${client.dataDirs.join('、')}`)
@@ -308,6 +393,12 @@ export function renderDiagnosticReport(input: DiagnosticInput): string {
     say(`${i + 1}. [${LEVEL_LABEL[f.level]}] ${f.title}`)
     say(`   → ${f.hint}`)
   })
+  const steps = nextSteps(input)
+  if (steps.length) {
+    say()
+    say('【下一步】（按当前状态裁出来的，可直接复制执行）')
+    steps.forEach((step, i) => say(`  ${i + 1}. ${step}`))
+  }
   if (input.lastError) {
     say()
     say('【最近一次报错原文】')

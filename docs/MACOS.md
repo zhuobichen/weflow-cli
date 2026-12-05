@@ -1,10 +1,30 @@
 # macOS 上怎么用 weflow-cli
 
-> 最后更新：2026-11-19。
-> **状态说明**：已在真机跑通完整流程（macOS 27.2 / Apple M4 / 微信 4.1.15，
-> 10/10 库通过首页 HMAC 校验，由贡献者在自己的机器上验证）。此前实现有两处必炸的
-> bug（lldb 里 import gdb、轮询把调试器崩溃当超时），现已重写为纯 lldb 原生断点命令，
-> 见 `scripts/macos_capture.py` 头注释。
+> 最后更新：2026-12-05。
+>
+> **两段验证记录，别混着读**：
+> - **贡献者真机**（Apple Silicon / macOS 27.2 / 微信 4.1.15）：走完了"捕获口令 → 派生
+>   各库密钥"的全流程，10/10 库通过首页 HMAC 校验。
+> - **本项目维护者的虚拟机**（Intel x86_64 / Ventura 13.7.8 / 微信 4.2.1）：目录发现、
+>   账号扫描、版本探测、依赖安装、读库栈、图片解密、面板、日报阅读器逐项跑过（详见
+>   「已验证到哪一步」）。**这台机器上没有走通"自动捕获口令"**，因为那需要临时关 SIP。
+
+## 一眼结论
+
+| 能力 | macOS 状态 | 证据 |
+| --- | --- | --- |
+| 环境检查 `check` / `check --report` | ✅ | 真机实跑，报告里会按平台给建议 |
+| 目录发现 / 账号扫描 `init` 前两步 | ✅ | 真机认出容器里的 `xwechat_files` 与 1 个账号 |
+| 版本探测 | ✅ | 从 `WeChat.app/Contents/Info.plist` 读，真机 4.2.1 |
+| Python 依赖 `setup` | ✅ | 真机 9 包 + `sqlcipher3` 全装上，`import sqlcipher3` 通过 |
+| 读本地库（文本/会话） | ✅ 有密钥即可 | 假口令也能走到首页 HMAC 校验，说明读库栈是通的 |
+| 图片解密 `media-export` | ✅ | 真机解出 6 张，产物是带 JFIF/EXIF 的 JPEG |
+| 面板 `panel` | ✅ | 真机用系统浏览器打开，页面 HTTP 200 |
+| 打包加密（`export --zip --password`） | ✅ | 真机实跑：明文 ZIP 2 条、带密码 AES-256（`encrypted: true, WZ_AES-256`），且不用密码读不出来（stdlib 读报 `RuntimeError`） |
+| 日报阅读器 `daily-server` | ✅ | 真机起/查/停都正常，`--open` 能打开页面 |
+| MCP / 守护进程 | ✅ | MCP stdio 握手、`assistant start/stop` 均正常 |
+| **自动捕获口令** `capture-passphrase` | ⚠ 需临时关 SIP | 真机停在 attach 那一步，提示准确 |
+| `dbkey`（读进程内存） | ❌ 平台没有 | 两条实现都依赖 Windows 的 `tasklist`/`powershell.exe` |
 
 ## macOS 版微信能导出聊天记录吗？
 
@@ -84,13 +104,13 @@ xcode-select --install     # 提供 lldb
    csrutil disable"（本工具不改系统安全设置）。所以它缺的不是代码，是你愿意关一次 SIP + 重登微信
 ✅ assistant 守护进程：status / start / stop 全通（pid 起来、能停掉）
 ✅ MCP stdio：`node mcp-entry.mjs` 正常回 initialize 响应（serverInfo name=weflow-mcp）
-✅ `setup --dry-run`：清单里没有 Windows 专用包（`pymem` 已按平台省略），并提前提示
-   macOS 要先 `brew install sqlcipher` 才能装 sqlcipher3
+✅ `setup`：清单里没有 Windows 专用包（`pymem` 已按平台省略）；macOS 上会把 `cryptography`
+   钉到 `<42`（最新版没有 cp39 轮子、会去编 Rust 然后失败），并把 `sqlcipher3` 单独一批装
 ✅ `daily-server`：真机起得来、能查状态、HTTP 200、停掉后状态回到 false；
    `--open` 也验过（Safari 打开到阅读器页面）——顺带修了"先开浏览器再起服务"的顺序 bug
 ✅ 交互提示按 Ctrl+C：一句话「已取消，未做任何改动。」+ 退出码 130（以前是整段 Node 堆栈）
 ✅ `capabilities --json` 的 `platform` 段：`darwin / manualKey: true`，逐条列出
-   `dbkey`（unavailable）、`dbkey --scan`（unavailable）、`media-export`（**not-calibrated**）、
+   `dbkey`（unavailable）、`dbkey --scan`（unavailable）、`media-export`（available）、
    进程内存扫描（unavailable）、`capture-passphrase` / `setup`（available）
 ✅ `init`：装好 venv 后走完 0–3 步（版本 → 数据目录 → 账号 → 按平台给密钥指引）；
    给假口令时会真的打开三个库做 HMAC 校验（报"文件头 HMAC 不匹配"）——说明读库栈本身通，
@@ -140,20 +160,34 @@ xcode-select --install     # 提供 lldb
 - `wiki lint`：空知识库时输出「概念页 0 张 … ✓ 没有需要修的问题」，退出码 0
 - `capabilities --json`：`platform` 段按平台给出可用性（见 README 的 macOS 行）
 
-## Python 依赖（macOS 的两个坑）
+## 这台虚拟机里**关不掉** SIP（2026-12-05 实测，别重复试）
 
-macOS 自带 Python 3.9.6，pip 也旧，直接 `pip install` 会撞两次：
+想在 macOS 上真读库，就必须让 `capture-passphrase` attach 到微信——而它被 SIP/Hardened Runtime
+挡着。这台 QEMU 虚拟机里把这件事**试到底了，结论是做不到**：
 
-```bash
-# 1) sqlcipher3 在 macOS 没有预编译轮子 → 先装 C 库再编
-brew install sqlcipher
-# 2) cryptography 最新版只有 sdist，会去编 Rust 然后失败 → 用 venv + 41.0.7（有 abi3 轮子）
-python3 -m venv ~/.weflow-venv
-~/.weflow-venv/bin/pip install sqlcipher3 html2text zstandard "cryptography==41.0.7"
-```
+| 尝试 | 结果 |
+| --- | --- |
+| `Cmd+R` 按住开机（OpenCore 热键进恢复模式） | 无效：重启几次都直接进登录界面（该 OpenCore 配置没开 `PollAppleHotKeys`） |
+| 开机狂按 `Esc` 想进 OpenCore 启动菜单 | 无效，同样直接进系统 |
+| `diskutil mount disk1s3` + `bless --mount /Volumes/Recovery --setBoot --nextonly` | 失败：`Could not load /Volumes/Recovery/usr/standalone/i386/apfs.efi`——这个 VM 走 OpenCore 的 APFS 驱动，恢复分区里没有 Intel bless 需要的那份 `apfs.efi` |
+| `csrutil status` | `enabled`；在系统里改不了（必须进恢复模式） |
 
-装完用 `~/.weflow-venv/bin/python` 跑，或先 `source ~/.weflow-venv/bin/activate`。
-`weflow-cli check` 会按你的平台给对应的命令，不用记。
+所以：**这台 VM 上"读库"这一步无法自动完成**。三条可行路径（都需要人参与）：
+
+1. **在能进恢复模式的机器上关 SIP**（真机最直接：重启按住 `Cmd+R` → 终端 → `csrutil disable` → 重启），
+   然后 `weflow-cli capture-passphrase` + 在微信里退登重登一次；
+2. **Windows 上已经抓到过密钥**的话，直接把那串 `decryptKey` 填进来 —— 但注意
+   **口令是按安装/登录派生的，跨机器不通用**：本机实测把 Windows 侧的 64 位口令填进这台 Mac，
+   派生结果是"文件头 HMAC 不匹配"，读不出库；
+3. 放弃读库，只走不依赖本地库的路径（`daily --rss-feed`、`export --articles-json` 等）。
+
+顺带记录一个**真机抓到的 bug**（已修）：文档与提示里长期写着
+`weflow-cli capture-passphrase --write-config`，而 `--write-config` 是内部 python 脚本的参数，
+CLI 从来没有这个选项——照文档敲会得到 `error: unknown option '--write-config'`。
+现在提示统一成 `weflow-cli capture-passphrase`，CLI 也把旧拼写接住（兼容位、不改变行为）。
+
+## Python 依赖
+
 
 **依赖装法（2026-12-05 真机纠正过一次）**
 

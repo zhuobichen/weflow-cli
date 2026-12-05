@@ -2209,6 +2209,33 @@ weflow-cli check --report
 | 阅读器打不开 | 使用 `daily-server --date YYYY-MM-DD --open`，不要直接双击 `file://` 页面。 |
 | 图片或表情串错 | 保留原始数据库和导出日志，反馈脱敏后的消息类型、版本和最小复现；不要提交真实媒体。 |
 
+> 上面的命令示例是 **Windows（PowerShell）** 写法。macOS / Linux 上把
+> `%APPDATA%
+pm
+ode_modules\weflow-cli` 换成 `$(npm root -g)/weflow-cli`，
+> `python` 换成 `python3`（或用 venv 里的解释器）。macOS 专属的那几条见下一节。
+
+### macOS：真机上踩过的这几条
+
+每一条都是 2026-12-05 在真机（Intel / Ventura 13.7.8 / 微信 4.2.1）上**实际撞到**并处理过的，
+现象照抄、处理照做即可。
+
+| 现象 | 原因 | 处理 |
+| --- | --- | --- |
+| `check` 说"还没有初始化"/"没有任何密钥"，但微信明明登录着 | macOS 上**没有自动提取密钥的路径**（不像 Windows 能读进程内存） | 三选一：`capture-passphrase`（要临时关 SIP）、从 Windows 机器复制 `decryptKey` 后 `config set decryptKey <64位>`、或先只看外部源（`daily --rss-feed`） |
+| `dbkey` 跑下去**没有任何输出也不退出** | 两条实现都依赖 Windows 的 `tasklist`/`powershell.exe`；以前没有平台门，于是卡在"子进程起不来 + 交互确认等 stdin" | 已修：直接说"这条命令在当前平台上不可用"并指向 `capture-passphrase`；`--dry-run` 仍可看预览 |
+| `setup` 打印"已存在，跳过（--recreate 可重建）"，随后每一步都 `spawn …/venv/bin/python ENOENT` | venv 目录在、解释器不在（上一次安装被打断，或同时跑了两个 `setup`） | 已修：会明确报 `VENV_INCOMPLETE`。手动处理：`weflow-cli setup --recreate` |
+| `pip install cryptography` 卡很久后报 `Failed to build installable wheels …`，最后"什么都没装上" | 最新版 `cryptography` 在 macOS/CPython 3.9 上没有轮子，会去编 Rust（CLT 里没有 Rust）；而 **pip 一旦有包失败就整批回滚** | 用 `weflow-cli setup`（它把 `cryptography` 钉到 `<42`，并把 `sqlcipher3` 单独一批装）；手工装见 `docs/MACOS.md` |
+| `capture-passphrase` 报 attach 被拒 | 微信带 Hardened Runtime，SIP 挡着读取它的内存 | 恢复模式里 `csrutil disable` → 重启 → **退出微信再重新登录一次**（口令在登录时才算）→ 跑命令 → `csrutil enable` 恢复 |
+| `panel` 打印"没找到 Electron，也没找到 Edge/Chrome"，只给一个地址 | 机器上没有任何 Chromium 系浏览器（macOS 上不看 `Program Files`） | 已修：会**用系统默认浏览器打开**；地址里是一次性口令，**60 秒内有效**，过期后打开是 401（不是 bug），重跑 `panel` 拿新的 |
+| `daily-server --open` 打开的页面是"无法连接到服务器" | 以前"先开浏览器、再起服务"，浏览器拿到的端口还没监听 | 已修：先 spawn、有界轮询 `/api/status` 就绪后再打开（最多约 5 秒） |
+| 在交互确认（`(y/N)`）上按 Ctrl+C，屏幕吐出一整段 `ExitPromptError … at @inquirer/core/…` 堆栈 | `inquirer` 把 Ctrl+C 变成 rejected promise，多数命令没接 | 已修：一句话「已取消，未做任何改动。」+ 退出码 130 |
+| `check` 显示 `Python: … (/usr/bin/python3)`，但依赖装在别处 | 解释器选择会缓存到 `~/.weflow-cli/python-cmd.json`，venv 建好后仍指着旧的 | `rm ~/.weflow-cli/python-cmd.json`，再 `weflow-cli check`（会重新探测） |
+| 找不到数据目录 | macOS 的微信数据在沙箱容器里，不在 `~/Documents` | 正常会自动发现 `~/Library/Containers/com.tencent.xinWeChat/Data/Documents/xwechat_files`；异常时用 `init --path <目录>` 指过去 |
+
+> 标"已修"的几条都是本次维护在真机上修完并复验过的；`check --report` 会把当前判定与下一步
+> 直接写在结论里，遇到问题先跑它。
+
 ### 重装 / 升级微信客户端（Windows）
 
 **先说结论：升级前先备份 `db_storage`，升级后先用 `check` 确认版本再读数据。** 2026-11-16 在本机实测，升级流程本身比想象中容易失败，下面每一条都是当天踩出来的。
