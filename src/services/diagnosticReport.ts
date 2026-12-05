@@ -163,19 +163,6 @@ export function diagnose(input: DiagnosticInput): DiagnosticFinding[] {
     })
   }
 
-  // macOS 的图片解密（V2）在微信 4.2.1 上没标定：真机两轮穷举（15 个 kvcomm 文件名数字、
-  // 再到 app_data 下 414 个候选数字 × 3 种 wxid × 3 种公式）都解不出图片魔数，而 .dat 的
-  // 头与尺寸逐字节符合 V2 ⇒ 推导变了。写进报告，免得用户拿到密钥后仍卡在这里以为是自己的问题。
-  if ((input.platform || process.platform) === 'darwin') {
-    out.push({
-      level: 'warning',
-      title: 'macOS 的图片解密（V2）尚未标定（微信 4.2.1）',
-      hint: '`media-export` 在 macOS 上能找到数据、也能定位 kvcomm，但 .dat 的密钥推导与 Windows/Linux '
-        + '不同（真机实测 414 个候选数字都解不出）。文本/数据库那几条路不受影响；'
-        + '想跟进度见 issue #21 与 docs/MACOS.md。',
-    })
-  }
-
   const otherMissing = missing.filter(name => name !== 'sqlcipher3')
   if (input.python.available && otherMissing.length) {
     out.push({

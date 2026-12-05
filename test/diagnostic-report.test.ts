@@ -231,15 +231,3 @@ test('报告里"还没有初始化"用的也是平台化建议', () => {
   assert.match(finding!.hint, /capture-passphrase/)
 })
 
-test('macOS 上报告带一条"V2 图片解密未标定"的提醒，不冒充 blocker', () => {
-  const findings = diagnose(withPatch({ platform: 'darwin' }))
-  const v2 = findings.find(f => /V2/.test(f.title) && /macOS/.test(f.title))
-  assert.ok(v2, 'macOS 上要让用户提前知道图片解密还没打通，别等拿到密钥后才发现')
-  assert.equal(v2!.level, 'warning')
-  assert.match(v2!.hint, /media-export/)
-})
-
-test('非 macOS 不加这条（Windows/Linux 的 V2 已标定）', () => {
-  const findings = diagnose(withPatch({ platform: 'win32' }))
-  assert.equal(findings.filter(f => /V2/.test(f.title) && /macOS/.test(f.title)).length, 0)
-})

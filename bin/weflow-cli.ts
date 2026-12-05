@@ -101,6 +101,7 @@ import {
 } from '../src/services/pluginService.js'
 import { detectWechatClient, reportedDataDirs, samePath } from '../src/services/wechatClient.js'
 import { WECHAT_VERIFIED, compareWechatVersions, describeCompatVerdict, describeUnknownVersionReason } from '../src/services/wechatCompat.js'
+import { platformCapabilities } from '../src/services/platformSupport.js'
 import { AGENT_VERSION } from '../src/services/agentVersion.js'
 
 const program = new Command()
@@ -259,6 +260,11 @@ program
           verifiedAt: WECHAT_VERIFIED.verifiedAt,
         },
       },
+      // **本机平台**能做什么：清单里只写"本包能做什么"是不够的——macOS 上 `dbkey`
+      // 根本不存在、图片解密还没标定，Agent 照着清单调只会撞墙。三类状态分开：
+      // available / unavailable（功能不存在）/ not-calibrated（功能在但未标定）。
+      // 数据源是纯函数 src/services/platformSupport.ts，有平台测试钉住。
+      platform: platformCapabilities(process.platform),
       read: {
         sessions: { cli: 'sessions --json', mcp: 'wechat.list_sessions' },
         messages: { cli: 'messages <talker> --json', mcp: 'wechat.export_messages' },

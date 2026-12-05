@@ -83,6 +83,7 @@ weflow-cli is a local-first command-line tool and MCP server for user-authorized
     | `login-wechat --dry-run --json` / `skill list` / `plugin list` | ✅ 都是平台无关路径，逐条实跑正常 |
     | `daily-server`（本地日报阅读器） | ✅ 真机跑通：`--yes --json` 后台起服务（`started:true`）→ `--status` 报 `running:true` → HTTP 200 → `pkill` 后 `running:false`（无残留）。顺带修了前台路径的**顺序 bug**：`--open` 原来在 `spawn` 之前就打开浏览器，浏览器必然拿到"无法连接"（`--json` 那条路反而是对的） |
     | `panel` | ✅ 真机端到端跑通：`panel --yes` 起守护进程 → 换一次性口令 → 用系统默认浏览器（Safari）打开，页面正常渲染（HTTP 200 / `<title>第二大脑</title>`）。探测器补了 darwin 的 `.app/Contents/MacOS/*` 候选；没有 Electron/Chromium 时改走系统浏览器，并说明口令 60 秒过期 |
+    | `capabilities --json` 的 `platform` 段 | ✅ 真机输出正确：`platform: darwin / manualKey: true`，`dbkey` 与进程内存扫描 `unavailable`、图片解密 `not-calibrated`、`capture-passphrase` 与 `setup` `available`。三态分开是为了让 AI 不把"尚未标定"当成"平台不支持" |
     | `init`（装好 venv 后） | ✅ 真机跑通：`步骤 0/3` 认出微信 4.2.1 → `1/3` 找到容器里的 `xwechat_files` → `2/3` 找到 1 个账号 → `3/3` 按平台提示取密钥。给一个**假口令**时，sqlcipher3 真的打开了三个库并做 HMAC 校验（`派生密钥验证失败（文件头 HMAC 不匹配）`）⇒ macOS 的读库栈本身是通的，只差真口令 |
     | `init` / 扫描的 macOS 文案 | ✅ 三处误导已修：① 开头不再打红字 `WCDB数据服务不存在`（mac 上本就没有原生服务）；② Python 侧不再说"未检测到 **Linux** 微信进程"；③ CLI 不再在 mac 上尝试进程内存扫描（原来会补一句"内存扫描也没命中：未知原因"） |
     | `dbkey` | ❌ 两条实现都依赖 Windows（`tasklist`/`powershell.exe`、`dbkey_scan.py`）。以前没有平台门：真机上命令会**挂住不出声**（子进程起不来 + 交互确认等 stdin，stdout 被管道化时提示还不渲染）。现在 macOS 直接拒绝并指向 `capture-passphrase`；`--dry-run` 仍可看预览；Linux 的默认路径（走 /proc）不受影响，只拦 `--scan` |
@@ -90,7 +91,7 @@ weflow-cli is a local-first command-line tool and MCP server for user-authorized
     | `capture-passphrase` | ✅ 认出微信 4.2.1 与 pid；attach 被拒时准确提示"恢复模式临时 `csrutil disable`" |
     | `daily --rss-feed ... --no-ai`（不碰本地库） | ✅ 整条管线跑完（真机上只差"当天没有文章"）——依赖按需导入后才成立 |
     | `media-export` 找 kvcomm | ✅ 15 个 UIN 候选（真机 kvcomm 文件名里的数字） |
-    | `media-export` 解 `.dat` | ❌ 微信 4.2.1 的 `.dat` **格式仍是标准 V2**（`07 08 56 32 08 07`、aes_size=1024、xor_size 与文件长度逐字节吻合），但两轮真机穷举都解不出图片魔数：① kvcomm 文件名里的 15 个数字 × 4 种 wxid × 3 公式；② 扩大到 `app_data` 下**所有文件的名字与内容**共 **414 个候选数字** × 3 种 wxid × 3 公式；③ 再放宽命中判据（除 JPEG/PNG/GIF/RIFF 外还接受 `wxgf`/`WxAM`/`ftyp`，避免"解出来是 WxAM 却被判成没解出来"这类假阴性）。⇒ 三条假设都排除：不是候选没找对，也不是判据太窄，而是 **4.2.1 的图片密钥推导变了**（很可能与库口令那条 PBKDF2 派生同源）。脚本会把这句话直接说出来，不再让 mac 用户误以为数据坏了 |
+    | `media-export` 解 `.dat` | ✅ **真机可用**（这条结论本轮反转了两次，留档）：`--dry-run` 一次就标定出 `UIN/wxid`，实跑解出 6 张图片，`file` 判定为带 JFIF/EXIF 的 JPEG、`xxd` 头是 `ffd8 ffe0`。**之前写过的"macOS 4.2.1 推导变了"是错的**——那是我用一个独立探针去试 414 个候选时，探针自己把顺序写反了（先 AES 后异或，正确是先按 `xor_size` 异或整块再 AES）。仓库里的 `decrypt_v2` 一直是对的 |
     | Python 依赖 | ⚠ 系统 3.9.6 自带 pip 太老：`sqlcipher3` 没有 macOS 轮子（要先 `brew install sqlcipher`），`cryptography` 最新版要 Rust 编译会失败（venv + `cryptography==41.0.7` 才有 abi3 轮子）。`check` / `init` / 诊断报告的提示已按平台改写 |
 
     顺带修掉一个**只在旧 Python 上炸**的真 bug：`scripts/_utils.py` / `biz_daily.py` /

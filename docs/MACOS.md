@@ -88,6 +88,9 @@ xcode-select --install     # 提供 lldb
    macOS 要先 `brew install sqlcipher` 才能装 sqlcipher3
 ✅ `daily-server`：真机起得来、能查状态、HTTP 200、停掉后状态回到 false；
    `--open` 也验过（Safari 打开到阅读器页面）——顺带修了"先开浏览器再起服务"的顺序 bug
+✅ `capabilities --json` 的 `platform` 段：`darwin / manualKey: true`，逐条列出
+   `dbkey`（unavailable）、`dbkey --scan`（unavailable）、`media-export`（**not-calibrated**）、
+   进程内存扫描（unavailable）、`capture-passphrase` / `setup`（available）
 ✅ `init`：装好 venv 后走完 0–3 步（版本 → 数据目录 → 账号 → 按平台给密钥指引）；
    给假口令时会真的打开三个库做 HMAC 校验（报"文件头 HMAC 不匹配"）——说明读库栈本身通，
    只差真口令
@@ -98,12 +101,15 @@ xcode-select --install     # 提供 lldb
    **直接用系统默认浏览器打开**（macOS 的 `open`）并提示"链接里是一次性口令，60 秒内有效"。
    真机实测：Safari 打开、页面渲染出"第二大脑 仅本机入口"（HTTP 200）。
 ✅ 不碰本地库的路径：daily --rss-feed … --no-ai 能跑完整条管线（真机上只差"当天没有文章"）
-❌ V2 图片解密：.dat 格式仍是标准 V2（头/尺寸逐字节吻合），但密钥推导在 4.2.1 上没标定
-   （真机试了 15 个 UIN 候选 × 4 种 wxid 形式 × 3 种公式，都解不出图片魔数）
+✅ `media-export`（V2 图片解密）：**通了**。`--dry-run` 一次就标定出 UIN 与 wxid，
+   实跑 6 张全部解出，产物是带 JFIF/EXIF 的 JPEG（`xxd` 头 `ffd8 ffe0`）
 ```
 
-也就是说：**目录、账号、版本这三件事现在 macOS 上是通的**；能不能读库取决于你有没有密钥；
-图片解密这条路 macOS 4.2.1 还没打通（`media-export` 会直接把这句话打出来，不会假装数据坏了）。
+也就是说：目录、账号、版本、图片解密这四件事在 macOS 上都是通的；**能不能读库只取决于你有没有密钥**。
+
+> 曾经这里写着"V2 图片解密 macOS 4.2.1 还没打通"，那是**错的**：错在我用来试的独立探针——
+> 它先 AES 解 16 字节再异或，而正确顺序是**先按 `xor_size` 异或整块、再 AES**。
+> 仓库里的 `decrypt_v2` 一直是对的，脚本一次就成功了。
 
 ## Python 依赖（macOS 的两个坑）
 
