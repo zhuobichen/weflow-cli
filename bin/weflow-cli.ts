@@ -1022,13 +1022,15 @@ program
           process.exit(1)
         }
       } else if (process.platform !== 'win32') {
-        // macOS：自动提取不可用，引导手动提供密钥
-        console.log(chalk.yellow('  ⚠ 当前平台无法自动提取密钥（自动提取支持 Windows/Linux）'))
-        console.log(chalk.gray('\n  macOS 手动配置方式：'))
-        console.log(chalk.gray('  1. 用第三方工具从运行中的微信进程提取密钥（如 wechat-dump-rs）'))
-        console.log(chalk.gray('  2. 或从 Windows 机器上的 WeFlow 配置复制密钥'))
-        console.log(chalk.gray('  3. 写入配置: weflow-cli config set decryptKey <64位密钥>'))
-        console.log(chalk.gray('  4. 数据目录与账号已完成配置，设置密钥后即可使用 sessions/messages 等命令'))
+        // macOS：自动提取走不通（Windows 读进程内存、Linux 读库文件），要用户自己提供密钥。
+        console.log(chalk.yellow('  ⚠ 本平台不走自动提取（Windows 读进程内存；Linux 在建库文件里取）'))
+        console.log(chalk.gray('\n  macOS 获取密钥的三条路（任选其一）：'))
+        console.log(chalk.gray('  1. 用本仓库的命令自己抓：weflow-cli capture-passphrase --write-config'))
+        console.log(chalk.gray('     lldb 断在 CCKeyDerivationPBKDF 上取口令；微信带 Hardened Runtime，'))
+        console.log(chalk.gray('     抓之前要在恢复模式临时 csrutil disable，抓完再恢复。'))
+        console.log(chalk.gray('  2. 或从 Windows 机器上的 WeFlow 配置复制 decryptKey'))
+        console.log(chalk.gray('  3. 或手动写入: weflow-cli config set decryptKey <64位密钥>'))
+        console.log(chalk.gray('  数据目录与账号若已自动配好，设置密钥后即可使用 sessions/messages 等命令'))
         process.exit(1)
       } else {
         // hook 只在**登录那一瞬**触发。所以要不要等，取决于微信现在在不在跑：
@@ -6456,7 +6458,11 @@ program
     let pythonOk = false
     try {
       const pyVer = execFileSync(pythonCommand, ['--version'], { windowsHide: true, encoding: 'utf-8', timeout: 5000 }).trim()
-      console.log(chalk.white('Python: '), chalk.green(pyVer))
+      // 版本号之外**必须**报路径：2026-12-05 在 macOS 真机上踩过——用户先把依赖装进 venv、
+      // 再让 PATH 优先它，但 `~/.weflow-cli/python-cmd.json` 里缓存着更早探测到的
+      // /usr/bin/python3，于是 check 一直报"缺少 zstandard"，而那个包明明已经装好了。
+      // 只报版本时，这句话看起来像是包没装对。
+      console.log(chalk.white('Python: '), chalk.green(pyVer), chalk.gray(`(${pythonCommand})`))
       pythonOk = true
     } catch {
       console.log(chalk.white('Python: '), chalk.red('✗ 未找到'))
@@ -6485,9 +6491,26 @@ program
           // 上面那条 --user 会被直接拒绝；不给替代方案，用户会以为是自己环境坏了。
           console.log(chalk.gray('  若提示 externally-managed-environment（PEP 668），二选一：'))
           console.log(chalk.gray('    加 --break-system-packages，或 python3 -m venv ~/.weflow-venv'))
+        } else if (process.platform === 'darwin') {
+          // macOS 上没有 sqlcipher3 的预编译轮子（2026-12-05 真机实测：Ventura 13.7.8 +
+          // 系统 Python 3.9.6，`pip install sqlcipher3-binary` 直接 No matching distribution），
+          // 所以必须先把 C 库装上再编译。不给这条，用户照着 `pip install sqlcipher3` 走会失败在
+          // "找不到 sqlcipher.h"，而那句话看起来像我们脚本的问题。
+          console.log(chalk.gray('  brew install sqlcipher'))
+          console.log(chalk.gray('  python3 -m venv ~/.weflow-venv'))
+          console.log(chalk.gray('  ~/.weflow-venv/bin/pip install sqlcipher3 html2text zstandard "cryptography==41.0.7"'))
+          console.log(chalk.gray('  （sqlcipher3 在 macOS 没有预编译轮子，要先有 brew 的 sqlcipher 再编译，'))
+          console.log(chalk.gray('    还需要 Xcode Command Line Tools；cryptography 最新版要 Rust，41.0.7 有现成轮子）'))
+          console.log(chalk.gray('  装完用 ~/.weflow-venv/bin/python 跑本命令，或先 source ~/.weflow-venv/bin/activate'))
         } else {
           console.log(chalk.gray('  pip install sqlcipher3 html2text zstandard cryptography'))
         }
+        // 同一个坑的另一半：包明明装进了别的环境。解释器选择会缓存（见 src/utils/python.ts），
+        // 不点明"你刚装完却还报缺"该怎么查，用户只能怀疑包。
+        console.log(chalk.gray(`  探测用的解释器: ${pythonCommand}`))
+        console.log(chalk.gray('  若你已把依赖装进别的环境（如 venv）却仍报缺失：删掉缓存后重试'))
+        console.log(chalk.gray('    rm ~/.weflow-cli/python-cmd.json   （Windows: del %USERPROFILE%\.weflow-cli\python-cmd.json）'))
+        console.log(chalk.gray('    或让 weflow-cli 自管环境: weflow-cli setup'))
       }
       // 可选依赖
       // 与 optionalDependencies 同源：缺了只是对应功能不可用，

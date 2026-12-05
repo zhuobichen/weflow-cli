@@ -21,7 +21,6 @@ import struct
 import xml.etree.ElementTree as ET
 import json
 from pathlib import Path
-from _cli import emit  # 方向 4：统一信封
 
 try:
     from sqlcipher3 import dbapi2 as sqlcipher
@@ -51,6 +50,8 @@ BUILTIN_EMOJI_DIR = os.path.join(os.path.dirname(__file__), '..', 'resources', '
 # The table is derived from the artwork actually present in BUILTIN_EMOJI_DIR
 # rather than hand-maintained: adding a PNG named after the face is enough.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _cli import emit  # noqa: E402  方向 4：统一信封（必须晚于 sys.path.insert）
+from _wxpaths import first_kvcomm_dir  # noqa: E402  （kvcomm 的平台差异见该模块注释）
 try:
     import wechat_emoji
     BUILTIN_EMOJI_MAP = {f'[{name}]': name for name in wechat_emoji.IMAGE_FACES}
@@ -607,8 +608,11 @@ def resolve_v2_media_key(account_dir, own_wxid='', kvcomm_dir=''):
     if not account_dir:
         return None
     if not kvcomm_dir:
-        appdata = os.environ.get('APPDATA', '')
-        kvcomm_dir = os.path.join(appdata, 'Tencent', 'xwechat', 'net', 'kvcomm')
+        # 平台差异（Windows %APPDATA% / macOS 沙箱容器）由 _wxpaths 统一解析；
+        # 一个都不存在时返回空串，让下面的 listdir 走 OSError 分支（= 解不出来），
+        # 而不是拿一条相对路径去误判成"客户端换了算法"。
+        found = first_kvcomm_dir()
+        kvcomm_dir = str(found) if found else ''
     try:
         codes = sorted({
             int(match.group(1))

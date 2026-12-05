@@ -12,7 +12,7 @@
  */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -166,16 +166,34 @@ test('mcp-config --json-result：stdout 只有那份 JSON，没有工具清单',
  * 而**成功**时会先把那行提示打在 stdout 上，把后面的 JSON 顶到第二行（这一半只有配置好的机器才看得到，
  * 空 HOME 的驱动扫描正好看不见）。所以这条判据是静态的：调用点必须带 `opts.json`。
  */
+
+/**
+ * 读「CLI 源码」的**全部**（入口 + `bin/commands/*.ts` + `bin/cliShared.ts`）。
+ *
+ * 为什么不是只读 `bin/weflow-cli.ts`：方向 3 把命令域一个个搬进了 `bin/commands/`，
+ * 只扫入口的守卫会在搬家后变成"扫不到 → 永远绿"（或者反过来报红）。这条函数是那批守卫的
+ * 统一入口，别再各自 readFileSync 一遍。
+ */
+function readCliSources(): string {
+  const root = join(process.cwd(), 'bin')
+  const files = [join(root, 'weflow-cli.ts'), join(root, 'cliShared.ts')]
+  for (const name of readdirSync(join(root, 'commands'))) {
+    if (name.endsWith('.ts')) files.push(join(root, 'commands', name))
+  }
+  return files.map(f => readFileSync(f, 'utf8')).join('\n')
+}
+
 test('resolveTalker 的每个调用点都把"机器模式"传进去', () => {
-  const src = readFileSync(join(process.cwd(), 'bin', 'weflow-cli.ts'), 'utf8')
+  const src = readCliSources()
   const calls = src.split('\n')
     .map((line, i) => ({ line, no: i + 1 }))
     .filter(x => x.line.includes('resolveTalker(') && !x.line.includes('async function resolveTalker'))
   // 反空扫 + 自对照：判据得先看得见这些调用点（实测 7 处），否则"全都合规"与"没扫到"分不清。
   assert.ok(calls.length >= 5, `只找到 ${calls.length} 处 resolveTalker 调用，判据像是失效了`)
 
+  // 拼起来的源码里"第 N 行"没有意义（多个文件拼在一起），只回显片段
   const bad = calls.filter(x => !x.line.includes('opts.json'))
-    .map(x => `第 ${x.no} 行：${x.line.trim().slice(0, 90)}`)
+    .map(x => x.line.trim().slice(0, 90))
   assert.deepEqual(bad, [],
     `这些调用点没传机器模式标志（第二个参数），JSON 模式下会打散文、成功时还会污染 stdout：${bad.join(' / ')}`)
 })

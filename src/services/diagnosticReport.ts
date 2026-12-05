@@ -89,6 +89,59 @@ export function redactForReport(text: string): string {
 }
 
 /** 把输入翻成结论。返回按严重度排好序的清单（同级别保持发现顺序）。 */
+/**
+ * `sqlcipher3` 的安装提示**按平台给**——同一个包名在三个平台上完全不同的事：
+ *
+ * - Windows：有预编译轮子，`pip install sqlcipher3` 就完事（不需要自己编 OpenSSL）。
+ * - macOS：**没有**可用的预编译轮子（2026-12-05 真机实测 Ventura 13.7.8 + 系统 Python 3.9.6，
+ *   `sqlcipher3-binary` 报 No matching distribution），必须先 `brew install sqlcipher`
+ *   让它找到 `sqlcipher.h` 再编译，还需要 Command Line Tools。
+ * - Linux：同理要 `libsqlcipher-dev`；Debian/Ubuntu 新版还要绕 PEP 668。
+ *
+ * 写一条通用文案的代价：照着做的人卡在"找不到 sqlcipher.h"，而那句话看起来像是我们脚本坏了。
+ */
+export function sqlcipherInstallHint(platform: string = process.platform): string {
+  if (platform === 'darwin') {
+    // 两条都是 2026-12-05 真机（Ventura 13.7.8 + 系统 Python 3.9.6 + pip 21.2.4）实测：
+    // ① sqlcipher3 没有可用的预编译轮子，必须先有 C 库；② cryptography 最新版只有 sdist，
+    //    会去编译 Rust 然后失败——venv（新 pip）+ `cryptography==41.0.7`（abi3 轮子）才行。
+    return '先 `brew install sqlcipher`（macOS 没有 sqlcipher3 的预编译轮子，要自己编译，还需 Command Line Tools），'
+      + '再建 venv 装：`python3 -m venv ~/.weflow-venv && ~/.weflow-venv/bin/pip install sqlcipher3 html2text zstandard "cryptography==41.0.7"`。'
+      + '系统 Python 3.9 配老 pip 时装 cryptography 最新版会去编译 Rust 并失败；41.0.7 有 abi3 轮子，'
+      + '装了 Python 3.11+ 就不必 pin。'
+      // 2026-12-05 在 x86_64 Ventura 上实测：brew 官方安装脚本直接拒绝（"only supported on
+      // Apple Silicon"），tarball 又是废弃的 master 分支 ⇒ Intel Mac 得自己编 libsqlcipher。
+      + '（Intel Mac 上 Homebrew 安装脚本可能直接拒绝，需自己编 libsqlcipher，见 docs/MACOS.md）'
+  }
+  if (platform === 'linux') {
+    return '先 `sudo apt install libsqlcipher-dev`（或发行版对应包），再 `pip3 install --user sqlcipher3`；'
+      + '新版 Debian/Ubuntu 若报 externally-managed-environment，改用 `python3 -m venv`。'
+  }
+  return '运行 `pip install sqlcipher3`；Windows 上装的是预编译轮子，不需要自己编 OpenSSL。'
+}
+
+/**
+ * "还没初始化 / 没有密钥"时该做什么——**按平台**，与 `src/utils/unconfiguredHint.ts` 同一个事实基础。
+ *
+ * 为什么这条要单独抽：macOS 上 `init` 能发现目录与账号，但取密钥那一步必停
+ * （本平台没有自动提取）。报告里再写"运行 weflow-cli init，并保持微信已登录、不要退出"，
+ * 用户照做只会回到同一个结论页——而且"保持登录"这句在 macOS 上是反的（那条路要的是
+ * **退出再重新登录**才触发口令派生）。
+ */
+export function initAdvice(platform: string = process.platform): string {
+  if (platform === 'darwin') {
+    return 'macOS 没有自动提取：用 `weflow-cli capture-passphrase --write-config` 抓口令'
+      + '（lldb 断在 CCKeyDerivationPBKDF 上；微信带 Hardened Runtime，需在恢复模式临时 `csrutil disable`，'
+      + '抓的时候要在微信里**退出登录 → 重新登录**一次），或者从 Windows 机器复制 decryptKey 后 '
+      + '`weflow-cli config set decryptKey <64位密钥>`。'
+  }
+  if (platform === 'linux') {
+    return 'Linux 4.1.12.26+ 不再支持自动提取：用 `weflow-cli capture-passphrase --write-config`'
+      + ' 抓共享口令（需要在微信里退出登录 → 重新登录），或 `weflow-cli fav set-key --passphrase <64位hex>` 后重跑 `weflow-cli init`。'
+  }
+  return '运行 `weflow-cli init`，并保持微信已登录、不要退出。'
+}
+
 export function diagnose(input: DiagnosticInput): DiagnosticFinding[] {
   const out: DiagnosticFinding[] = []
   const required = input.dependencies.required || {}
@@ -105,7 +158,9 @@ export function diagnose(input: DiagnosticInput): DiagnosticFinding[] {
     out.push({
       level: 'blocker',
       title: '缺少 sqlcipher3（Python 装了，但解不了加密库）',
-      hint: '运行 `pip install sqlcipher3`；Windows 上装的是预编译轮子，不需要自己编 OpenSSL。',
+      // 用报告里记的平台，而不是当前进程的平台：贴到 issue 里的报告可能来自另一台机器，
+      // 那台机器该跑的命令与生成报告的这台不同。
+      hint: sqlcipherInstallHint(input.platform || process.platform),
     })
   }
 
@@ -122,7 +177,7 @@ export function diagnose(input: DiagnosticInput): DiagnosticFinding[] {
     out.push({
       level: 'blocker',
       title: '还没有初始化（配置里没有可用的数据目录/密钥）',
-      hint: '运行 `weflow-cli init`，并保持微信已登录、不要退出。',
+      hint: initAdvice(input.platform || process.platform),
     })
   } else if (!input.configuration.messageDatabase) {
     out.push({
@@ -136,7 +191,9 @@ export function diagnose(input: DiagnosticInput): DiagnosticFinding[] {
     out.push({
       level: 'blocker',
       title: '配置里没有任何数据库密钥/口令（读不出数据是必然的）',
-      hint: '运行 `weflow-cli init`；之前失败过就先 `weflow-cli config forget-keys --yes` 再重来。',
+      // 平台化的下一步 + 一条平台无关的兜底（这条对"上次 init 半途失败"的人仍然有效）
+      hint: initAdvice(input.platform || process.platform)
+        + ' 之前失败过就先 `weflow-cli config forget-keys --yes` 再重来。',
     })
   }
 

@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { parseRequirements, resolvePackages } from '../src/services/setupVenv.js'
+import { parseRequirements, planSetup, resolvePackages } from '../src/services/setupVenv.js'
 import { orderCandidates } from '../src/utils/python.js'
 
 /** Runs the real CLI with HOME redirected, so nothing touches the user's state. */
@@ -87,9 +87,19 @@ test('requirements parsing drops comments and blanks; substitution is platform-g
   assert.ok(!win.packages.includes('sqlcipher3'))
   assert.equal(win.substitutions.length, 1)
 
-  const linux = resolvePackages(names, 'linux')
-  assert.deepEqual(linux.packages, names)
-  assert.deepEqual(linux.substitutions, [])
+  // 非 Windows：pymem 是 Windows 专用（读进程内存），PyPI 上没有 darwin/linux 轮。
+  // 真机（2026-12-05，macOS）上 `setup --dry-run` 的清单里带着它——留着这条，
+  // 用户在 mac 上跑 setup 会整条失败（venv 建了一半、包一个没装上）。
+  for (const platform of ['linux', 'darwin']) {
+    const other = resolvePackages(names, platform)
+    assert.ok(!other.packages.includes('pymem'), `${platform} 上不该装 pymem`)
+    assert.deepEqual(other.packages, ['sqlcipher3', 'cryptography'])
+    assert.equal(other.substitutions.length, 1, '省略要写在计划里，不藏在背后')
+    assert.match(other.substitutions[0], /pymem/)
+  }
+
+  // 而 Windows 上 pymem 必须留在清单里（它是 Windows 提密钥那条路用的）
+  assert.ok(win.packages.includes('pymem'))
 })
 
 test('the managed venv is always the first python candidate once it exists', () => {
@@ -102,4 +112,19 @@ test('the managed venv is always the first python candidate once it exists', () 
   assert.deepEqual(orderCandidates(managed, [managed, 'python3']), [managed, 'python3'])
   // No managed venv: order unchanged.
   assert.deepEqual(orderCandidates(null, ['python3']), ['python3'])
+})
+
+test('setup 计划在 macOS 上带一条 brew 提醒（sqlcipher3 没有预编译轮子）', async () => {
+  // 真机实测：macOS 上 `pip install sqlcipher3` 会失败在"找不到 sqlcipher.h"，
+  // 而 setup 是一次性环境修复命令——让用户等两分钟再失败，比先提醒一句差。
+  const real = process.platform
+  Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true })
+  try {
+    const plan = await planSetup({})
+    assert.ok(plan.warnings.some(w => /brew install sqlcipher/.test(w)),
+      `macOS 的计划里要有 brew 提醒，实际: ${JSON.stringify(plan.warnings)}`)
+    assert.ok(plan.warnings.some(w => /brew install sqlcipher/.test(w)))
+  } finally {
+    Object.defineProperty(process, 'platform', { value: real, configurable: true })
+  }
 })

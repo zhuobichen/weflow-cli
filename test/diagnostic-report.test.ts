@@ -9,7 +9,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { diagnose, redactForReport, renderDiagnosticReport, type DiagnosticInput } from '../src/services/diagnosticReport.js'
+import { diagnose, initAdvice, redactForReport, renderDiagnosticReport, sqlcipherInstallHint, type DiagnosticInput } from '../src/services/diagnosticReport.js'
 
 const BASE: DiagnosticInput = {
   cliVersion: '9.9.9',
@@ -145,4 +145,86 @@ test('报告里不出现"是/否"以外的东西冒充密钥状态', () => {
   const report = renderDiagnosticReport(withPatch({ keys: { messageKeyConfigured: true, passphraseConfigured: false } }))
   assert.match(report, /数据库密钥已配置: 是/)
   assert.match(report, /全库口令已配置: 否/)
+})
+
+// ── sqlcipher3 的安装提示按平台给（2026-12-05 macOS 真机踩出来的）─────────────────
+//
+// 同一条 `pip install sqlcipher3` 在三个平台上完全不同：
+// Windows 有预编译轮子；macOS **没有**（实测 Ventura + Python 3.9.6，
+// `sqlcipher3-binary` 直接 No matching distribution），不先 brew 装 C 库就会卡在
+// "找不到 sqlcipher.h"——而那句报错看起来像是脚本的 bug。所以提示必须分平台。
+
+test('sqlcipher3 提示：Windows 直接 pip，不要求编译', () => {
+  const hint = sqlcipherInstallHint('win32')
+  assert.match(hint, /pip install sqlcipher3/)
+  assert.doesNotMatch(hint, /brew|apt/, 'Windows 上让人去 brew/apt 是无用指令')
+})
+
+test('sqlcipher3 提示：macOS 必须先 brew 装 sqlcipher（没有预编译轮子）', () => {
+  const hint = sqlcipherInstallHint('darwin')
+  assert.match(hint, /brew install sqlcipher/, 'macOS 上不给这条，用户会卡在找不到 sqlcipher.h')
+  assert.match(hint, /sqlcipher3/)
+  assert.doesNotMatch(hint, /^运行 `pip install sqlcipher3`/, '不能只给一条 pip 命令')
+})
+
+test('sqlcipher3 提示：macOS 还要给出 venv 与 cryptography 的 pin（真机实测）', () => {
+  const hint = sqlcipherInstallHint('darwin')
+  // 系统 Python 3.9 + pip 21.2.4 装 cryptography 最新版会去编译 Rust 然后失败；
+  // 只说 `brew + pip install` 的人照着做仍然装不上。
+  assert.match(hint, /venv/)
+  assert.match(hint, /cryptography==41\.0\.7/)
+})
+
+test('sqlcipher3 提示：Linux 指向发行版包而不是裸 pip', () => {
+  const hint = sqlcipherInstallHint('linux')
+  assert.match(hint, /libsqlcipher-dev/)
+})
+
+test('缺 sqlcipher3 时，报告里的建议用的是当前平台的提示', () => {
+  const findings = diagnose(withPatch({
+    platform: 'darwin',
+    dependencies: { required: { ...BASE.dependencies.required, sqlcipher3: false } },
+  }))
+  const finding = findings.find(f => f.title.includes('sqlcipher3'))
+  assert.ok(finding, '缺 sqlcipher3 必须有一条建议')
+  assert.match(finding!.hint, /brew install sqlcipher/)
+})
+
+// ── "还没初始化/没密钥"的下一步按平台给（macOS 上 init 必然停在密钥那一步）──────────
+//
+// 真机（2026-12-05）撞到的：report 结论写"运行 weflow-cli init，并保持微信已登录、不要退出"，
+// 而 macOS 上 init 会停在"本平台不走自动提取"，且那条路要的是**退出再重新登录**才触发口令派生。
+// 照报告做只会回到同一页结论。
+
+test('macOS 的初始化建议指向 capture-passphrase，并说清要退出重登', () => {
+  const hint = initAdvice('darwin')
+  assert.match(hint, /capture-passphrase/)
+  assert.match(hint, /csrutil disable/)
+  assert.match(hint, /重新登录/)
+  assert.doesNotMatch(hint, /保持微信已登录、不要退出/, '这句在 macOS 上是反的')
+})
+
+test('Linux 的初始化建议指向共享口令那条路', () => {
+  const hint = initAdvice('linux')
+  assert.match(hint, /capture-passphrase|set-key/)
+})
+
+test('Windows 保持原来的 init 建议', () => {
+  assert.match(initAdvice('win32'), /weflow-cli init/)
+})
+
+test('报告里"还没有初始化"用的也是平台化建议', () => {
+  const findings = diagnose(withPatch({
+    platform: 'darwin',
+    configuration: {
+      initialized: false,
+      messageDatabase: false,
+      momentsDatabase: false,
+      favoritesDatabase: false,
+      favoritesReady: false,
+    },
+  }))
+  const finding = findings.find(f => /还没有初始化/.test(f.title))
+  assert.ok(finding)
+  assert.match(finding!.hint, /capture-passphrase/)
 })

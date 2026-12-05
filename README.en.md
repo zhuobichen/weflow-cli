@@ -75,7 +75,7 @@ Install-time traps (PowerShell execution policy, a non-default data directory, t
 | Natural-language Q&A with evidence | ✅ | ❌ | ❌ |
 | Windows | ✅ | ✅ | ✅ |
 | Linux | ✅ verified | ❌ | ✅ |
-| macOS | ⚠️ unverified | ❌ | ✅ |
+| macOS | ⚠️ partly working | ❌ | ✅ |
 | GUI | ❌ | ✅ | ✅ |
 | License | MIT | GPL-3.0 | not declared |
 
@@ -87,7 +87,7 @@ Install-time traps (PowerShell execution policy, a non-default data directory, t
 | --- | --- | --- |
 | Windows 10/11 x64 | **4.1.15.56** | DB reads, export, daily report, favorites, Moments, MCP — all exercised for real |
 | Linux (Ubuntu 24.04) | **4.1.13.26** | `capture-passphrase` → 20 of 21 DBs passed validation → sessions/messages/daily report exercised |
-| macOS | unverified | Only that the code path does not depend on Windows; init needs credentials supplied by hand |
+| macOS (Ventura 13.7.8) | **4.2.1** | Data dir, account and version detection verified on a real machine; reading the database needs a key you supply; V2 image decryption is not yet calibrated for 4.2.1 |
 
 **Not verified**: other Linux distributions (Debian/Fedora/Arch untested), Windows on ARM, WeChat 4.2+. Do not assume those work — run `weflow-cli check`, it reports where it stopped.
 

@@ -58,6 +58,41 @@ weflow-cli is a local-first command-line tool and MCP server for user-authorized
     `xwechat_files/all_users/login/<wxid>/key_info.db` 是**明文 SQLite**（`LoginKeyInfoTable`，
     每行 180 字节 blob），但 blob 封装过，暂无解。详见 `docs/VERSION_METHODS.md` M-02/M-11/M-12/M-14/M-15。
 
+    **macOS 媒体导出的路径（2026-12-05，macOS Ventura 13.7.8 + 微信 4.2.1，真机实测）**：
+    `kvcomm` 在沙箱容器里 ——
+    `~/Library/Containers/com.tencent.xinWeChat/Data/Documents/app_data/{net,ilink}/kvcomm`；
+    真机上**只有 `net` 与 `ilink`，没有 `net_1`**（`net_1` 是 Windows 的分片命名）；
+    账号数据目录是 `xwechat_files/wxid_xxx_4c8e`（带 4 位十六进制后缀，密钥公式要用**去掉后缀**的）。
+    此前 `media_export` 与 `export_chat_html` 各自硬编码 `%APPDATA%\Tencent\xwechat`，macOS 上
+    UIN 候选恒为 0，而报错文案指向"客户端换了密钥推导"——把排查引到完全错误的方向（issue #21
+    的误诊来源）。现统一由 `scripts/_wxpaths.py` 按平台解析，`test/wechat_kvcomm_paths_test.py`
+    把两个平台的真实布局都钉成断言（含"缺 net_1 不算失败"这一条）。
+
+    **macOS 端到端实测（同一台机，2026-12-05）**——哪些能用、哪些不能，逐条记下来：
+
+    | 环节 | 结果 |
+    | --- | --- |
+    | 装 Node 24 + `npm install` 跑起 CLI | ✅ `capabilities` / `assistant status` / `capture-passphrase --help` 正常 |
+    | 微信版本 | ✅ 现在从 `/Applications/WeChat.app/Contents/Info.plist` 读（4.2.1），不再一律"未知" |
+    | `init` 数据目录 | ✅ 自动找到容器里的 `xwechat_files` |
+    | `init` 账号扫描 | ✅ 找到 1 个账号（`xwechat_files/wxid_*_4c8e`） |
+    | `init` 密钥 | ⚠ 只能走 `capture-passphrase`（lldb + 临时关 SIP）或从 Windows 复制；本平台没有自动提取 |
+    | `assistant` 守护进程 | ✅ status / start（pid 起来并存活）/ stop 全通 |
+    | MCP stdio 握手 | ✅ `mcp-entry.mjs` 回 `{"serverInfo":{"name":"weflow-mcp",...}}` |
+    | `setup --dry-run` | ✅ 计划里 `pymem` 已按平台省略、并提前提示 macOS 要先 `brew install sqlcipher` |
+    | `login-wechat --dry-run --json` / `skill list` / `plugin list` | ✅ 都是平台无关路径，逐条实跑正常 |
+    | **Intel Mac 装 sqlcipher3** | ❌ 这台 x86_64 Ventura 上：brew 官方安装脚本拒绝（"only supported on Apple Silicon"）、GitHub tarball 落在废弃的 `master` 分支、`git clone` 被 `Connection reset by peer` 打断，且该平台没有 `sqlcipher3` / `sqlcipher3-binary` 轮子 ⇒ 只能自己编 libsqlcipher。Apple Silicon 上 brew 这条路是通的 |
+    | `capture-passphrase` | ✅ 认出微信 4.2.1 与 pid；attach 被拒时准确提示"恢复模式临时 `csrutil disable`" |
+    | `daily --rss-feed ... --no-ai`（不碰本地库） | ✅ 整条管线跑完（真机上只差"当天没有文章"）——依赖按需导入后才成立 |
+    | `media-export` 找 kvcomm | ✅ 15 个 UIN 候选（真机 kvcomm 文件名里的数字） |
+    | `media-export` 解 `.dat` | ❌ 微信 4.2.1 的 `.dat` **格式仍是标准 V2**（`07 08 56 32 08 07`、aes_size=1024、xor_size 与文件长度逐字节吻合），但 15 个 UIN × 4 种 wxid 形式 × 3 种公式共 180 组都解不出图片魔数 ⇒ **格式没变，是密钥推导没标定**。脚本现在会把这句话直接说出来，不再让 mac 用户误以为数据坏了 |
+    | Python 依赖 | ⚠ 系统 3.9.6 自带 pip 太老：`sqlcipher3` 没有 macOS 轮子（要先 `brew install sqlcipher`），`cryptography` 最新版要 Rust 编译会失败（venv + `cryptography==41.0.7` 才有 abi3 轮子）。`check` / `init` / 诊断报告的提示已按平台改写 |
+
+    顺带修掉一个**只在旧 Python 上炸**的真 bug：`scripts/_utils.py` / `biz_daily.py` /
+    `sync_fav.py` / `compile_wiki.py` 用了 `X | Y` 注解却没有 `from __future__ import annotations`，
+    在 macOS 自带的 3.9 上 `import` 阶段就 `TypeError`（`media-export` 整个起不来）。
+    现在加 `test/py39_annotations_guard_test.py` 把这一类钉住。
+
     **已知限制（2026-11-26）：Linux 新登录不同步历史消息。** 同一账号在 Windows 本机有 4 个
     `message_*.db` 分片覆盖 2024-03 至今，而 Linux 服务器重新扫码后只有一个 `message_1.db`、
     最早消息 2026-11-04——库能解开、`check` 报 OK，但早期消息根本不在本地。这是数据源不全，

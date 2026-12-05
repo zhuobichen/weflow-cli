@@ -17,6 +17,8 @@
 所以要文章线产出概念页，**还得有一道"从文章里提炼概念"的步骤**（对话线已经有：
 `chat_notes.py` 产出的卡自带 `[[话题]]/[[人名]]`）。在那之前，本脚本只在对话线上有效。
 """
+from __future__ import annotations
+
 import sys, os, json, re, time, hashlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path

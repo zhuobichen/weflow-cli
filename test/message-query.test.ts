@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { collectMessagesInRange, emptyMessagesNote, looksLikeTalkerId } from '../src/services/messageQuery.js'
 import type { Message } from '../src/types.js'
 
@@ -66,8 +67,26 @@ test('只在"看起来是 ID、名单里又没有"时补一句话', () => {
   assert.match(note, /weflow-cli sessions/, '要给下一步，而不只是"没找到"')
 })
 
+
+/**
+ * 读「CLI 源码」的**全部**（入口 + `bin/commands/*.ts` + `bin/cliShared.ts`）。
+ *
+ * 为什么不是只读 `bin/weflow-cli.ts`：方向 3 把命令域一个个搬进了 `bin/commands/`，
+ * 只扫入口的守卫会在搬家后变成"扫不到 → 永远绿"（或者反过来报红）。这条函数是那批守卫的
+ * 统一入口，别再各自 readFileSync 一遍。
+ */
+function readCliSources(): string {
+  const root = join(process.cwd(), 'bin')
+  const files = [join(root, 'weflow-cli.ts'), join(root, 'cliShared.ts')]
+  for (const name of readdirSync(join(root, 'commands'))) {
+    if (name.endsWith('.ts')) files.push(join(root, 'commands', name))
+  }
+  return files.map(f => readFileSync(f, 'utf8')).join('\n')
+}
+
 test('接线守卫：这句话真的接在 messages 命令上，且没有改动 success 语义', () => {
-  const src = readFileSync(new URL('../bin/weflow-cli.ts', import.meta.url), 'utf8')
+  // 方向 3 之后 messages 命令在 bin/commands/messages.ts：这条守卫必须跟着扫域文件
+  const src = readCliSources()
   const start = src.indexOf(".command('messages <talker>')")
   assert.ok(start > 0, '找不到 messages 命令（命令改名了？那这条守卫要跟着改）')
   const block = src.slice(start, src.indexOf('.command(', start + 10))

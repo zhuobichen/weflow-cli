@@ -60,6 +60,7 @@ export function registerSetupCommands(program: Command): void {
           console.log(chalk.gray(`  创建者: ${plan.creator ?? '未找到可运行的 Python（先装 Python 3.10+）'}`))
           console.log(chalk.gray(`  安装: ${plan.packages.join(' ')}`))
           for (const sub of plan.substitutions) console.log(chalk.gray(`  替换: ${sub}`))
+          for (const warn of plan.warnings) console.log(chalk.yellow(`  ⚠ ${warn}`))
           console.log(chalk.gray('  网络请求: pip 访问 PyPI；不读聊天数据、不碰密钥\n'))
           return
         }

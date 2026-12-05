@@ -17,7 +17,8 @@ from collections import defaultdict, Counter
 try:
     from sqlcipher3 import dbapi2 as sqlcipher
 except ImportError:
-    emit({"error": "请安装: pip install sqlcipher3"}, ensure_ascii=True)
+    from _utils import sqlcipher_install_hint
+    emit({"error": sqlcipher_install_hint()}, ensure_ascii=True)
     sys.exit(1)
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))

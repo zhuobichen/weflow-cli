@@ -6743,3 +6743,38 @@ stderr 不当原因"（D-202 那一课：`Connection refused` 被「判断完成
 
 **边界.** 自动建索引只在 `ask` 且索引缺失时发生；已有索引不重建（`test/route_cards_cards_test.py`
 第二条钉住）。建索引失败不会静默——返回 `CARDS_BUILD_FAILED` 与原因。
+
+## D-222: `kvcomm` 目录按平台解析（Windows `%APPDATA%` / macOS 沙箱容器），且"缺 net_1"不算缺
+
+**Status:** Active
+
+`media_export`（解 V2 `.dat`）与 `export_chat_html`（V2 图片密钥）都要从 `kvcomm`
+文件名里取 UIN 候选，而两边原先各自硬编码了 Windows 的 `%APPDATA%\Tencent\xwechat`。
+2026-12-05 在**真机**（macOS Ventura 13.7.8 + 微信 4.2.1，容器 `com.tencent.xinWeChat`）上实测：
+
+```
+~/Library/Containers/com.tencent.xinWeChat/Data/Documents/
+    app_data/net/kvcomm/       ← 存在（key_*.statistic / config.ini）
+    app_data/ilink/kvcomm/     ← 存在（config.ini / new_strategy_file_kv）
+    app_data/net_1/kvcomm/     ← **不存在**
+    xwechat_files/wxid_xxx_4c8e/  ← 账号目录（4 位十六进制后缀）
+```
+
+**Decision.** 路径发现收敛到 `scripts/_wxpaths.py` 一处，按 `sys.platform` 给根目录，
+再**扫一层子目录找 `kvcomm`**（不靠平台名硬猜，用户在非常规分片 `net_2` 上装也能发现）；
+`net` / `net_1` / `ilink` 只作字面候选，**缺哪个都不算失败**。
+
+**Reason.** 路径错的失败形态很坏：`_kvcomm_dirs()` 只是返回几条不存在的路径，候选数为 0，
+最后报的是"可能客户端换了密钥推导"——排查方向被引到算法上，而真实原因是目录根本没找对
+（issue #21 就是这么被误诊的）。这类"错得很安静"的路径假设必须由测试钉住。
+
+**Alternatives considered.**
+- 只给 macOS 加一段 `if sys.platform == 'darwin'`：两个脚本各写一份，下次改还是两处漏一处。
+- 把 `net_1` 当必需：Windows 才有的分片命名，写死会让 mac/Linux 的候选看起来永远缺一项。
+- 依赖 `APPDATA` 为空时退回 `$HOME/Tencent/xwechat`：这是 Linux 布局，macOS 上恒为空，
+  等于用一个"看起来有兜底"的分支掩盖了真问题。
+
+**边界.** 这里只解决"路径找对"；UIN 仍需用缩略图解码标定（`media_export.calibrate`），
+`export_chat_html` 也仍要求能验证出密钥才使用。`test/wechat_kvcomm_paths_test.py` 钉住：
+两个平台的根目录、缺 `net_1` 不算失败、扫描能发现未知分片、`only_existing`/`first_kvcomm_dir`
+只返回真实存在的目录、以及两个调用方**确实**走同一份解析（否则测试全绿而线上仍是旧路径）。

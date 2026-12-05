@@ -35,6 +35,8 @@ export interface SetupPlan {
   packages: string[]
   /** 替换说明，如 `sqlcipher3 -> sqlcipher3-binary (Windows 预编译轮)` */
   substitutions: string[]
+  /** 装之前就该知道的事（例如 macOS 上 sqlcipher3 必须先有 brew 的 C 库） */
+  warnings: string[]
   createsUnder: '~/.weflow-cli/venv'
   network: true
 }
@@ -63,9 +65,22 @@ export function parseRequirements(text: string): string[] {
     .filter(line => line && !line.startsWith('#'))
 }
 
-/** win32 下把源码包换成预编译轮；其余平台原样。 */
+/**
+ * 按平台调整安装清单：
+ * - win32：把 `sqlcipher3` 换成预编译轮 `sqlcipher3-wheels`（import 名相同）；
+ * - 非 win32：**去掉 Windows 专用包**（`pymem` 是读进程内存的 Windows 库，
+ *   PyPI 上没有 darwin/linux 轮，留着会让整条 `setup` 直接失败）。
+ *
+ * 为什么这条必须显式做、不能"装的时候自然失败"：`setup` 是一次性的环境修复命令，
+ * 它失败时用户的处境比之前更差（venv 建了一半、包没装上）。真机（2026-12-05，
+ * macOS Ventura）上 `setup --dry-run` 的清单里确实带着 pymem。
+ */
 export function resolvePackages(names: string[], platform: string): { packages: string[]; substitutions: string[] } {
-  if (platform !== 'win32') return { packages: [...names], substitutions: [] }
+  const WINDOWS_ONLY = ['pymem']
+  const dropped = platform === 'win32' ? [] : names.filter(n => WINDOWS_ONLY.includes(n))
+  const kept = names.filter(n => !dropped.includes(n))
+  const dropNotes = dropped.map(n => `${n} 已省略（Windows 专用：读进程内存，本平台用不到）`)
+  if (platform !== 'win32') return { packages: kept, substitutions: dropNotes }
   // Windows 上的预编译轮是 `sqlcipher3-wheels`（cp310+ 的 win32/amd64/arm64 都有）。
   // `sqlcipher3-binary` 只有 Linux/macOS 轮——CI 的 ubuntu 能装它，Windows 上
   // pip 直接报 "No matching distribution"（2026-10-23 实测）。
@@ -73,7 +88,7 @@ export function resolvePackages(names: string[], platform: string): { packages: 
   const substitutions = packages.some(p => p === 'sqlcipher3-wheels') && names.some(n => n === 'sqlcipher3')
     ? ['sqlcipher3 -> sqlcipher3-wheels (Windows 预编译轮，import 名相同；源码包要 OpenSSL 头文件 + MSVC)']
     : []
-  return { packages, substitutions }
+  return { packages, substitutions: [...dropNotes, ...substitutions] }
 }
 
 /**
@@ -116,9 +131,23 @@ export async function planSetup(opts: {
     ? join(VENV_DIR, 'Scripts', 'python.exe')
     : join(VENV_DIR, 'bin', 'python')
 
+  const warnings: string[] = []
+  if (packages.includes('sqlcipher3')) {
+    // 真机（2026-12-05，macOS Ventura + 系统 Python 3.9）实测：`sqlcipher3` 在 macOS
+    // 没有任何可装的轮子，必须先有 brew 的 C 库，否则这一条 pip 会以"找不到 sqlcipher.h"
+    // 失败，而整条 setup 也就停在那里。装之前就提醒，比让他等两分钟再失败好。
+    if (process.platform === 'darwin') {
+      warnings.push('macOS 装 sqlcipher3 前要先 `brew install sqlcipher`（没有预编译轮子；还需 Command Line Tools），'
+        + '否则这一条会失败')
+    } else if (process.platform === 'linux') {
+      warnings.push('Linux 装 sqlcipher3 前要先 `sudo apt install libsqlcipher-dev`（或发行版对应包），否则这一条会失败')
+    }
+  }
+
   return {
     venvDir: VENV_DIR,
     venvPython,
+    warnings,
     creator,
     recreate: !!opts.recreate,
     requirementFiles: files,

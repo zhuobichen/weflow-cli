@@ -12,6 +12,7 @@
     README.md          # 总索引
     <公众号>-<标题>.md  # 每篇文章
 """
+from __future__ import annotations
 
 import sys
 import os
@@ -35,11 +36,11 @@ from _utils import (call_deepseek, load_config, decrypt_lock, get_api_key,
                     excluded_topics, record_source_topics, load_source_topics,
                     source_prior_candidates, source_topics_path)
 
-try:
-    from sqlcipher3 import dbapi2 as sqlcipher
-except ImportError:
-    print("请安装: pip install sqlcipher3")
-    sys.exit(1)
+# sqlcipher3 **只**在需要读本地库那一步 import（见 `_session_publish_days()`）。
+# 为什么要延迟：`daily --rss-feed ...` 是完全不碰微信库的路径，而它在 macOS 上曾因为
+# 这条顶层 import 直接退出——真机（Ventura + 系统 Python 3.9）实测：sqlcipher3 没有 macOS
+# 预编译轮子，用户按提示装完 brew 之前，连"只抓 RSS 出日报"都跑不了。纯网络管线不该被
+# 一个它用不到的本地库依赖挡住。
 
 # scrapling 按需导入（仅在 fetch_article fallback 时需要）
 # 完整安装: pip install scrapling html2text playwright
@@ -216,6 +217,12 @@ def session_activity(config, biz_db_path, days=3):
     import nt_common
     from _utils import decrypt_lock
     import os
+    try:
+        # 延迟导入：没有 sqlcipher3 时这段只是"读不到公众号上次推送时间"，
+        # 不该让整份日报失败（这一函数本来就是诊断性信息，读不到就返回 {}）。
+        from sqlcipher3 import dbapi2 as sqlcipher
+    except ImportError:
+        return {}
     try:
         pass_enc = str(config.get('favPassphrase', '') or config.get('decryptKey', ''))
         if not pass_enc:

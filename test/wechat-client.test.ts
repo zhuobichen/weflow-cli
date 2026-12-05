@@ -19,7 +19,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import {
-  classifyVersionDirs, clientVersionToken, crashSummary, detectWechatClient,
+  classifyVersionDirs, clientVersionToken, crashSummary, detectMacClient, detectWechatClient,
+  macWechatAppPaths, parseBundleVersion,
   parseProcessRows, parseViewFiltered, PS_LIST, PS_VIEW_FILTERED, summarize,
   updateDataCaveats, userLibDir, versionDirsUnder, wechatFilesPath, xwechatRoot,
 } from '../src/services/wechatClient.js'
@@ -295,4 +296,91 @@ test('xwechat 根从 APPDATA 推；没有 APPDATA 就返回 null（不猜）', (
   // 用**空串**表达"没有 APPDATA"：传 `undefined` 会命中默认参数（拿真的环境变量），
   // 那是这个函数想要的行为，但它测不出"没有 APPDATA"这一支。
   assert.equal(xwechatRoot(''), null)
+})
+
+// ── macOS：版本从 app bundle 的 Info.plist 读（2026-12-05 真机 Ventura + WeChat.app 4.2.1）──
+//
+// 这条分支原先一律返回"macOS 上不做版本探测"，而 `init` 的步骤 0/3 于是永远报"未知"。
+// macOS 其实**有**一个不需要权限、不需要 SIP 关闭的版本来源：app bundle 自己声明的
+// `CFBundleShortVersionString`。下面钉住三点：读得到就用、读不到就诚实报未知、
+// 以及"进程在不在跑"不影响版本结论（两者是独立观测）。
+
+test('parseBundleVersion：只认版本号形状，别的一律 null（不猜）', () => {
+  assert.equal(parseBundleVersion('4.2.1\n'), '4.2.1')
+  assert.equal(parseBundleVersion('  4.2.1.7 '), '4.2.1.7')
+  // defaults 读不到时会把路径打出来，那不能当成版本
+  assert.equal(parseBundleVersion('The domain/default pair of (/Applications/WeChat.app) does not exist'), null)
+  assert.equal(parseBundleVersion(''), null)
+})
+
+test('macWechatAppPaths：官方名 / 中文名 / 用户目录都列，且不重复', () => {
+  const paths = macWechatAppPaths('/Users/example')
+  assert.ok(paths.includes('/Applications/WeChat.app'))
+  assert.ok(paths.includes('/Applications/微信.app'), '中文包名也要看，少一条就是那类用户"找不到"')
+  // 用 join 而不是字面 POSIX 路径：这条测试在 Windows 上也会跑，字面量会因为分隔符报红
+  assert.ok(paths.includes(join('/Users/example', 'Applications', 'WeChat.app')))
+  assert.equal(new Set(paths).size, paths.length)
+})
+
+test('detectMacClient：从 Info.plist 取到版本，并说明来源', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'wf-mac-app-'))
+  const app = join(dir, 'WeChat.app')
+  mkdirSync(join(app, 'Contents'), { recursive: true })
+  writeFileSync(join(app, 'Contents', 'Info.plist'), '<plist/>')
+  const calls: string[] = []
+  try {
+    const facts = await detectMacClient(async (file, args) => {
+      calls.push(`${file} ${args.join(' ')}`)
+      if (file === 'defaults') return '4.2.1\n'
+      if (file === 'pgrep') return ''           // 有输出 = 进程在
+      throw new Error('unexpected ' + file)
+    }, [app])
+    assert.equal(facts.version, '4.2.1')
+    assert.equal(facts.running, true)
+    assert.match(facts.note, /Info\.plist/)
+    assert.ok(calls.some(c => c.startsWith('defaults read')), '必须真的去读 Info.plist')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('detectMacClient：读不到版本时诚实报未知，且和"没在跑"是两件事', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'wf-mac-app-'))
+  const app = join(dir, 'WeChat.app')
+  mkdirSync(join(app, 'Contents'), { recursive: true })
+  writeFileSync(join(app, 'Contents', 'Info.plist'), '<plist/>')
+  try {
+    const facts = await detectMacClient(async (file) => {
+      if (file === 'defaults') throw new Error('The domain/default pair does not exist')
+      if (file === 'pgrep') return '1234\n'      // 进程在跑
+      throw new Error('unexpected ' + file)
+    }, [app])
+    assert.equal(facts.version, null)
+    assert.equal(facts.running, true, '进程在跑这件事必须照实说')
+    assert.match(facts.note, /在跑.*读不到|读不到.*在跑/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('detectMacClient：没有 app bundle 时说"没找到"，不假装客户端没运行', async () => {
+  const facts = await detectMacClient(async (file) => {
+    if (file === 'pgrep') throw new Error('no match')
+    throw new Error('不该被调用：没有 plist 就不该读它')
+  }, ['/nonexistent/WeChat.app'])
+  assert.equal(facts.version, null)
+  assert.equal(facts.running, false)
+  assert.match(facts.note, /没找到/)
+})
+
+test('detectWechatClient：darwin 走 detectMacClient，不再是"不做版本探测"', async () => {
+  const real = process.platform
+  Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true })
+  try {
+    const facts = await detectWechatClient(async () => { throw new Error('不该用 PowerShell') })
+    assert.doesNotMatch(facts.note, /不做版本探测/, 'macOS 已经有观测点，这句话现在是错的')
+    assert.ok(facts.note.length > 0, '必须给出为什么未知')
+  } finally {
+    Object.defineProperty(process, 'platform', { value: real, configurable: true })
+  }
 })

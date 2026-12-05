@@ -522,9 +522,13 @@ export function detectLinuxClient(homeDir: string = homedir()): WechatClientFact
   return facts
 }
 
-export async function detectWechatClient(run: PowershellRunner = defaultRunner): Promise<WechatClientFacts> {
+/**
+ * 一份「什么都没观测到」的画像。Windows / macOS 两条探测共用，避免两边字段各自漂移
+ * （多一个字段就要改两处、漏一处就是 `undefined` 混进报告）。
+ */
+function emptyFacts(): WechatClientFacts {
   const root = xwechatRoot()
-  const nothing: WechatClientFacts = {
+  return {
     running: false, viewFiltered: false,
     loadedDirs: [], version: null, note: '', unusableVersionDirs: [],
     versionTokens: [],
@@ -532,13 +536,94 @@ export async function detectWechatClient(run: PowershellRunner = defaultRunner):
     crashRecords: { dir: root ? join(root, 'crashinfo') : '', reports: 0, records: 0, newest: null },
     caveats: [],
   }
+}
+
+/**
+ * macOS 上「微信在不在跑、版本是多少」。
+ *
+ * 与 Windows/Linux 的区别是**观测点不同**，不是"做不到"：
+ * - **版本**：macOS 的 app bundle 自带 `Contents/Info.plist` 的 `CFBundleShortVersionString`，
+ *   这是客户端自己声明的版本，读它**不需要连接进程、也不需要 SIP 关闭**。
+ *   （真机核对：Ventura 13.7.8 + /Applications/WeChat.app → 4.2.1）
+ * - **运行状态**：`pgrep -f WeChat.app/Contents/MacOS/WeChat`。
+ *
+ * 为什么不能沿用 Windows 那条：那边靠 `Win32_Process` 的命令行与 `Weixin.dll` 模块表，
+ * macOS 两个都没有。为什么不能沿用 Linux 的 `uh.dat`：那是 Linux 客户端自己的文件。
+ *
+ * 都取不到时报**未知**并说明原因，不拿"磁盘上装着微信"推断"版本就是这个"。
+ */
+export type MacRunner = (file: string, args: string[]) => Promise<string>
+
+const defaultMacRunner: MacRunner = async (file, args) => {
+  const { stdout } = await execFileAsync(file, args, { timeout: 5000, windowsHide: true })
+  return String(stdout)
+}
+
+/** macOS 微信 app bundle 的候选位置（官方 / 中文名 / 用户目录）。 */
+export function macWechatAppPaths(home = homedir()): string[] {
+  return [
+    '/Applications/WeChat.app',
+    '/Applications/微信.app',
+    join(home, 'Applications', 'WeChat.app'),
+  ]
+}
+
+/** `defaults read <plist> CFBundleShortVersionString` 的输出 → 版本号；不像版本就 null（**不猜**）。 */
+export function parseBundleVersion(output: string): string | null {
+  const text = String(output || '').trim()
+  return VERSION_DIR.test(text) ? text : null
+}
+
+export async function detectMacClient(
+  run: MacRunner = defaultMacRunner,
+  appPaths: string[] = macWechatAppPaths(),
+): Promise<WechatClientFacts> {
+  const facts = emptyFacts()
+  let source = ''
+
+  for (const app of appPaths) {
+    const plist = join(app, 'Contents', 'Info.plist')
+    if (!existsSync(plist)) continue
+    try {
+      const version = parseBundleVersion(await run('defaults', ['read', plist, 'CFBundleShortVersionString']))
+      if (version) {
+        facts.version = version
+        source = app
+        break
+      }
+    } catch {
+      // 这个候选读不出来就换下一个；全读不到最后会落进"未知"分支
+    }
+  }
+
+  try {
+    await run('pgrep', ['-f', 'WeChat.app/Contents/MacOS/WeChat'])
+    facts.running = true
+  } catch {
+    facts.running = false
+  }
+
+  facts.note = facts.version
+    ? `版本取自 ${source} 的 Info.plist（macOS 没有 WMI/模块表可查）`
+    : facts.running
+      ? '客户端在跑，但读不到 app bundle 里声明的版本 ⇒ 版本未知'
+      : '没找到 /Applications 下的微信 app bundle ⇒ 版本未知'
+  return facts
+}
+
+export async function detectWechatClient(run: PowershellRunner = defaultRunner): Promise<WechatClientFacts> {
+  const nothing = emptyFacts()
   if (process.platform === 'linux') {
     // Linux 有自己的两条观测（/proc + uh.dat），不再一律报“未知”。
     // macOS 仍只有“未知”：那里连数据目录都要用户自己给，没有可复用的记录。
     return detectLinuxClient()
   }
+  if (process.platform === 'darwin') {
+    // macOS 有自己的观测（app bundle 的 Info.plist），不再一律报"未知"。
+    return detectMacClient()
+  }
   if (process.platform !== 'win32') {
-    return { ...nothing, note: `macOS 上不做版本探测（当前平台 ${process.platform}）` }
+    return { ...nothing, note: `不认识的平台不做版本探测（当前平台 ${process.platform}）` }
   }
   let raw = ''
   try {

@@ -9,6 +9,7 @@
 .fav_state.json 格式: ["AI/文章1.md", "学术/文章2.md", ...]
 与 HTML localStorage 的 weflow_fav_{date} 格式一致。
 """
+from __future__ import annotations
 
 import sys, os, json, re
 from pathlib import Path

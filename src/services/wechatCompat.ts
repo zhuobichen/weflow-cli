@@ -98,7 +98,7 @@ export function describeUnknownVersionReason(options: {
   }
   if (platform !== 'win32') {
     return {
-      reason: `未知（没找到客户端版本记录；Windows 读进程，Linux 读 ~/.xwechat/uh/uh.dat）`,
+      reason: `未知（没找到客户端版本记录；Windows 读进程，Linux 读 ~/.xwechat/uh/uh.dat，macOS 读 app bundle 的 Info.plist）`,
       compatReason: '没找到客户端版本记录，无法判定；这不代表客户端没运行',
     }
   }

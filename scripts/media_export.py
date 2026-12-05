@@ -30,9 +30,11 @@ XOR key = UIN & 0xFF
 1. `wxid` 是账号 wxid **去掉目录后缀**。账号目录名是 `wxid_mgnjdl8034eh22_4c8e`，
    而公式里要用 `wxid_mgnjdl8034eh22`——带上 `_4c8e` 时 12 个 UIN 候选全部解不出来，
    去掉之后一次命中（6/6 样本）。
-2. `UIN` 不写在配置里，它是 `%APPDATA%\\Tencent\\xwechat\\{net,net_1}\\kvcomm\\` 下
-   那些 `key_*` / `*_input.statistic` **文件名里的数字**之一（同一目录里有好几个，
-   多数是版本号/时间戳）。
+2. `UIN` 不写在配置里，它是 kvcomm 目录下那些 `key_*` / `*_input.statistic`
+   **文件名里的数字**之一（同一目录里有好几个，多数是版本号/时间戳）。
+   kvcomm 的位置**按平台不同**（Windows `%APPDATA%\\Tencent\\xwechat\\{net,net_1}\\kvcomm`；
+   macOS `~/Library/Containers/com.tencent.xinWeChat/Data/Documents/app_data/{net,ilink}/kvcomm`），
+   统一由 `_wxpaths.py` 解析——见那里的模块注释（issue #21）。
 
 所以这里不"猜"UIN：把候选全试一遍，用**缩略图（`_t`）解码后的魔数**当判据
 （缩略图是明文 JPEG/PNG；原图可能是 WxAM，见下）。判据为 0 就明确报错，
@@ -72,6 +74,7 @@ except Exception:  # noqa: BLE001 - 老解释器没有 reconfigure 就维持原�
     pass
 
 from _utils import load_config, output_root  # noqa: E402
+from _wxpaths import kvcomm_dirs  # noqa: E402
 from _cli import emit  # 方向 4：统一信封（排版与 ensure_ascii 保持原样）
 
 V2_MAGIC = b'\x07\x08V2\x08\x07'
@@ -276,9 +279,12 @@ def calibrate(samples: list[pathlib.Path], cands: list[int], wxids: list[str]) -
 
 
 def _kvcomm_dirs() -> list[pathlib.Path]:
-    import os
-    base = pathlib.Path(os.environ.get('APPDATA') or pathlib.Path.home()) / 'Tencent' / 'xwechat'
-    return [base / 'net' / 'kvcomm', base / 'net_1' / 'kvcomm', base / 'ilink' / 'kvcomm']
+    """候选 kvcomm 目录（平台差异与真机布局见 `_wxpaths.py` 的模块注释）。
+
+    这一条原先是硬编码的 `%APPDATA%\\Tencent\\xwechat`，macOS 上必然 0 个候选——
+    issue #21 的"密钥解不开"就是这么来的。
+    """
+    return kvcomm_dirs()
 
 
 def _months_between(since: str | None, until: str | None) -> set[str] | None:
@@ -342,6 +348,14 @@ def main() -> int:
         print('  [ERROR] 解不开任何样本：UIN 候选 %d 个、wxid 变体 %s 都试过了。'
               % (len(cands), wxid_variants(wxid)))
         print('          可能客户端换了密钥推导（格式仍是 V2）。不要硬试，先更新本脚本的标定。')
+        if sys.platform == 'darwin':
+            # 2026-12-05 真机：macOS Ventura + 微信 4.2.1 上，头/尺寸仍是标准 V2
+            # （07 08 56 32 08 07、aes_size=1024、xor_size 与文件长度逐字节吻合），
+            # 但 15 个 UIN 候选 × 4 种 wxid 形式 × 3 种公式（180 组）都解不出图片魔数。
+            # 也就是说：**格式没变，是密钥推导没标定**。把这句话说出来，
+            # 免得 mac 用户以为是自己数据坏了、或以为脚本能解只是配置错。
+            print('          注意：当前是 macOS——本项目的 V2 密钥标定只在 Windows/Linux 上做过；')
+            print('          macOS 微信 4.2.1 实测格式仍是 V2，但用本脚本的公式解不开（issue #21 待续）。')
         return 1
     if calib:
         print(f'  密钥标定: UIN={calib[0]} wxid={calib[1]}')
