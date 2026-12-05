@@ -44,7 +44,8 @@ import { registerDailyServerCommands } from './commands/daily_server.js'
 import { registerExtrasCommands } from './commands/extras.js'
 import { resolvePackageRoot, openLocalUrl, pythonProcessEnv,
          startDetachedDailyReader, defaultDailyDate, resolveTalker, resolveTalkerQuiet,
-         runOneExport } from './cliShared.js'
+         runOneExport,
+         installPromptCancelGuard} from './cliShared.js'
 import { registerSyncCommands } from './commands/sync.js'
 import { registerFavCommands } from './commands/fav.js'
 import { registerImportqchatCommands } from './commands/importQchat.js'
@@ -103,6 +104,9 @@ import { detectWechatClient, reportedDataDirs, samePath } from '../src/services/
 import { WECHAT_VERIFIED, compareWechatVersions, describeCompatVerdict, describeUnknownVersionReason } from '../src/services/wechatCompat.js'
 import { platformCapabilities } from '../src/services/platformSupport.js'
 import { AGENT_VERSION } from '../src/services/agentVersion.js'
+
+// 交互提示被取消（Ctrl+C / stdin 不是终端）时给一句话而不是整段堆栈，见 cliShared.isPromptCancel
+installPromptCancelGuard()
 
 const program = new Command()
 

@@ -227,3 +227,61 @@ export async function runOneExport(
   }
   return { result, zip }
 }
+
+/**
+ * 交互提示被"取消"时的统一处理。
+ *
+ * 真机上（macOS，2026-12-05）撞到过：在 `vault init` 的 `(y/N)` 上按 **Ctrl+C**，
+ * 屏幕上是**一整段 Node 堆栈**——
+ *
+ *     ExitPromptError: User force closed the prompt with SIGINT
+ *         at .../@inquirer/core/dist/lib/create-prompt.js:113
+ *
+ * 而不是一句"已取消"。原因：`inquirer` 把 Ctrl+C 当成一个 rejected promise，
+ * 而大多数命令没有接这个 rejection。同一类问题在"stdin 不是终端"时也会出现
+ * （管道 / 计划任务）：`login_wechat` 早前单独处理过，其余命令没有。
+ *
+ * 这里把判定收敛成一个函数，并在 CLI 入口装一道全局兜底：**只**接管提示取消，
+ * 其它异常照旧打印完整堆栈后退出（与 Node 默认行为一致，不吞真实崩溃）。
+ */
+export function isPromptCancel(error: unknown): boolean {
+  const err = error as { name?: string; message?: string; code?: string } | null | undefined
+  if (!err) return false
+  if (err.name === 'ExitPromptError') return true
+  if (err.code === 'ERR_USE_AFTER_CLOSE') return true
+  const msg = String(err.message ?? '')
+  // 三种都见过：Ctrl+C（SIGINT）、stdin 关闭（EOF）、以及 `close` 事件
+  return /force closed the prompt/i.test(msg) || /prompt (?:was )?closed/i.test(msg)
+}
+
+/** 取消时的退出码：130 = 被 SIGINT 中止，是 shell 惯例 */
+export const PROMPT_CANCEL_EXIT_CODE = 130
+
+/** 取消时给用户的那句话（不含堆栈） */
+export function promptCancelNotice(): string {
+  return '已取消，未做任何改动。'
+}
+
+/**
+ * 装一道全局兜底：提示被取消 → 一句"已取消" + 退出码 130；其它异常 → 原样打印堆栈后退出 1。
+ *
+ * 幂等：重复调用只装一次（测试里会多次 import 同一个入口）。
+ */
+let promptGuardInstalled = false
+export function installPromptCancelGuard(): void {
+  if (promptGuardInstalled) return
+  promptGuardInstalled = true
+  const handle = (error: unknown): void => {
+    if (isPromptCancel(error)) {
+      process.stdout.write(`\n${promptCancelNotice()}\n`)
+      process.exit(PROMPT_CANCEL_EXIT_CODE)
+    }
+    // 不是取消：把真实错误完整交出去，**不要**在这里包装或吞掉
+    const err = error as Error | undefined
+    if (err?.stack) process.stderr.write(`${err.stack}\n`)
+    else process.stderr.write(`${String(error)}\n`)
+    process.exit(1)
+  }
+  process.on('uncaughtException', handle)
+  process.on('unhandledRejection', handle)
+}

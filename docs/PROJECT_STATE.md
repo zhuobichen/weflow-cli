@@ -83,6 +83,7 @@ weflow-cli is a local-first command-line tool and MCP server for user-authorized
     | `login-wechat --dry-run --json` / `skill list` / `plugin list` | ✅ 都是平台无关路径，逐条实跑正常 |
     | `daily-server`（本地日报阅读器） | ✅ 真机跑通：`--yes --json` 后台起服务（`started:true`）→ `--status` 报 `running:true` → HTTP 200 → `pkill` 后 `running:false`（无残留）。顺带修了前台路径的**顺序 bug**：`--open` 原来在 `spawn` 之前就打开浏览器，浏览器必然拿到"无法连接"（`--json` 那条路反而是对的） |
     | `panel` | ✅ 真机端到端跑通：`panel --yes` 起守护进程 → 换一次性口令 → 用系统默认浏览器（Safari）打开，页面正常渲染（HTTP 200 / `<title>第二大脑</title>`）。探测器补了 darwin 的 `.app/Contents/MacOS/*` 候选；没有 Electron/Chromium 时改走系统浏览器，并说明口令 60 秒过期 |
+    | 交互提示被取消（Ctrl+C） | ✅ 真机修好并验证：`vault init` 的 `(y/N)` 上按 Ctrl+C，以前是一整段 `ExitPromptError … at @inquirer/core/...` 堆栈，现在是「已取消，未做任何改动。」+ 退出码 130。判定收敛到 `cliShared.isPromptCancel()`，入口装一次全局兜底（只接管提示取消，其它异常照旧打印完整堆栈） |
     | `wiki lint` / `vault --help` | ✅ 真机跑通：`wiki lint` 在空知识库上输出「概念页 0 张 … ✓ 没有需要修的问题」、退出码 0；`vault` 的子命令表正常（`--path` 不是 `--dir`） |
     | 虚拟机重开流程 | ✅ 记进 `docs/MACOS.md`（`subst W:` → `launch_qemu.py` → 等 QMP/桌面 → 登录；登录后窗口与微信登录态都保留） |
     | `capabilities --json` 的 `platform` 段 | ✅ 真机输出正确：`platform: darwin / manualKey: true`，`dbkey` 与进程内存扫描 `unavailable`、图片解密 `not-calibrated`、`capture-passphrase` 与 `setup` `available`。三态分开是为了让 AI 不把"尚未标定"当成"平台不支持" |

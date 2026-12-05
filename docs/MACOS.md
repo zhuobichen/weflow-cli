@@ -88,6 +88,7 @@ xcode-select --install     # 提供 lldb
    macOS 要先 `brew install sqlcipher` 才能装 sqlcipher3
 ✅ `daily-server`：真机起得来、能查状态、HTTP 200、停掉后状态回到 false；
    `--open` 也验过（Safari 打开到阅读器页面）——顺带修了"先开浏览器再起服务"的顺序 bug
+✅ 交互提示按 Ctrl+C：一句话「已取消，未做任何改动。」+ 退出码 130（以前是整段 Node 堆栈）
 ✅ `capabilities --json` 的 `platform` 段：`darwin / manualKey: true`，逐条列出
    `dbkey`（unavailable）、`dbkey --scan`（unavailable）、`media-export`（**not-calibrated**）、
    进程内存扫描（unavailable）、`capture-passphrase` / `setup`（available）
