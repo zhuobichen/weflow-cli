@@ -18,7 +18,10 @@ purpose** - a hand-written "latest is X" is exactly the claim that goes stale he
 
 All notable user-facing changes are recorded here. This project follows [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 1.27.0
+
+> 验证过的微信：沿用上一版 `4.1.15.56`（Windows 侧未变）；本版新增的 macOS 读库路径首次在 **微信 4.2.1 / macOS 13.7.8** 上实读到数据
+> （`sessions` 返回真实会话、`messages` 取到消息，20/21 个库通过首页 HMAC 校验）。
 
 - **macOS 支持读本地库了（Windows / Linux / macOS 三端齐平）。** 新增
   `weflow-cli dbkey --scan-macos --save`：一次扫描拿到每个库的密钥（写进 `dbKeyMap`），
@@ -28,6 +31,7 @@ All notable user-facing changes are recorded here. This project follows [Semanti
   `check --report` 会按平台提示。详见 `docs/MACOS.md`。
 - 同时修掉一处"扫到密钥却仍报未配置"：`sessions` 的版本探测与 NT 连接条件现在接受
   `dbKeyMap` 作为凭据（此前只认 `decryptKey`）。
+- **修复 macOS 上 `media-export` 解不开图（#21）**：`kvcomm` 目录不再写死 Windows 路径，按平台解析 macOS 容器内的 `app_data/{net,ilink}/kvcomm`；同时 `wxid_variants` 不再只认 `wxid_` 开头的账号目录，自定义微信号目录（`<账号标识>_<4位十六进制>`）也能生成去后缀的候选。
 
 - **新增 `scripts/pay_bill.py`：微信支付账单 → 消费报告（离线、只读）。** 账单从
   「微信 → 我 → 服务 → 钱包 → 账单 → 下载账单 → 用于个人对账」导出（.xlsx）。脚本按

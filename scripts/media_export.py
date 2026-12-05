@@ -109,14 +109,25 @@ def find_uin_candidates(kvcomm_dirs: list[pathlib.Path]) -> list[int]:
     return sorted(seen)
 
 
-def wxid_variants(wxid: str) -> list[str]:
-    """wxid 的候选写法：原样、以及去掉末尾 `_xxxx` 目录后缀。
+_DIR_SUFFIX = re.compile(r'^(.+)_[0-9a-f]{4}$')
 
-    实测（本机）：公式里用的是**去掉后缀**的那个；带后缀一个都解不出来。
+
+def wxid_variants(wxid: str) -> list[str]:
+    """wxid 的候选写法：去掉末尾 `_xxxx` 目录后缀的那个（优先）+ 原样。
+
+    实测（Windows 本机）：公式里用的是**去掉后缀**的那个；带后缀一个都解不出来。
+
+    为什么后缀剥离**不限定 `wxid_` 前缀**（issue #21）：微信 4.x 的账号目录名是
+    `<账号标识>_<4 位十六进制>`，而这个标识不一定是 `wxid_` 开头——报障用户用的是
+    自定义微信号目录（形如 `<custom_id>_a1b2`）。原来只剥 `wxid_...`，这类用户
+    一个变体都不生成，于是"UIN 拿到了也解不开"。
+
+    保守起见只剥**恰好 4 位十六进制**的后缀，并要求剩余部分至少 4 个字符：
+    放宽到"任意 `_` 后缀"会误伤本身就以 `_abcd` 结尾的 wxid。
     """
     out = [wxid]
-    m = re.match(r'^(wxid_[0-9a-zA-Z]+)_[0-9a-f]{4}$', wxid or '')
-    if m:
+    m = _DIR_SUFFIX.match(wxid or '')
+    if m and len(m.group(1)) >= 4:
         out.insert(0, m.group(1))
     return out
 
