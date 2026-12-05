@@ -82,18 +82,18 @@ def sqlcipher_install_hint(platform_name: str | None = None) -> str:
     """`sqlcipher3` 装不上时该说哪句话——**按平台**，与 TypeScript 侧
     `diagnosticReport.sqlcipherInstallHint` 同一套说法。
 
-    为什么不能只说 `pip install sqlcipher3`：macOS 上没有可用的预编译轮子
-    （2026-12-05 真机实测 Ventura 13.7.8 + 系统 Python 3.9.6，`sqlcipher3-binary`
-    直接 No matching distribution），照那条走会失败在"找不到 sqlcipher.h"——
-    而那句话看起来像是脚本的 bug。Linux 需要 libsqlcipher-dev，Windows 才是直接 pip。
+    2026-12-05 真机（macOS Ventura 13.7.8 / x86_64 / 系统 Python 3.9.6）纠正过一件事：
+    macOS 上 `pip install sqlcipher3` **是能装上的**（0.6.5 带 `_sqlite3.cpython-39-darwin.so`），
+    不需要先 `brew install sqlcipher`。之前"装不上"的真凶是同一批里的 `cryptography`：
+    最新版没有 cp39 轮子、去编 Rust 然后失败，而 pip 一旦有包失败就**整批一个都不装**。
+    所以 macOS 的指引是"用自带 venv 的 setup / 手工钉 cryptography<42"，不是让人装 brew。
     """
     import sys as _sys
     key = (platform_name or _sys.platform).lower()
     if key == 'darwin':
-        return ('请安装: 先 brew install sqlcipher（要自己编译，需 Command Line Tools），'
-                '再用 python3 -m venv ~/.weflow-venv && ~/.weflow-venv/bin/pip install '
-                'sqlcipher3 html2text zstandard "cryptography==41.0.7"'
-                '（系统 Python 3.9 + 老 pip 装 cryptography 最新版会去编译 Rust 并失败）')
+        return ('请安装: 先 python3 -m venv ~/.weflow-venv，再 ~/.weflow-venv/bin/pip install '
+                'sqlcipher3 html2text zstandard "cryptography<42"'
+                '（macOS 上最新版 cryptography 要 Rust 编译；或用 weflow-cli setup 自动处理）')
     if key.startswith('linux'):
         return '请安装: sudo apt install libsqlcipher-dev 后再 pip3 install --user sqlcipher3'
     return '请安装: pip install sqlcipher3'

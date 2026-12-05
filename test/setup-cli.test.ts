@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { parseRequirements, planSetup, resolvePackages } from '../src/services/setupVenv.js'
+import { parseRequirements, planSetup, resolvePackages, runSetup } from '../src/services/setupVenv.js'
 import { orderCandidates } from '../src/utils/python.js'
 
 /** Runs the real CLI with HOME redirected, so nothing touches the user's state. */
@@ -93,10 +93,18 @@ test('requirements parsing drops comments and blanks; substitution is platform-g
   for (const platform of ['linux', 'darwin']) {
     const other = resolvePackages(names, platform)
     assert.ok(!other.packages.includes('pymem'), `${platform} 上不该装 pymem`)
-    assert.deepEqual(other.packages, ['sqlcipher3', 'cryptography'])
-    assert.equal(other.substitutions.length, 1, '省略要写在计划里，不藏在背后')
-    assert.match(other.substitutions[0], /pymem/)
+    assert.ok(other.packages.some(p => p.startsWith('cryptography')), `${platform} 上 cryptography 要留着`)
+    assert.ok(other.substitutions.some(x => /pymem/.test(x)), '省略要写在计划里，不藏在背后')
   }
+
+  // macOS 还要把 cryptography 钉在 42 以下：真机实测最新版在这个平台没有 cp39 轮子，
+  // 升到 pip 26 也照样去编 Rust 然后失败；41.x 有 abi3 轮子，装上即用。
+  const darwin = resolvePackages(names, 'darwin')
+  assert.ok(darwin.packages.includes('cryptography<42'), `darwin 的清单应包含 cryptography<42，实际 ${darwin.packages}`)
+  assert.ok(darwin.substitutions.some(x => /cryptography/.test(x)))
+  // Linux/Windows 不受这个 pin 影响
+  assert.ok(resolvePackages(names, 'linux').packages.includes('cryptography'))
+  assert.ok(!resolvePackages(names, 'linux').packages.includes('cryptography<42'))
 
   // 而 Windows 上 pymem 必须留在清单里（它是 Windows 提密钥那条路用的）
   assert.ok(win.packages.includes('pymem'))
@@ -114,17 +122,47 @@ test('the managed venv is always the first python candidate once it exists', () 
   assert.deepEqual(orderCandidates(null, ['python3']), ['python3'])
 })
 
-test('setup 计划在 macOS 上带一条 brew 提醒（sqlcipher3 没有预编译轮子）', async () => {
+test('setup 计划在 macOS 上提示 cryptography 被钉到 <42（而不是让人装 brew）', async () => {
   // 真机实测：macOS 上 `pip install sqlcipher3` 会失败在"找不到 sqlcipher.h"，
   // 而 setup 是一次性环境修复命令——让用户等两分钟再失败，比先提醒一句差。
   const real = process.platform
   Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true })
   try {
     const plan = await planSetup({})
-    assert.ok(plan.warnings.some(w => /brew install sqlcipher/.test(w)),
-      `macOS 的计划里要有 brew 提醒，实际: ${JSON.stringify(plan.warnings)}`)
-    assert.ok(plan.warnings.some(w => /brew install sqlcipher/.test(w)))
+    // 真机纠正（2026-12-05）：macOS 上 sqlcipher3 能直接装，不需要 brew；要提示的是 pin
+    assert.ok(plan.warnings.some(w => /cryptography/.test(w)),
+      `macOS 的计划里要说明 cryptography 被钉住，实际: ${JSON.stringify(plan.warnings)}`)
+    assert.ok(!plan.warnings.some(w => /brew/.test(w)), '别让人去装 brew——真机证明不需要')
   } finally {
     Object.defineProperty(process, 'platform', { value: real, configurable: true })
+  }
+})
+
+test('venv 目录在但解释器不在 → VENV_INCOMPLETE，而不是一串 ENOENT', async () => {
+  // 真机（macOS 2026-12-05）实测：上一个 setup 还在跑时执行 --recreate，目录被删了一部分，
+  // 后面每一步都是 `spawn .../venv/bin/python ENOENT`，而计划里还写着"已存在，跳过"。
+  const dir = mkdtempSync(join(tmpdir(), 'wf-venv-partial-'))
+  try {
+    const venvDir = join(dir, 'venv')
+    mkdirSync(venvDir, { recursive: true })   // 目录存在，但没有 bin/python
+    const plan = {
+      venvDir,
+      venvPython: join(venvDir, 'bin', 'python'),
+      creator: process.execPath,              // 只要非 null；这一步不会真建 venv
+      recreate: false,
+      requirementFiles: ['requirements.txt'],
+      packages: [],
+      substitutions: [],
+      warnings: [],
+      createsUnder: '~/.weflow-cli/venv',
+      network: true,
+    } as any
+    const result = await runSetup(plan)
+    assert.equal(result.success, false)
+    assert.equal(result.error, 'VENV_INCOMPLETE')
+    assert.ok(result.steps.some(s => /解释器不存在/.test(s.detail || '')))
+    assert.ok(result.steps.every(s => !/ENOENT/.test(s.detail || '')), '不该让 ENOENT 泄漏成主要错误')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
   }
 })

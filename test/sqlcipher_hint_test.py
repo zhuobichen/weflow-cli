@@ -22,10 +22,11 @@ class SqlcipherHintTests(unittest.TestCase):
         self.assertNotIn('brew', hint)
         self.assertNotIn('apt', hint)
 
-    def test_macos_requires_brew_first(self):
+    def test_macos_points_at_venv_not_brew(self):
+        # 2026-12-05 真机纠正：macOS 上 pip 能直接装 sqlcipher3，不需要 brew。
         hint = u.sqlcipher_install_hint('darwin')
-        self.assertIn('brew install sqlcipher', hint)
-        self.assertIn('sqlcipher3', hint)
+        self.assertIn('cryptography<42', hint)
+        self.assertNotIn('brew install sqlcipher', hint)
 
     def test_macos_hint_includes_venv_and_pinned_cryptography(self):
         """真机实测：系统 Python 3.9 + 老 pip 装 cryptography 最新版会去编译 Rust 然后失败。
@@ -35,7 +36,8 @@ class SqlcipherHintTests(unittest.TestCase):
         """
         hint = u.sqlcipher_install_hint('darwin')
         self.assertIn('venv', hint)
-        self.assertIn('cryptography==41.0.7', hint)
+        # 用 <42 而不是钉死 41.0.7：真机验证过 41.x 能装，而 <42 让用户还能拿到 41 里的安全更新
+        self.assertIn('cryptography<42', hint)
 
     def test_linux_points_at_distro_package(self):
         self.assertIn('libsqlcipher-dev', u.sqlcipher_install_hint('linux'))

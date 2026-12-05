@@ -1181,24 +1181,34 @@ program
             }
             // 兜底：扫描进程内存。4.x 把每个库的 (key, salt) 留在内存里，
             // 这条不需要口令、也不需要"数据库被打开"的事件。
-            console.log(chalk.gray('  换一种方式：直接扫描进程内存（不注入、不等事件）...'))
-            const scanned = await scanKeysViaMemory(120)
-            const applied = applyScannedKeys(scanned)
-            if (applied > 0) {
-              ntReady = true
-              console.log(chalk.green(`  ✓ 内存扫描成功：${applied} 个库的密钥已配置`))
-              if (scanned.verifiedCount) {
-                console.log(chalk.gray(`    可解密 ${scanned.verifiedCount}/${scanned.saltTotal} 个库，用时 ${Math.round((scanned.elapsedMs || 0) / 1000)} 秒`))
-              }
-              if (scanned.derivedCount) {
-                console.log(chalk.gray(`    其中 ${scanned.derivedCount} 个由共享口令派生补全（客户端从未打开过的库不在内存里）`))
-              }
-              if (Array.isArray(scanned.uncovered) && scanned.uncovered.length) {
-                console.log(chalk.yellow(`    仍未覆盖: ${scanned.uncovered.join('、')}（不影响聊天/联系人/朋友圈读取）`))
-              }
+            //
+            // **macOS 上不做这一步**：它要读别的进程内存（task_for_pid），而微信带
+            // Hardened Runtime，未关 SIP 时内核直接拒绝；真机上它只会带来一句
+            // "内存扫描也没命中：未知原因"，把用户引向一个并不存在的按钮。
+            // mac 上要走的是 capture-passphrase（lldb + 临时关 SIP）。
+            if (process.platform === 'darwin') {
+              console.log(chalk.gray('  macOS 上不做进程内存扫描（Hardened Runtime 会拒绝 task_for_pid）。'))
+              console.log(chalk.gray('  要密钥就走: weflow-cli capture-passphrase --write-config'))
             } else {
-              console.log(chalk.gray(`  内存扫描也没命中: ${(scanned && scanned.error) || '未知原因'}`))
-              console.log(chalk.gray('  提示: 可以稍后运行 weflow-cli init 重新扫描'))
+              console.log(chalk.gray('  换一种方式：直接扫描进程内存（不注入、不等事件）...'))
+              const scanned = await scanKeysViaMemory(120)
+              const applied = applyScannedKeys(scanned)
+              if (applied > 0) {
+                ntReady = true
+                console.log(chalk.green(`  ✓ 内存扫描成功：${applied} 个库的密钥已配置`))
+                if (scanned.verifiedCount) {
+                  console.log(chalk.gray(`    可解密 ${scanned.verifiedCount}/${scanned.saltTotal} 个库，用时 ${Math.round((scanned.elapsedMs || 0) / 1000)} 秒`))
+                }
+                if (scanned.derivedCount) {
+                  console.log(chalk.gray(`    其中 ${scanned.derivedCount} 个由共享口令派生补全（客户端从未打开过的库不在内存里）`))
+                }
+                if (Array.isArray(scanned.uncovered) && scanned.uncovered.length) {
+                  console.log(chalk.yellow(`    仍未覆盖: ${scanned.uncovered.join('、')}（不影响聊天/联系人/朋友圈读取）`))
+                }
+              } else {
+                console.log(chalk.gray(`  内存扫描也没命中: ${(scanned && scanned.error) || '未知原因'}`))
+                console.log(chalk.gray('  提示: 可以稍后运行 weflow-cli init 重新扫描'))
+              }
             }
           }
         }
@@ -1849,6 +1859,24 @@ program
   .option('--yes', '确认启动人工密钥捕获流程')
   .option('--json', '输出机器可读预览；实际捕获必须在交互终端执行')
   .action(async (opts) => {
+    // 平台门：判定抽在 `src/utils/dbkeyPlatform.ts`（纯函数，可测），这里只负责输出。
+    // 真机 macOS Ventura 实测：没有这道门时 `dbkey` 会**挂住不出声**（子进程起不来 + 交互确认
+    // 等 stdin，而 stdout 被管道化时提示还不渲染），用户只会以为 CLI 卡死。
+    // `--dry-run` 只做预览，不碰任何平台专属东西，所以照旧允许。
+    const { dbkeyUnsupportedReason } = await import('../src/utils/dbkeyPlatform.js')
+    const dbkeyBlocked = opts.dryRun ? null : dbkeyUnsupportedReason(process.platform, !!opts.scan)
+    if (dbkeyBlocked) {
+      if (opts.json) {
+        console.log(JSON.stringify({
+          success: false, code: 'PLATFORM_UNSUPPORTED', command: 'dbkey', error: dbkeyBlocked,
+        }))
+      } else {
+        console.log(chalk.yellow('⚠ 这条命令在当前平台上不可用。'))
+        console.log(chalk.gray(`  ${dbkeyBlocked}`))
+        console.log(chalk.gray('  也可以先跑 `weflow-cli check --report` 看当前卡在哪一步。'))
+      }
+      process.exit(1)
+    }
     if (opts.scan) {
       // 内存扫描：不注入 DLL、不等数据库打开事件。微信 4.x 连接常驻，等事件的路径
       // 在"没重启过客户端"时永远等不到（实测 180 秒 1451 次轮询为空）。
@@ -5850,7 +5878,11 @@ assistantCmd
  */
 program
   .command('panel')
-  .description('打开本机面板窗口 (Electron 悬浮球；没有 Electron 就降级用 Edge --app)')
+  // 文案要按平台说：Windows 上是 Edge/Chrome 的 `msedge.exe --app`，macOS 上根本没有
+  // Program Files，找的是 /Applications 里 app bundle 内的可执行文件（2026-12-05 真机修）。
+  .description('打开本机面板窗口 (' + (process.platform === 'darwin'
+    ? 'Electron 窗口；没有 Electron 就降级用 Chrome/Edge 的 --app 窗口'
+    : 'Electron 悬浮球；没有 Electron 就降级用 Edge --app') + ')')
   .option('--status', '只看状态，不打开窗口')
   .option('--ask <text>', '在命令行里问一句（面板减去像素）')
   .option('--scene <id>', '只给本次 --ask 使用的场景，不改变会话绑定')
@@ -5994,6 +6026,8 @@ program
     const { spawn } = await import('child_process')
     let launched: string
     let url: string | null = null
+    /** 没有 Electron/Chromium 时，有没有成功交给系统默认浏览器打开 */
+    let systemOpened = false
     if (electron.found) {
       // argv 里**什么都没有**：不带 token、不带端口、不带 URL（命令行对同机任何进程可见）
       //
@@ -6085,16 +6119,27 @@ program
       child.unref()
       launched = 'browser'
     } else {
-      // 两条路都没有：**别静默什么都不做**，把地址交出去
+      // 两条路都没有窗口程序：**先用系统默认浏览器打开**，再把地址交出去兜底。
+      // 为什么以前只打印地址：担心"交给用户时口令已过期"。但真机（macOS）实测的体验正好相反——
+      // 用户复制粘贴那串带一次性口令的 URL，超过 60 秒后拿到的是 401，而屏幕上没有任何提示
+      // 说明它有时效。系统级 `open`/`xdg-open`/`rundll32` 是逐平台的（见 cliShared.openLocalUrl），
+      // 所以这里直接用，成功就不需要用户碰命令行。
       const pair = await panelPair(endpoint)
       url = pair.ok ? pair.data.url : `http://127.0.0.1:${endpoint.port}/panel`
       launched = 'none'
+      try {
+        await openLocalUrl(url)
+        systemOpened = true
+      } catch {
+        systemOpened = false
+      }
     }
 
     if (opts.json) {
       // 展开在前、实际结果在后：`preview.shell` 是"打算用哪个"，这里是"实际用了哪个"，
       // 两者可能不同（例如打算用 Electron 但 spawn 之后没起来）——以后者为准
-      console.log(JSON.stringify({ ...preview, success: true, shell: launched, port: endpoint.port, url }))
+      console.log(JSON.stringify({ ...preview, success: true, shell: launched, port: endpoint.port, url,
+                                   systemOpened: launched === 'none' ? systemOpened : false }))
       return
     }
     if (launched === 'electron') {
@@ -6105,8 +6150,15 @@ program
       console.log(chalk.yellow('  注意：这条路给不了悬浮球——浏览器窗口不能无边框/置顶，也没有托盘与快捷键。'))
       console.log(chalk.gray('  想要真·悬浮球：npm i -g electron 之后再跑一次'))
     } else {
-      console.log(chalk.yellow('没找到 Electron，也没找到 Edge/Chrome。自己打开这个地址即可：'))
+      if (systemOpened) {
+        console.log(chalk.green('✓ 已用系统默认浏览器打开面板'))
+      } else {
+        console.log(chalk.yellow('没找到 Electron，也没找到 Edge/Chrome，也不方便调系统浏览器。自己打开这个地址：'))
+      }
       console.log(chalk.cyan(`  ${url}`))
+      // 这句话是必须的：URL 里带的是**一次性口令**，只活 60 秒。以前不说，用户晚一步打开
+      // 就得到 401，而屏幕上没有"它过期了"的任何线索（真机上就是这么被绊住的）。
+      console.log(chalk.gray('  链接里是一次性口令，60 秒内有效；过期了重跑一次 weflow-cli panel 拿新的。'))
       console.log(chalk.gray('  想要悬浮球：npm i -g electron'))
     }
   })
@@ -6492,16 +6544,11 @@ program
           console.log(chalk.gray('  若提示 externally-managed-environment（PEP 668），二选一：'))
           console.log(chalk.gray('    加 --break-system-packages，或 python3 -m venv ~/.weflow-venv'))
         } else if (process.platform === 'darwin') {
-          // macOS 上没有 sqlcipher3 的预编译轮子（2026-12-05 真机实测：Ventura 13.7.8 +
-          // 系统 Python 3.9.6，`pip install sqlcipher3-binary` 直接 No matching distribution），
-          // 所以必须先把 C 库装上再编译。不给这条，用户照着 `pip install sqlcipher3` 走会失败在
-          // "找不到 sqlcipher.h"，而那句话看起来像我们脚本的问题。
-          console.log(chalk.gray('  brew install sqlcipher'))
-          console.log(chalk.gray('  python3 -m venv ~/.weflow-venv'))
-          console.log(chalk.gray('  ~/.weflow-venv/bin/pip install sqlcipher3 html2text zstandard "cryptography==41.0.7"'))
-          console.log(chalk.gray('  （sqlcipher3 在 macOS 没有预编译轮子，要先有 brew 的 sqlcipher 再编译，'))
-          console.log(chalk.gray('    还需要 Xcode Command Line Tools；cryptography 最新版要 Rust，41.0.7 有现成轮子）'))
-          console.log(chalk.gray('  装完用 ~/.weflow-venv/bin/python 跑本命令，或先 source ~/.weflow-venv/bin/activate'))
+          // 真机实测（2026-12-05）：macOS 上 sqlcipher3 能直接 pip 装上，**不需要 brew**。
+          // 之前装不上的真凶是同一批里的 cryptography（最新版要 Rust）导致 pip 整批回滚。
+          console.log(chalk.gray('  推荐: weflow-cli setup   （自建 venv，macOS 上会把 cryptography 钉到 <42）'))
+          console.log(chalk.gray('  手工: python3 -m venv ~/.weflow-venv 然后 ~/.weflow-venv/bin/pip install'))
+          console.log(chalk.gray('          sqlcipher3 html2text zstandard "cryptography<42"'))
         } else {
           console.log(chalk.gray('  pip install sqlcipher3 html2text zstandard cryptography'))
         }

@@ -7,7 +7,8 @@ import type { Command } from 'commander'
 import chalk from 'chalk'
 import { getPythonCommand } from '../../src/utils/python.js'
 import { parseCliInteger, requireCliDate } from '../cliHelpers.js'
-import { defaultDailyDate, openLocalUrl, pythonProcessEnv, resolvePackageRoot, startDetachedDailyReader } from '../cliShared.js'
+import { defaultDailyDate, getDailyReaderStatus, openLocalUrl, pythonProcessEnv, resolvePackageRoot,
+         startDetachedDailyReader } from '../cliShared.js'
 import { join } from 'path'
 
 export function registerDailyServerCommands(program: Command): void {
@@ -81,15 +82,30 @@ export function registerDailyServerCommands(program: Command): void {
       console.log(chalk.gray(`  地址: http://localhost:${port}`))
       console.log()
 
-      if (opts.open) {
-        await openLocalUrl(`http://localhost:${port}`)
-      }
-
+      // **先起服务、再开浏览器**。原来的顺序反了：`openLocalUrl` 在 spawn 之前，
+      // 浏览器拿到的是一秒前还没开始监听的端口——Safari/Chrome 会直接给一个
+      // "无法连接到服务器"的页面，而终端里一切看起来正常（`--json` 那条路反而是对的，
+      // 它把 openedBrowser 挂在 result.success 上）。真机（macOS）上用 `--open` 才会撞到。
       const child = spawn(getPythonCommand(), [favServer, '--date', date, '--port', String(port)], {
         windowsHide: true,
         stdio: 'inherit',
         env: pythonProcessEnv(),
       })
       process.on('SIGINT', () => child.kill())
+
+      if (opts.open) {
+        // 有界等待：最多 ~5 秒。等不到也照样打开（用户能看到连接失败，比什么都不发生好），
+        // 但先把"没起来"这件事说清楚，不让人以为是阅读器坏了。
+        let ready = false
+        for (let attempt = 0; attempt < 25 && !ready; attempt++) {
+          if (child.exitCode !== null) break
+          ready = (await getDailyReaderStatus(port)).running
+          if (!ready) await new Promise((resolve) => setTimeout(resolve, 200))
+        }
+        if (!ready) {
+          console.log(chalk.yellow('  ⚠ 阅读器还没起来就打开了浏览器；若看到连接失败，等一两秒刷新即可。'))
+        }
+        await openLocalUrl(`http://localhost:${port}`)
+      }
     })
 }

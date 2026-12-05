@@ -86,6 +86,17 @@ xcode-select --install     # 提供 lldb
 ✅ MCP stdio：`node mcp-entry.mjs` 正常回 initialize 响应（serverInfo name=weflow-mcp）
 ✅ `setup --dry-run`：清单里没有 Windows 专用包（`pymem` 已按平台省略），并提前提示
    macOS 要先 `brew install sqlcipher` 才能装 sqlcipher3
+✅ `daily-server`：真机起得来、能查状态、HTTP 200、停掉后状态回到 false；
+   `--open` 也验过（Safari 打开到阅读器页面）——顺带修了"先开浏览器再起服务"的顺序 bug
+✅ `init`：装好 venv 后走完 0–3 步（版本 → 数据目录 → 账号 → 按平台给密钥指引）；
+   给假口令时会真的打开三个库做 HMAC 校验（报"文件头 HMAC 不匹配"）——说明读库栈本身通，
+   只差真口令
+✅ `dbkey` 现在会直接说"这条命令在当前平台上不可用"并指向 `capture-passphrase`
+   （以前没有平台门，真机上它挂住不出声，看起来像 CLI 卡死）；`dbkey --dry-run` 仍可看预览
+✅ `panel`：Electron 找 `Electron.app/Contents/MacOS/Electron`、浏览器找
+   `/Applications/{Google Chrome,Microsoft Edge,...}.app/Contents/MacOS/*`；两者都没有时
+   **直接用系统默认浏览器打开**（macOS 的 `open`）并提示"链接里是一次性口令，60 秒内有效"。
+   真机实测：Safari 打开、页面渲染出"第二大脑 仅本机入口"（HTTP 200）。
 ✅ 不碰本地库的路径：daily --rss-feed … --no-ai 能跑完整条管线（真机上只差"当天没有文章"）
 ❌ V2 图片解密：.dat 格式仍是标准 V2（头/尺寸逐字节吻合），但密钥推导在 4.2.1 上没标定
    （真机试了 15 个 UIN 候选 × 4 种 wxid 形式 × 3 种公式，都解不出图片魔数）
@@ -109,17 +120,33 @@ python3 -m venv ~/.weflow-venv
 装完用 `~/.weflow-venv/bin/python` 跑，或先 `source ~/.weflow-venv/bin/activate`。
 `weflow-cli check` 会按你的平台给对应的命令，不用记。
 
-**Intel Mac 上还要多一步（2026-12-05 在一台 x86_64 Ventura 虚拟机上实测）**：
+**依赖装法（2026-12-05 真机纠正过一次）**
 
-- Homebrew 的官方安装脚本直接拒绝，原话是
-  `Homebrew on macOS is only supported on Apple Silicon processors!`；
-- GitHub 的 brew tarball 落在已废弃的 `master` 分支（`brew --version` 会要求 `brew update`），
-  而 `git clone` 在这台机器的网络上会 `RPC failed ... Connection reset by peer`；
-- `sqlcipher3` / `sqlcipher3-binary` 在该平台上都**没有**预编译轮子。
+最省事的是直接用自带的 `weflow-cli setup`：它建 `~/.weflow-cli/venv`、先把 venv 里的 pip
+升到最新、再装 requirements，之后所有 Python 工作流优先用它。真机上跑完的结果：
 
-也就是说 Intel Mac（至少 Ventura + Python 3.9 这个组合）要自己编 libsqlcipher，再用它编
-`sqlcipher3`。Apple Silicon 上 `brew install sqlcipher` 这条路是通的（其他维护者报告）。
-这类机器上更省事的做法是先跑不碰本地库的功能（`daily --rss-feed`、`check`、MCP）。
+```
+✓ create-venv            ✓ upgrade-pip
+✓ pip-install (9 个包)    ✓ pip-install-sqlcipher3
+✓ verify-sqlcipher3 - import sqlcipher3 通过
+✓ runtime-prefers-venv
+```
+
+`check` 复核：`sqlcipher3 / html2text / zstandard / cryptography` 全部 ✓。
+
+手工装的话只有一处平台差异：**macOS 上 `cryptography` 要钉在 42 以下**。
+
+```bash
+python3 -m venv ~/.weflow-venv
+~/.weflow-venv/bin/pip install sqlcipher3 html2text zstandard "cryptography<42"
+```
+
+（最新版 `cryptography` 没有 cp39 的 macOS 轮子，会去编 Rust——而 Command Line Tools 里没有
+Rust，编译必失败。**而 pip 一旦有包失败就整批一个都不装**，于是表现为"什么都没装上"。）
+
+> 早前这份文档写过"macOS 要先 `brew install sqlcipher`"——那是**错的**：真机上
+> `pip install sqlcipher3` 能装上（0.6.5 自带 `_sqlite3.cpython-39-darwin.so`）。
+> 当时"装不上"的真凶是同一批里的 `cryptography` 拖垮了整批安装。
 
 如果你愿意帮忙验证，跑一次：
 

@@ -81,7 +81,12 @@ weflow-cli is a local-first command-line tool and MCP server for user-authorized
     | MCP stdio 握手 | ✅ `mcp-entry.mjs` 回 `{"serverInfo":{"name":"weflow-mcp",...}}` |
     | `setup --dry-run` | ✅ 计划里 `pymem` 已按平台省略、并提前提示 macOS 要先 `brew install sqlcipher` |
     | `login-wechat --dry-run --json` / `skill list` / `plugin list` | ✅ 都是平台无关路径，逐条实跑正常 |
-    | **Intel Mac 装 sqlcipher3** | ❌ 这台 x86_64 Ventura 上：brew 官方安装脚本拒绝（"only supported on Apple Silicon"）、GitHub tarball 落在废弃的 `master` 分支、`git clone` 被 `Connection reset by peer` 打断，且该平台没有 `sqlcipher3` / `sqlcipher3-binary` 轮子 ⇒ 只能自己编 libsqlcipher。Apple Silicon 上 brew 这条路是通的 |
+    | `daily-server`（本地日报阅读器） | ✅ 真机跑通：`--yes --json` 后台起服务（`started:true`）→ `--status` 报 `running:true` → HTTP 200 → `pkill` 后 `running:false`（无残留）。顺带修了前台路径的**顺序 bug**：`--open` 原来在 `spawn` 之前就打开浏览器，浏览器必然拿到"无法连接"（`--json` 那条路反而是对的） |
+    | `panel` | ✅ 真机端到端跑通：`panel --yes` 起守护进程 → 换一次性口令 → 用系统默认浏览器（Safari）打开，页面正常渲染（HTTP 200 / `<title>第二大脑</title>`）。探测器补了 darwin 的 `.app/Contents/MacOS/*` 候选；没有 Electron/Chromium 时改走系统浏览器，并说明口令 60 秒过期 |
+    | `init`（装好 venv 后） | ✅ 真机跑通：`步骤 0/3` 认出微信 4.2.1 → `1/3` 找到容器里的 `xwechat_files` → `2/3` 找到 1 个账号 → `3/3` 按平台提示取密钥。给一个**假口令**时，sqlcipher3 真的打开了三个库并做 HMAC 校验（`派生密钥验证失败（文件头 HMAC 不匹配）`）⇒ macOS 的读库栈本身是通的，只差真口令 |
+    | `init` / 扫描的 macOS 文案 | ✅ 三处误导已修：① 开头不再打红字 `WCDB数据服务不存在`（mac 上本就没有原生服务）；② Python 侧不再说"未检测到 **Linux** 微信进程"；③ CLI 不再在 mac 上尝试进程内存扫描（原来会补一句"内存扫描也没命中：未知原因"） |
+    | `dbkey` | ❌ 两条实现都依赖 Windows（`tasklist`/`powershell.exe`、`dbkey_scan.py`）。以前没有平台门：真机上命令会**挂住不出声**（子进程起不来 + 交互确认等 stdin，stdout 被管道化时提示还不渲染）。现在 macOS 直接拒绝并指向 `capture-passphrase`；`--dry-run` 仍可看预览；Linux 的默认路径（走 /proc）不受影响，只拦 `--scan` |
+    | **`setup` 真装（关键结论）** | ✅ 真机跑通：`create-venv → upgrade-pip → pip-install(9 包) → pip-install-sqlcipher3 → verify-sqlcipher3 通过 → runtime-prefers-venv`，`check` 里四个依赖全 ✓。**纠正了上一轮的结论**：macOS 上 `pip install sqlcipher3` 本来就能装（0.6.5 带 `_sqlite3.cpython-39-darwin.so`），**不需要 brew**；之前"装不上"的真凶是同批的 `cryptography`（最新版无 cp39 轮子、要 Rust 编译），而 pip 一个包失败就整批回滚 ⇒ 表现为"venv 里只有 pip/setuptools"。修法：macOS 上把 `cryptography` 钉到 `<42`，并把 `sqlcipher3` 拆成独立一批（它失败也不再拖垮其余 9 个包） |
     | `capture-passphrase` | ✅ 认出微信 4.2.1 与 pid；attach 被拒时准确提示"恢复模式临时 `csrutil disable`" |
     | `daily --rss-feed ... --no-ai`（不碰本地库） | ✅ 整条管线跑完（真机上只差"当天没有文章"）——依赖按需导入后才成立 |
     | `media-export` 找 kvcomm | ✅ 15 个 UIN 候选（真机 kvcomm 文件名里的数字） |

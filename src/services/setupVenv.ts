@@ -80,6 +80,18 @@ export function resolvePackages(names: string[], platform: string): { packages: 
   const dropped = platform === 'win32' ? [] : names.filter(n => WINDOWS_ONLY.includes(n))
   const kept = names.filter(n => !dropped.includes(n))
   const dropNotes = dropped.map(n => `${n} 已省略（Windows 专用：读进程内存，本平台用不到）`)
+  if (platform === 'darwin') {
+    // 2026-12-05 真机（Ventura 13.7.8 + 系统 Python 3.9.6）实测：**最新版 cryptography
+    // 在这个平台上没有可装的轮子**——升级到 pip 26.0.1 也照样去编译 Rust 然后失败
+    // （`Failed to build installable wheels ... cryptography`）。而 41.0.7 有 abi3 轮子，
+    // 装上即用。`setup` 是一次性环境修复命令，装到一半失败比"固定一个能用的版本"糟得多。
+    const pinned = kept.map(n => (n === 'cryptography' ? 'cryptography<42' : n))
+    const notes = [...dropNotes]
+    if (kept.includes('cryptography')) {
+      notes.push('cryptography -> cryptography<42（macOS 上最新版要 Rust 编译且无 cp39 轮子；41.x 有 abi3 轮子）')
+    }
+    return { packages: pinned, substitutions: notes }
+  }
   if (platform !== 'win32') return { packages: kept, substitutions: dropNotes }
   // Windows 上的预编译轮是 `sqlcipher3-wheels`（cp310+ 的 win32/amd64/arm64 都有）。
   // `sqlcipher3-binary` 只有 Linux/macOS 轮——CI 的 ubuntu 能装它，Windows 上
@@ -137,8 +149,8 @@ export async function planSetup(opts: {
     // 没有任何可装的轮子，必须先有 brew 的 C 库，否则这一条 pip 会以"找不到 sqlcipher.h"
     // 失败，而整条 setup 也就停在那里。装之前就提醒，比让他等两分钟再失败好。
     if (process.platform === 'darwin') {
-      warnings.push('macOS 装 sqlcipher3 前要先 `brew install sqlcipher`（没有预编译轮子；还需 Command Line Tools），'
-        + '否则这一条会失败')
+      // 2026-12-05 真机：sqlcipher3 在 macOS 上能直接装（0.6.5 带 darwin .so），不需要 brew。
+      warnings.push('macOS 上 `cryptography` 会被钉到 <42（最新版没有 cp39 轮子、要 Rust 编译），其余照常')
     } else if (process.platform === 'linux') {
       warnings.push('Linux 装 sqlcipher3 前要先 `sudo apt install libsqlcipher-dev`（或发行版对应包），否则这一条会失败')
     }
@@ -200,42 +212,93 @@ export async function runSetup(plan: SetupPlan, onLine?: (line: string) => void)
     steps.push({ name: 'create-venv', ok: true, detail: '已存在，跳过（--recreate 可重建）' })
   }
 
+  // 1.2 **目录在 ≠ venv 能用**。真机（macOS，2026-12-05）实测过一幕：
+  // 上一个 setup 还在跑时执行 `--recreate`，目录被删了一部分（`bin/python` 没了、目录还在），
+  // 于是后面每一步都拿到 `spawn .../venv/bin/python ENOENT`，而计划里写的是"已存在，跳过"。
+  // 这里显式验一次解释器在不在，并给出能照做的下一步。
+  if (!existsSync(plan.venvPython)) {
+    const detail = `venv 目录在，但解释器不存在：${plan.venvPython}`
+      + '（常见于上一次安装被打断，或目录正被另一个 weflow-cli 进程占用）'
+    return {
+      success: false,
+      steps: [...steps, { name: 'check-venv-python', ok: false, detail }],
+      venvPython: plan.venvPython,
+      effectivePython: null,
+      error: 'VENV_INCOMPLETE',
+    }
+  }
+
+  // 1.5 先把 venv 里的 pip 升到最新（best-effort）。
+  // 为什么值得单独一步：`python -m venv` 带的是 ensurepip 里那份老 pip，旧 pip 认不出
+  // 新平台的轮子标签就会退回源码编译——而编译失败的原因（缺 Rust/缺头文件）与"这个包
+  // 在这个平台上根本没有轮子"完全不是一回事，用户很难分辨。真机（macOS）实测：
+  // 老 pip 上连纯 Python 包都可能白等一次编译。失败不致命，继续用旧 pip。
+  try {
+    await execFileAsync(plan.venvPython, ['-m', 'pip', 'install', '--disable-pip-version-check', '--quiet', '--upgrade', 'pip'],
+      { windowsHide: true, timeout: 180_000 })
+    steps.push({ name: 'upgrade-pip', ok: true, detail: 'venv 内 pip 已更新' })
+    say('已更新 venv 内的 pip')
+  } catch (e: any) {
+    steps.push({ name: 'upgrade-pip', ok: false, detail: String(e?.message || e).slice(0, 160) })
+    // 这里是**软失败**：venv 自带的 pip 通常还能用，只是认不出新轮子标签。
+    // 真机（macOS）上见到的硬失败（解释器都不在）已经在上面 VENV_INCOMPLETE 拦掉了。
+    say('pip 自升级失败，继续用 venv 自带的 pip 安装（若随后报"认不出轮子"，可 `--recreate` 重来）')
+  }
+
   // 2. 装依赖（走 venv 自己的 pip；PyPI 网络请求就是这一步）。
   // 失败重试一次：PyPI 的瞬时网络错误（本机 2026-10-23 实测过一次整批失败、
   // 逐包重装全过）不值得让用户从头再来——重试前说一声。
-  const pipArgs = ['-m', 'pip', 'install', '--disable-pip-version-check', ...plan.packages]
   const pipDetail = (e: unknown): string => {
     const err = e as { stderr?: string; message?: string }
     const tail = (err?.stderr || '').split('\n').map(l => l.trim()).filter(Boolean).slice(-3).join(' | ')
     return (tail || String(err?.message || e)).slice(0, 300)
   }
-  let installed = false
-  let pipError: unknown = null
-  for (let attempt = 1; attempt <= 2 && !installed; attempt++) {
-    try {
-      say(attempt === 1
-        ? `安装 ${plan.packages.length} 个包（来自 ${plan.requirementFiles.join('、')}）...`
-        : `重试安装（第 1 次失败：${pipDetail(pipError)}）...`)
-      await execFileAsync(plan.venvPython, pipArgs, {
-        windowsHide: true,
-        timeout: 600_000,
-        maxBuffer: 10 * 1024 * 1024,
-      })
-      installed = true
-    } catch (e) {
-      pipError = e
+
+  // **分包安装**：pip 是"全部解析成功才安装"的——一个装不上的包（macOS 上没有预编译轮子的
+  // `sqlcipher3` 就是典型）会让整批一个都不装。真机（macOS 2026-12-05）上表现成
+  // "等十几分钟，然后 venv 里只有 pip/setuptools，其余 9 个包全没装"。
+  // 所以把 sqlcipher3 单独放最后一批：它失败时，其余依赖已经装好了。
+  const installBatch = async (packages: string[], label: string): Promise<{ ok: boolean; detail?: string }> => {
+    if (!packages.length) return { ok: true }
+    let lastError: unknown = null
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        say(attempt === 1 ? label : `重试（第 1 次失败：${pipDetail(lastError)}）...`)
+        await execFileAsync(plan.venvPython, ['-m', 'pip', 'install', '--disable-pip-version-check', ...packages], {
+          windowsHide: true,
+          timeout: 600_000,
+          maxBuffer: 10 * 1024 * 1024,
+        })
+        return { ok: true }
+      } catch (e) {
+        lastError = e
+      }
     }
+    return { ok: false, detail: pipDetail(lastError) }
   }
-  if (!installed) {
+
+  const SQLCIPHER = 'sqlcipher3'
+  const corePackages = plan.packages.filter(p => p !== SQLCIPHER)
+  const core = await installBatch(corePackages,
+    `安装 ${corePackages.length} 个包（来自 ${plan.requirementFiles.join('、')}，sqlcipher3 单独装）...`)
+  if (!core.ok) {
     return {
       success: false,
-      steps: [...steps, { name: 'pip-install', ok: false, detail: pipDetail(pipError) }],
+      steps: [...steps, { name: 'pip-install', ok: false, detail: core.detail }],
       venvPython: plan.venvPython,
       effectivePython: null,
       error: 'PIP_INSTALL_FAILED',
     }
   }
-  steps.push({ name: 'pip-install', ok: true, detail: `${plan.packages.length} 个包（${plan.requirementFiles.join('、')}）` })
+  steps.push({ name: 'pip-install', ok: true, detail: `${corePackages.length} 个包` })
+
+  let sqlcipherFailed: string | undefined
+  if (plan.packages.includes(SQLCIPHER)) {
+    const r = await installBatch([SQLCIPHER], '单独安装 sqlcipher3（其余依赖已装好）...')
+    if (!r.ok) sqlcipherFailed = r.detail
+    steps.push({ name: 'pip-install-sqlcipher3', ok: r.ok, detail: r.detail })
+  }
+
   for (const s of plan.substitutions) say(`  替换: ${s}`)
 
   // 3. 验收：venv 里真能 import sqlcipher3（NT 解密的核心依赖）
@@ -249,7 +312,14 @@ export async function runSetup(plan: SetupPlan, onLine?: (line: string) => void)
   steps.push({
     name: 'verify-sqlcipher3',
     ok: verified,
-    detail: verified ? 'import sqlcipher3 通过' : 'import sqlcipher3 失败——pip 报成功但模块不可用，把上面 pip 的完整输出贴到 issue',
+    // 三种情况要分开说，混成一句"pip 报成功但模块不可用"会误导：
+    // ① 装上了也能 import；② sqlcipher3 那一步本身就失败了（其余依赖已装好）；
+    // ③ pip 说成功但 import 不过（真的少见，才需要贴日志）。
+    detail: verified
+      ? 'import sqlcipher3 通过'
+      : sqlcipherFailed
+        ? `sqlcipher3 安装失败（其余依赖已装好）：${sqlcipherFailed}`
+        : 'import sqlcipher3 失败——pip 报成功但模块不可用，把上面 pip 的完整输出贴到 issue',
   })
 
   // 4. 确认运行时真的会选它（清掉模块级缓存再看选择）

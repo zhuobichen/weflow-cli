@@ -11,6 +11,7 @@
  * （它自己去读端点文件）。
  */
 import { existsSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 export type ExistsFn = (path: string) => boolean
@@ -30,15 +31,23 @@ export function resolveElectronBinary(env: {
   localAppData?: string
   programFiles?: string
   exists?: ExistsFn
+  /** 默认取 `process.platform`。传进来是为了让 macOS 那条路能在 Windows 上被测试跑到。 */
+  platform?: string
 }): ElectronLookup {
   const exists = env.exists ?? existsSync
+  const platform = env.platform ?? process.platform
+  // npm 装的 electron 在 macOS 是 `dist/Electron.app/Contents/MacOS/Electron`，
+  // 名字与 Windows 的 `electron.exe` 完全不同——只认 .exe 的话 macOS 上这条永远是 null。
+  const binaryName = platform === 'win32' ? 'electron.exe'
+    : platform === 'darwin' ? join('Electron.app', 'Contents', 'MacOS', 'Electron')
+      : 'electron'
   const candidates = [
     // 1. 本项目里装过（npm i -D electron）
-    join(env.packageRoot, 'node_modules', 'electron', 'dist', 'electron.exe'),
+    join(env.packageRoot, 'node_modules', 'electron', 'dist', binaryName),
     // 2. 全局 npm 装过（npm i -g electron）
-    env.localAppData ? join(env.localAppData, 'npm', 'node_modules', 'electron', 'dist', 'electron.exe') : '',
+    env.localAppData ? join(env.localAppData, 'npm', 'node_modules', 'electron', 'dist', binaryName) : '',
     // 3. 全局装到别处时的兜底
-    env.programFiles ? join(env.programFiles, 'nodejs', 'node_modules', 'electron', 'dist', 'electron.exe') : '',
+    env.programFiles ? join(env.programFiles, 'nodejs', 'node_modules', 'electron', 'dist', binaryName) : '',
   ].filter(Boolean)
   return { candidates, found: candidates.find((p) => exists(p)) ?? null }
 }
@@ -91,10 +100,37 @@ export function resolveBrowserBinary(env: {
   programFilesX86?: string
   localAppData?: string
   exists?: ExistsFn
+  /** 默认取 `process.platform`；同上，可注入以便在别的平台上测 macOS 分支。 */
+  platform?: string
+  /** macOS 的 app 目录候选；默认 `/Applications` 与 `~/Applications`。 */
+  applicationsDirs?: string[]
+  home?: string
 }): EdgeLookup {
   const exists = env.exists ?? existsSync
-  const roots = [env.programFilesX86, env.programFiles, env.localAppData].filter(Boolean) as string[]
+  const platform = env.platform ?? process.platform
   const candidates: string[] = []
+
+  if (platform === 'darwin') {
+    // macOS 上没有 Program Files：Chromium 系的 app 在 /Applications 里，可执行文件在
+    // `Foo.app/Contents/MacOS/Foo`。找不到的时候原来的实现返回 null，`panel` 就降级成
+    // "只打印地址"——而帮助文案还写着"降级用 Edge --app"，那是 Windows 的说法。
+    const home = env.home ?? homedir()
+    const dirs = env.applicationsDirs ?? ['/Applications', join(home, 'Applications')]
+    const apps: Array<[string, string]> = [
+      ['Google Chrome', 'Google Chrome'],
+      ['Microsoft Edge', 'Microsoft Edge'],
+      ['Chromium', 'Chromium'],
+      ['Brave Browser', 'Brave Browser'],
+    ]
+    for (const dir of dirs) {
+      for (const [appName, binary] of apps) {
+        candidates.push(join(dir, `${appName}.app`, 'Contents', 'MacOS', binary))
+      }
+    }
+    return { candidates, found: candidates.find((p) => exists(p)) ?? null }
+  }
+
+  const roots = [env.programFilesX86, env.programFiles, env.localAppData].filter(Boolean) as string[]
   for (const root of roots) {
     candidates.push(join(root, 'Microsoft', 'Edge', 'Application', 'msedge.exe'))
   }

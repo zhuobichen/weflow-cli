@@ -670,8 +670,16 @@ export class WcdbCore {
       this.writeLog(`[bootstrap] initialize platform=${process.platform} dllPath=${dllPath} resourcesPath=${this.resourcesPath || ''} userDataPath=${this.userDataPath || ''}`, true)
 
       if (!existsSync(dllPath)) {
-        console.error('WCDB数据服务不存在:', dllPath)
-        this.writeLog(`[bootstrap] initialize failed:数据服务not found path=${dllPath}`, true)
+        // 这条消息要按平台说。仓库里 `resources/wcdb/` 只有 `win32/`——macOS/Linux 上
+        // 本来就没有这个原生服务，读库走的是 Python + sqlcipher3。真机（macOS 2026-12-05）
+        // 上它出现在 `init` 的最上面一行红色 `console.error`，读起来像"安装坏了"，
+        // 而后面所有步骤其实都正常。Windows 上缺 DLL 才是真问题，那里保持 error。
+        if (process.platform === 'win32') {
+          console.error('WCDB数据服务不存在:', dllPath)
+        } else {
+          console.log(`（${process.platform} 上没有 WCDB 原生服务，读库走 Python + sqlcipher3；这条不影响文本导出）`)
+        }
+        this.writeLog(`[bootstrap] native wcdb unavailable (platform=${process.platform}) path=${dllPath}`, true)
         return false
       }
 

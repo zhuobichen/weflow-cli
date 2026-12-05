@@ -160,11 +160,13 @@ test('sqlcipher3 提示：Windows 直接 pip，不要求编译', () => {
   assert.doesNotMatch(hint, /brew|apt/, 'Windows 上让人去 brew/apt 是无用指令')
 })
 
-test('sqlcipher3 提示：macOS 必须先 brew 装 sqlcipher（没有预编译轮子）', () => {
+test('sqlcipher3 提示：macOS 指向自带 venv 的 setup，而不是让人装 brew', () => {
+  // 2026-12-05 真机纠正：macOS 上 `pip install sqlcipher3` 是能装上的（0.6.5 带 darwin .so）。
+  // 真正的坑是同一批里的 cryptography 最新版要 Rust，失败后 pip 整批回滚。
   const hint = sqlcipherInstallHint('darwin')
-  assert.match(hint, /brew install sqlcipher/, 'macOS 上不给这条，用户会卡在找不到 sqlcipher.h')
-  assert.match(hint, /sqlcipher3/)
-  assert.doesNotMatch(hint, /^运行 `pip install sqlcipher3`/, '不能只给一条 pip 命令')
+  assert.match(hint, /weflow-cli setup/)
+  assert.doesNotMatch(hint, /brew install sqlcipher/, '别让人去装 brew——真机上根本不需要')
+  assert.match(hint, /cryptography<42/)
 })
 
 test('sqlcipher3 提示：macOS 还要给出 venv 与 cryptography 的 pin（真机实测）', () => {
@@ -172,7 +174,7 @@ test('sqlcipher3 提示：macOS 还要给出 venv 与 cryptography 的 pin（真
   // 系统 Python 3.9 + pip 21.2.4 装 cryptography 最新版会去编译 Rust 然后失败；
   // 只说 `brew + pip install` 的人照着做仍然装不上。
   assert.match(hint, /venv/)
-  assert.match(hint, /cryptography==41\.0\.7/)
+  assert.match(hint, /cryptography<42/)
 })
 
 test('sqlcipher3 提示：Linux 指向发行版包而不是裸 pip', () => {
@@ -187,7 +189,7 @@ test('缺 sqlcipher3 时，报告里的建议用的是当前平台的提示', ()
   }))
   const finding = findings.find(f => f.title.includes('sqlcipher3'))
   assert.ok(finding, '缺 sqlcipher3 必须有一条建议')
-  assert.match(finding!.hint, /brew install sqlcipher/)
+  assert.match(finding!.hint, /setup|venv/, 'macOS 上应指向自带 venv 的 setup / 手工 venv')
 })
 
 // ── "还没初始化/没密钥"的下一步按平台给（macOS 上 init 必然停在密钥那一步）──────────

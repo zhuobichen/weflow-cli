@@ -10,7 +10,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 
 const { resolveElectronBinary, resolveBrowserBinary, electronLaunchArgs,
         electronLaunchArgsNoSandbox, electronLaunchArgsWithProfile,
@@ -104,4 +104,60 @@ test('两个启动器的 argv 里都不含任何凭据形状的东西', () => {
 test('Electron 那条路不接受 URL 参数 —— 它自己去读端点文件，所以命令行永远干净', () => {
   // 函数签名就是这条纪律：`electronLaunchArgs` 只有目录一个入参，没有地方塞 token 或端口。
   assert.equal(electronLaunchArgs.length, 1)
+})
+
+// ── macOS：Electron 与 Chromium 的二进制路径跟 Windows **完全不同** ──────────────
+//
+// 真机（2026-12-05，Ventura）上 `panel --help` 写着"没有 Electron 就降级用 Edge --app"，
+// 而 `resolveElectronBinary` / `resolveBrowserBinary` 只找 `electron.exe` / `msedge.exe`，
+// 在 macOS 上必然返回 null ⇒ `panel` 永远退化成"只打印地址"。下面把 darwin 的分支钉住。
+
+test('macOS 上 electron 二进制在 .app 里，不是 electron.exe', () => {
+  const seen: string[] = []
+  const found = resolveElectronBinary({
+    packageRoot: '/Users/wf/wf',
+    platform: 'darwin',
+    // 判据用 basename 而不是 '/Electron'：测试在 Windows 上跑，分隔符是反斜杠
+    exists: (p: string) => { seen.push(p); return basename(p) === 'Electron' },
+  })
+  // 用 join 拼期望值：这条测试在 Windows 上也会跑，字面 POSIX 路径会因分隔符报红
+  const expected = join('/Users/wf/wf', 'node_modules', 'electron', 'dist', 'Electron.app', 'Contents', 'MacOS', 'Electron')
+  assert.ok(seen.some(p => p.includes(join('Electron.app', 'Contents', 'MacOS', 'Electron'))),
+    'macOS 必须找 .app 内的二进制，只认 electron.exe 的话永远是 null')
+  assert.equal(found.found, expected)
+})
+
+test('macOS 上浏览器降级在 /Applications 里找 Chrome/Edge', () => {
+  const seen: string[] = []
+  const found = resolveBrowserBinary({
+    platform: 'darwin',
+    home: '/Users/wf',
+    exists: (p: string) => {
+      seen.push(p)
+      return p === join('/Applications', 'Google Chrome.app', 'Contents', 'MacOS', 'Google Chrome')
+    },
+  })
+  const expected = join('/Applications', 'Google Chrome.app', 'Contents', 'MacOS', 'Google Chrome')
+  assert.ok(seen.includes(expected), `应当找过 ${expected}，实际看过 ${seen.length} 条`)
+  assert.equal(found.found, expected)
+})
+
+test('macOS 上两个浏览器都没有时仍然是 null（降级成只打印地址，不假装能开窗）', () => {
+  const found = resolveBrowserBinary({ platform: 'darwin', home: '/Users/wf', exists: () => false })
+  assert.equal(found.found, null)
+  assert.ok(found.candidates.length >= 4)
+})
+
+test('Windows 的候选顺序没被 macOS 改动影响', () => {
+  const seen: string[] = []
+  resolveBrowserBinary({
+    programFilesX86: 'C:/Program Files (x86)',
+    programFiles: 'C:/Program Files',
+    localAppData: 'C:/Users/wf/AppData/Local',
+    platform: 'win32',
+    exists: (p: string) => { seen.push(p); return false },
+  })
+  assert.ok(seen[0].endsWith('msedge.exe'), `第一候选仍应是 Edge，实际 ${seen[0]}`)
+  assert.ok(seen.some(p => p.endsWith('chrome.exe')))
+  assert.ok(!seen.some(p => p.includes('.app/')), 'Windows 上不该出现 .app 路径')
 })

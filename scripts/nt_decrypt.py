@@ -123,6 +123,10 @@ class MEMORY_BASIC_INFORMATION(ctypes.Structure):
     ]
 
 IS_WINDOWS = os.name == 'nt'
+# macOS 上**没有**可用的进程内存扫描路径（没有 /proc，且微信带 Hardened Runtime，
+# 未关 SIP 时连 task_for_pid 都拿不到）。所以"没找到进程"这句话必须按平台说——
+# 以前在 mac 上会打"未检测到 **Linux** 微信进程"，把用户引去看 Linux 的文档。
+IS_MACOS = sys.platform == 'darwin'
 
 if IS_WINDOWS:
     kernel32 = ctypes.windll.kernel32
@@ -2356,6 +2360,10 @@ def main():
         if not pid:
             if IS_WINDOWS:
                 emit({"error": "Weixin.exe 未运行", "databases": databases}, ensure_ascii=True)
+            elif IS_MACOS:
+                emit({"error": "macOS 上不做进程内存扫描（没有 /proc；微信带 Hardened Runtime）。"
+                               "改用 weflow-cli capture-passphrase --write-config，或从 Windows 复制 decryptKey",
+                      "databases": databases}, ensure_ascii=True)
             else:
                 emit({"error": "未检测到 Linux 微信进程，请确认微信已启动并登录",
                                   "databases": databases}, ensure_ascii=True)
