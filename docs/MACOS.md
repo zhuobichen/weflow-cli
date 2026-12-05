@@ -186,10 +186,10 @@ weflow-cli sessions                  # 验证：能列出会话才算真的读�
   已写入 dbKeyMap；接着跑 `weflow-cli sessions`
 
 $ weflow-cli sessions --json
-"username": "12585945925@chatroom",
-"summary": "wxid_ogfie1il1ye722:两个同事买过来，韦总又买，上来食[呲牙]",
-"lastTimestamp": 1796478040,
-"displayName": "老表亲戚群"
+"username": "<群 id>",
+"summary": "<发送者>:<消息摘要>",
+"lastTimestamp": <时间戳>,
+"displayName": "<群名称>"
 ```
 
 ### 为什么必须换思路（这条值得记下来）
