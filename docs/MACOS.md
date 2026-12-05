@@ -6,8 +6,10 @@
 > - **贡献者真机**（Apple Silicon / macOS 27.2 / 微信 4.1.15）：走完了"捕获口令 → 派生
 >   各库密钥"的全流程，10/10 库通过首页 HMAC 校验。
 > - **本项目维护者的虚拟机**（Intel x86_64 / Ventura 13.7.8 / 微信 4.2.1）：目录发现、
->   账号扫描、版本探测、依赖安装、读库栈、图片解密、面板、日报阅读器逐项跑过（详见
->   「已验证到哪一步」）。**这台机器上没有走通"自动捕获口令"**，因为那需要临时关 SIP。
+>   账号扫描、版本探测、依赖安装、图片解密、面板、日报阅读器逐项跑过。
+>   **2026-12-05 深夜补上最后一环：`dbkey --scan-macos` 拿到 20/21 个库的密钥，
+>   `sessions` 列出真实会话、`messages` 取到消息 —— macOS 的读库打通了。**
+>   口令捕获那条路（`capture-passphrase`）在这台机器上仍然不通，但已不再需要它。
 
 ## 一眼结论
 
@@ -17,14 +19,15 @@
 | 目录发现 / 账号扫描 `init` 前两步 | ✅ | 真机认出容器里的 `xwechat_files` 与 1 个账号 |
 | 版本探测 | ✅ | 从 `WeChat.app/Contents/Info.plist` 读，真机 4.2.1 |
 | Python 依赖 `setup` | ✅ | 真机 9 包 + `sqlcipher3` 全装上，`import sqlcipher3` 通过 |
-| 读本地库（文本/会话） | ✅ 有密钥即可 | 假口令也能走到首页 HMAC 校验，说明读库栈是通的 |
+| 读本地库（文本/会话） | ✅ **已打通** | `dbkey --scan-macos --save` 取到 20/21 个库的密钥后，`sessions --json` 返回真实会话（群名/摘要/时间戳），`messages` 取到消息 |
 | 图片解密 `media-export` | ✅ | 真机解出 6 张，产物是带 JFIF/EXIF 的 JPEG |
 | 面板 `panel` | ✅ | 真机用系统浏览器打开，页面 HTTP 200 |
 | 打包加密（`export --zip --password`） | ✅ | 真机实跑：明文 ZIP 2 条、带密码 AES-256（`encrypted: true, WZ_AES-256`），且不用密码读不出来（stdlib 读报 `RuntimeError`） |
 | 日报阅读器 `daily-server` | ✅ | 真机起/查/停都正常，`--open` 能打开页面 |
 | MCP / 守护进程 | ✅ | MCP stdio 握手、`assistant start/stop` 均正常 |
 | **自动捕获口令** `capture-passphrase` | ⚠ 需临时关 SIP | 真机停在 attach 那一步，提示准确 |
-| `dbkey`（读进程内存） | ❌ 平台没有 | 两条实现都依赖 Windows 的 `tasklist`/`powershell.exe` |
+| `dbkey --scan-macos`（读进程内存取密钥） | ✅ **已打通** | 同上：Ventura + 微信 4.2.1，一次扫描命中 104 处、认领 20 个库 |
+| `dbkey`（Windows 那两条实现） | ❌ 不适用 | 依赖 `tasklist`/`powershell.exe`；macOS 用 `--scan-macos` |
 
 ## macOS 版微信能导出聊天记录吗？
 
@@ -134,6 +137,12 @@ xcode-select --install     # 提供 lldb
 
 ## 真机环境怎么重开（VM 崩溃/关机后）
 
+> ⚠️ **必须用 detached 方式启动**：如果 QEMU 是从 agent 的 shell 里起的子进程，agent 那边
+> 一结束（会话关闭、工具调用被中断），整棵进程树会被一起杀掉——2026-12-05 就因此
+> 反复"虚拟机自己关了"。用 `host_exec(detach: true)` 或 Windows 的
+> `Start-Process -WindowStyle Hidden` 起，它才活得比 agent 长。
+
+
 这台 macOS 是 QEMU 里的虚拟机（数据目录在仓库外的 `_wf-macos`），崩溃后重开的步骤是固定的：
 
 1. 先确认 `subst W:` 还在（数据目录挂在 `W:` 上）：
@@ -160,7 +169,227 @@ xcode-select --install     # 提供 lldb
 - `wiki lint`：空知识库时输出「概念页 0 张 … ✓ 没有需要修的问题」，退出码 0
 - `capabilities --json`：`platform` 段按平台给出可用性（见 README 的 macOS 行）
 
-## 这台虚拟机里**关不掉** SIP（2026-12-05 实测，别重复试）
+## ✅ 读库打通：`dbkey --scan-macos`（2026-12-05 收尾，测试环境写在最后）
+
+一条命令：
+
+```bash
+sudo -v                              # 先缓存 sudo（扫描要读别的进程内存）
+weflow-cli dbkey --scan-macos --save # 找到密钥 → 写 dbKeyMap（+ ntKey/ntSalt）
+weflow-cli sessions                  # 验证：能列出会话才算真的读到
+```
+
+真机输出（Ventura + 微信 4.2.1）：
+
+```
+✓ 拿到 20 个库的密钥（共 21 个库）
+  已写入 dbKeyMap；接着跑 `weflow-cli sessions`
+
+$ weflow-cli sessions --json
+"username": "12585945925@chatroom",
+"summary": "wxid_ogfie1il1ye722:两个同事买过来，韦总又买，上来食[呲牙]",
+"lastTimestamp": 1796478040,
+"displayName": "老表亲戚群"
+```
+
+### 为什么必须换思路（这条值得记下来）
+
+4.1.8 之后微信把库密钥**不以明文常驻内存**：明文只在"用"的一瞬间存在，常驻的是
+`x'<64hex key><32hex salt>'` 与一个 **32 字节周期掩码**逐字节异或后的结果。所以
+"扫明文串"`x'…'`、"扫裸 32 字节密钥"这类公开做法在 4.2.x 上必然 0 命中——本项目把五种
+方案都试了一遍才确认这一点（见本文后面的实测记录）。
+
+突破口是**掩码本身可以被反推**：
+
+```
+blob 明文 = "x'" + 64 hex(key) + 32 hex(salt) + "'"
+而 salt 就是库文件第一页的前 16 字节 —— 本地可读
+⇒ mask[i] 全部 32 个字节 = blob[66..97] XOR salt_hex
+⇒ 再用三条一字节等式（首字节 'x'、次字节 "'"、末字节 "'"）做超便宜预筛，
+   通过者整段校验成 x'[0-9a-f]{96}'，就得到 key
+```
+
+一次扫描 54 MB 命中 104 处、覆盖 20 个库；判据仍是我们那套**库首页 HMAC-SHA512**。
+
+### 测试环境（引用结论时请连环境一起写）
+
+| 项 | 值 |
+| --- | --- |
+| 主机 | QEMU 虚拟机（reims-Go），Intel **x86_64h**，macOS **13.7.8 (22H730)** |
+| 微信 | **4.2.1**（`WeChat.app`，数据在 `~/Library/Containers/com.tencent.xinWeChat/...`） |
+| 库 | 21 个 `.db`，覆盖 `message_*` / `contact` / `session` / `sns` / `favorite` 等 |
+| 权限 | 已关 SIP（改 OpenCore `config.plist`）+ `DevToolsSecurity -enable`；扫描用 `sudo` |
+| 工具链 | Xcode Command Line Tools（`cc`）、Python 3.9 + `sqlcipher3`、Node 24 |
+| 结果 | 20/21 个库拿到密钥；`sessions` / `messages` 读到真实数据 |
+
+### 已知边界
+
+- 需要 **sudo**（`task_for_pid`）；微信带 Hardened Runtime 的机器上，要么关 SIP、
+  要么 `sudo codesign --force --deep --sign - /Applications/WeChat.app` 重签。
+- 1 个库没覆盖：那是客户端在扫描那一刻没打开过的库；重开一次微信再扫即可。
+- 只在 **4.2.1 + Ventura(x86_64)** 上验证过；其它版本/架构请以 `verify_raw_key` 的
+  首页 HMAC 结果为准（验不过就不写配置）。
+
+## 在 QEMU 虚拟机里**关掉 SIP** 的做法（2026-12-05 实测成功）
+
+SIP 开着时 `capture-passphrase` 挂不上微信（Hardened Runtime 拒绝读取进程内存）。
+这台 VM 没有可交互的 OpenCore 菜单，`Cmd+R` / `Esc` / `bless` 都进不了恢复模式，
+但**改 OpenCore 的 config.plist** 可以等效于 `csrutil disable`：
+
+```bash
+# 1) 停掉虚拟机（先正常关机；不行再结束 qemu 进程）
+# 2) 备份
+cp opencore.qcow2 opencore.qcow2.bak
+cp OVMF_VARS.fd   OVMF_VARS.fd.bak
+
+# 3) qcow2 → raw，直接在 raw 里改一个 base64 值（字节数不变，不用挂载 FAT）
+qemu-img convert -O raw opencore.qcow2 oc.raw
+#    在 oc.raw 里找 "csr-active-config</key>"，紧跟的 <data> 里是
+#    AAAAAA==  （= 00 00 00 00，SIP 全开）→ 改成 dwAAAA==  （= 77 00 00 00，= csrutil disable）
+#    这一步用脚本做：定位 key 后 200 字节内的 AAAAAA== 并替换
+qemu-img convert -O qcow2 oc.raw opencore.qcow2
+
+# 4) 开机
+```
+
+为什么不是改 `OVMF_VARS.fd`：我先把那里的 `csr-active-config`（当时已存在，
+值 4 字节 0）改成 `77 00 00 00`，结果开机后 macOS 里仍是
+`csr-active-config %00%00%00%00` —— OpenCore 在启动时按自己的 config.plist
+**覆盖**了这个变量。所以必须改 bootloader 的配置，而不是 UEFI 变量存储。
+
+生效判据（guest 里）：
+
+```
+$ csrutil status
+System Integrity Protection status: unknown (Custom Configuration).
+	Debugging Restrictions: disabled      ← 这一项是关键
+	NVRAM Protections: disabled
+$ pgrep -fl lldb        # capture 期间能看到 lldb -p <微信 pid>
+```
+
+⚠️ 这是"unsupported configuration"，只适合一次性取证用的隔离虚拟机；
+**不要**在你日常用的 Mac 上这么做。用完把 `opencore.qcow2` 从 `.bak` 还原即可恢复 SIP。
+
+## 4.2.1 的密钥到底在哪：内存里根本没有（2026-12-05 收尾）
+
+用修正后的判据（WCDB 魔数 `10 00 02 02 50 40 20 20`）把能扫的都扫了，全部 0 命中：
+
+| 扫描对象 | 数据量 | 结果 |
+| --- | --- | --- |
+| 主进程 WeChat 可写 region | 1.55 GB × 8 线程 | 0 |
+| **全部 14 个微信进程**可写 region | 各 1.5–1.8 GB | 0 |
+| 主进程**全部 region**（含只读/mmap） | 7.05 GB | 0 |
+| 内存里的 64-hex ASCII 串（当口令试） | 812 个唯一候选，PBKDF2 256000 × 2 种形态 | 0 |
+
+同时用 `lsof` 确认 **general.db 确实是打开状态**（`WeChat 3120 … 140r … general.db`，2.3 MB），
+所以不是"库没开所以密钥不在内存"。
+
+⇒ **4.2.1 在 macOS 上不把口令/密钥以明文常驻进程内存**（4.1.x 时代是常驻的，公开工具都是那套）。
+剩下的唯一路径是静态逆向 WCDB 的取 key 路径（或 hook 它自己的解密函数，找到符号才行），
+这已经不是"跑个脚本"的量级。
+
+## 重要：微信 WCDB 库的首页魔数（判据修正，2026-12-05 深夜）
+
+之前用"解密后是否 `SQLite format 3 `"当判据，**是错的**。拿 Windows 侧已知口令
+（同样能读 150 个会话）对 4 个库做自检，首页解密后前 16 字节是：
+
+```
+biz_message_0.db  10 00 02 02 50 40 20 20 | 35 e5 a6 2f 00 01 2b af
+media_0.db        10 00 02 02 50 40 20 20 | 1a d2 37 58 00 00 1b ca
+media_1.db        10 00 02 02 50 40 20 20 | ff ef a8 95 00 00 07 b1
+message_0.db      10 00 02 02 50 40 20 20 | 1d bf af 49 00 00 42 c4
+```
+
+**前 8 字节是固定魔数 `10 00 02 02 50 40 20 20`**，后面才是每库不同的内容。
+（同一次自检里 SQLCipher 的页尾 HMAC 也通过，说明密钥没错，只是容器头不是 SQLite 的。）
+
+这条修正把扫描判据从"HMAC（~10µs/候选）"降到"一次 AES 块解密 + 比 8 字节（~0.5µs）"，
+快了约 30 倍——`scripts/macos_scan_key_wcdb.c` 用的就是这个判据。
+
+实测：主进程可写内存 1.55 GB、8 线程扫完、**0 命中**（该 key 不在主进程可写区），
+所以还在扫辅助进程。
+
+## 内存扫描也否了：4.2.1 里没有 `x'<96hex>'` 这种明文密钥串（2026-12-05 深夜续）
+
+公开实现（AIAny / wechat-dump 一系）在 4.x 上的做法是**扫进程内存**找
+`x'<64 hex key><32 hex salt>'` 这种明文密钥串。我按这个判据写了
+`scripts/macos_scan_keys.c`（Mach VM API + `task_for_pid`，SIP 已关所以能读），
+对微信 4 个进程各扫了 53–56 GB：
+
+```
+pid 4343: regions=2374 bytes=56294897972
+pid 4351: regions=3661 bytes=56963470080
+pid 4371: regions=976  bytes=53299270400
+hits=0
+```
+
+**0 命中**。⇒ 4.2.1 既不调 PBKDF2、也不经过 CommonCrypto 的 `CCCrypt*`、
+内存里也没有那种明文密钥串。四条公开路径（PBKDF2 断点 / CCCrypt 钩子 /
+`sqlite3_key` 钩子 / 明文串扫描）在这一版上**全部失效**。
+
+剩下没试的只有一条：**二进制形态的 32 字节候选 + AES 首页校验**（C 实现里
+每个候选做一次 AES-256-CBC 解密，看首个块是不是 `SQLite format 3 `；按 16 字节对齐
+约 7.5 亿候选，C 里 20 分钟量级）。这一步是纯算法活，不再依赖符号/时机。
+
+## 4.2.1 上的进一步证据：**登录时根本不调 PBKDF2**（2026-12-05 深夜）
+
+把窗口拉到 900 秒、微信处于**真正退登**状态、点「登录」并由手机确认之后：
+
+```
+ 微信 4.2.1  pids=[3120, 3528]
+ 请在微信里**退出登录 → 重新登录**（口令只在登录时派生一次），等待最多 900 秒…
+ 3581 lldb -p 3120 -b …/capture.lldb     ← 断点已解析（Breakpoint 1: libcommonCrypto.dylib`CCKeyDerivationPBKDF）
+ 3584 lldb -p 3528 -b …/capture.lldb
+（登录完成、数据目录 97M，断点 hit count 仍是 0，候选为空）
+```
+
+同时核对了 WeChat 自带的所有 framework/dylib：
+
+```bash
+for f in /Applications/WeChat.app/Contents/Frameworks/*.dylib /Applications/WeChat.app/Contents/MacOS/WeChat; do
+  nm -gU "$f" | grep -E "sqlite3_key|CCKeyDerivationPBKDF|CCCrypt"      # 全部 0 命中
+done
+```
+
+⇒ 微信自己**不导出**这些符号，加密只经由系统库；而系统库上的三个入口
+（`CCKeyDerivationPBKDF` / `CCCrypt` / `CCCryptorCreate`，外加 `libsqlite3.dylib` 的
+`sqlite3_key`）在 4.2.1 的登录与日常使用中**都不被调用**。
+
+**判断**：4.2.1 很可能把口令/每库密钥**缓存进了 `kvcomm`**（用设备绑定的密钥加密），
+登录时直接解密复用，所以公开工具（针对 4.1.x，那时确实每次登录都派生）在这里失效。
+下一步要么逆向 `kvcomm` 的存储格式，要么对进程内存做"32 字节候选 × 首页 HMAC 校验"的
+定向扫描（社区在 4.1.13 上试过全量扫描失败，但 4.2.1 的缓存形态可能不同）。
+
+## 这台 VM 里的实测极限：lldb 挂上了，但断点不触发（2026-12-05 收尾记录）
+
+关掉 SIP + 开 `DevToolsSecurity` 之后，`capture-passphrase` 确实能起 `lldb -p <pid>` 并
+持续挂着（不再是"attach 被拒"）。但**断点一直没命中**：
+
+```
+ 微信 4.2.1  pids=[474, 655]
+ 请在微信里**退出登录 → 重新登录**（口令只在登录时派生一次），等待最多 3600 秒…
+=== lldb ===
+773 lldb -p 474 -b -s …/capture.lldb
+774 lldb -p 655 -b -s …/capture.lldb
+（等满窗口，`config` 里 favPassphrase / ntKey 仍是 0）
+```
+
+试过的触发方式，全都没有命中 `CCKeyDerivationPBKDF`：
+
+| 触发 | 结果 |
+| --- | --- |
+| 微信里点开几个会话、翻消息 | 无命中（说明打开/读取库不走这次 PBKDF2） |
+| 退出微信再重开（会话被记住，直接"正在进入"） | 无命中——**口令没被重新派生**，说明它就地复用了 `kvcomm` 里已有的密钥材料 |
+| 真正退出登录 → 点「登录」→ 手机确认 | 登录成功，但仍然无命中（`cap5`/`capF` 两轮都是） |
+
+也就是说：**这套 VM + 微信 4.2.1 组合上，抓口令这条路目前走不通**，不是权限问题
+（权限已经打开了），而是断点位置/派生时机对不上。贡献者在 macOS 27.2 + 微信 4.1.15 上
+是 10/10 库通过的，所以这更像是**4.2.1 版本变化**或**该 build 的 CommonCrypto 调用路径不同**。
+
+结论：macOS 上「读本地库」这一步，当前只能靠**在有 SIP 可控的真机上**做，
+或用贡献者验证过的版本组合。这台 VM 保留为"其它功能（图片导出、面板、日报）的真机环境"。
+
+## 这台虚拟机里进不了恢复模式（试过的失败办法，别重复试）
 
 想在 macOS 上真读库，就必须让 `capture-passphrase` attach 到微信——而它被 SIP/Hardened Runtime
 挡着。这台 QEMU 虚拟机里把这件事**试到底了，结论是做不到**：

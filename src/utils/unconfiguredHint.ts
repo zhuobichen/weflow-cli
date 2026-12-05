@@ -22,10 +22,12 @@ export function unconfiguredHint(): string {
     // （本平台没有自动提取）。此时再让人"运行 init"是死循环：init 会再停在同一处，
     // 然后 sessions 还是这句。所以这里要说的是"目录已经有了，缺的是密钥"。
     return [
-      '还没有可用的数据库密钥（macOS 没有自动提取，要你自己给）。三条路：',
-      '  1. 用本仓库的命令抓: weflow-cli capture-passphrase',
-      '     （lldb 断在 CCKeyDerivationPBKDF 上取口令；微信带 Hardened Runtime，需临时关 SIP）',
-      '  2. 从 Windows 机器上的 WeFlow 配置复制 decryptKey，然后: weflow-cli config set decryptKey <64位密钥>',
+      // 2026-12-05 深夜：`dbkey --scan-macos` 打通（Ventura + 微信 4.2.1，20/21 个库），
+      // 所以第一条路从"抓口令"换成"扫密钥"——它不需要登录时机、也不用等断点。
+      '还没有可用的数据库密钥。首选一条命令：',
+      '  1. sudo -v && weflow-cli dbkey --scan-macos --save',
+      '     （扫内存里的密钥 blob；需 sudo，微信带 Hardened Runtime 时还要关 SIP 或 ad-hoc 重签）',
+      '  2. 已有口令时: weflow-cli capture-passphrase',
       '  3. 不碰本地库: weflow-cli daily --rss-feed <地址>  /  --articles-json <文件>',
     ].join('\n')
   }

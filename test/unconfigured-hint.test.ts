@@ -20,19 +20,21 @@ test('Windows 上保持原来那句（init 确实能提密钥）', { skip: proce
 })
 
 /**
- * macOS 与 Linux 同病：`init` 能发现目录与账号，但取密钥那一步必停（本平台没有自动提取）。
- * 真机实测（2026-12-05）：此时再让人"运行 init"就是死循环——init 停在同一处，
- * sessions 还是这句话。所以 macOS 的提示要指向 capture-passphrase / 手动写 key。
+ * macOS：`init` 能发现目录与账号，但取密钥那一步必停。
+ * 2026-12-05 深夜打通 `dbkey --scan-macos` 之后，**首选**变成"一条命令扫密钥"；
+ * capture-passphrase（要等登录时机）退成备选。这里钉住"首选是可复制的一条命令"，
+ * 而不是一句"你自己想办法"。
  *
  * 用 defineProperty 改 process.platform 而不是靠宿主平台跑，这样在 Windows 开发机上也能验 macOS 分支。
  */
-test('macOS 上给的是 capture-passphrase / 手动 key，而不是"运行 init"', () => {
+test('macOS 上首选 dbkey --scan-macos --save（可直接复制执行），capture-passphrase 退为备选', () => {
   const real = process.platform
   Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true })
   try {
     const hint = unconfiguredHint()
-    assert.match(hint, /capture-passphrase/)
-    assert.match(hint, /config set decryptKey/)
+    assert.match(hint, /dbkey --scan-macos --save/, '首选必须是这条能直接跑的命令')
+    assert.match(hint, /sudo/, '要提醒需要 sudo（读别的进程内存）')
+    assert.match(hint, /capture-passphrase/, '备选路径仍要给出')
     assert.doesNotMatch(hint, /^请先运行 weflow-cli init$/)
     assert.doesNotMatch(hint, /passphrase-all/, '那是 Linux 的验证命令，macOS 上不该出现')
   } finally {

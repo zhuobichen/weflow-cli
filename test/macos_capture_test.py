@@ -154,5 +154,48 @@ class LengthDiagnosticTests(unittest.TestCase):
             shutil.rmtree(logdir, ignore_errors=True)
 
 
+class KeyHookTests(unittest.TestCase):
+    """第二条路：断在 CCCrypt / CCCryptorCreate 抓"正在用的 AES 密钥"。
+
+    这条路的价值是**不需要重新登录**——`CCKeyDerivationPBKDF` 只在登录瞬间被调一次，
+    窗口极窄；而 SQLCipher 每解一页都要把密钥交给 CommonCrypto，随时能撞上。
+    """
+
+    def test_register_mapping_follows_abi(self):
+        import macos_capture as m
+        arm = m.build_key_lldb_script('arm64')
+        self.assertIn('$x3', arm)
+        self.assertIn('x4', arm)
+        intel = m.build_key_lldb_script('x86_64')
+        self.assertIn('$rcx', intel)
+        self.assertIn('r8', intel)
+        for script in (arm, intel):
+            self.assertIn('CCCrypt', script)
+            self.assertIn('CCCryptorCreate', script)
+            self.assertIn('process continue', script, '不放行会把微信冻在断点上')
+
+    def test_verify_raw_key_accepts_correct_key_and_rejects_others(self):
+        import hashlib
+        import hmac
+        import os
+        import struct
+        import macos_capture as m
+
+        key = bytes(range(32))
+        salt = os.urandom(16)
+        # 页布局：16 字节盐 + 4016 字节正文（末尾 16 字节其实是 IV）+ 64 字节 HMAC
+        body = os.urandom(4096 - 16 - 64)
+        mac_salt = bytes(b ^ 0x3a for b in salt)
+        mac_key = hashlib.pbkdf2_hmac('sha512', key, mac_salt, 2, 32)
+        stored = hmac.new(mac_key, body + struct.pack('<I', 1), hashlib.sha512).digest()
+        page = salt + body + stored
+        self.assertEqual(len(page), 4096)
+
+        self.assertTrue(m.verify_raw_key(key, page))
+        wrong = bytes(b ^ 0xFF for b in key)
+        self.assertFalse(m.verify_raw_key(wrong, page), '错密钥必须被拒——这是唯一判据')
+        self.assertFalse(m.verify_raw_key(key, page[:2048]), '不完整的页不该当成通过')
+
+
 if __name__ == '__main__':
     unittest.main()

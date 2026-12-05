@@ -1871,6 +1871,7 @@ program
   .option('--scan', '改用内存扫描取密钥（不注入 DLL、不需要数据库打开事件）')
   .option('--save', '与 --scan 一起用：把「盐 → 密钥」写进配置（dbKeyMap），读库时优先使用')
   .option('--time-budget <sec>', '--scan 的扫描时间上限（秒）', '120')
+  .option('--scan-macos', 'macOS 专用：按 salt 反推异或掩码定位密钥 blob（4.x，含 4.2.1）')
   .option('--yes', '确认启动人工密钥捕获流程')
   .option('--json', '输出机器可读预览；实际捕获必须在交互终端执行')
   .action(async (opts) => {
@@ -1879,7 +1880,14 @@ program
     // 等 stdin，而 stdout 被管道化时提示还不渲染），用户只会以为 CLI 卡死。
     // `--dry-run` 只做预览，不碰任何平台专属东西，所以照旧允许。
     const { dbkeyUnsupportedReason } = await import('../src/utils/dbkeyPlatform.js')
-    const dbkeyBlocked = opts.dryRun ? null : dbkeyUnsupportedReason(process.platform, !!opts.scan)
+    // macOS 走的是「找异或掩码保护的 blob」这条路（不需要注入、不等开库事件），
+    // 所以 --scan-macos 在 darwin 上是**支持**的；其余组合仍按平台门挡住。
+    const macScan = !!(opts as any).scanMacos
+    const dbkeyBlocked = opts.dryRun ? null
+      : macScan
+        ? (process.platform === 'darwin' ? null
+          : 'dbkey --scan-macos 只在 macOS 上可用（其它平台用 --scan）')
+        : dbkeyUnsupportedReason(process.platform, !!opts.scan)
     if (dbkeyBlocked) {
       if (opts.json) {
         console.log(JSON.stringify({
@@ -1891,6 +1899,54 @@ program
         console.log(chalk.gray('  也可以先跑 `weflow-cli check --report` 看当前卡在哪一步。'))
       }
       process.exit(1)
+    }
+    if (macScan) {
+      // macOS：找"被 32 字节掩码保护"的密钥 blob。判据与 Linux/Windows 一致（首页 HMAC）。
+      const { execFile: execFileAsync } = await import('child_process')
+      const { promisify: promisifyFn } = await import('util')
+      const argv = [join(resolvePackageRoot(), 'scripts', 'macos_dbkey_scan.py'), '--json']
+      try {
+        const { stdout } = await promisifyFn(execFileAsync)('python3', argv, {
+          timeout: 1_800_000, maxBuffer: 16 * 1024 * 1024,
+        })
+        const line = String(stdout).trim().split(String.fromCharCode(10)).filter((x) => x.trim()).pop() || '{}'
+        const r = JSON.parse(line)
+        if (!r.ok) {
+          const msg = r.error || '扫描未命中'
+          if (opts.json) console.log(JSON.stringify({ success: false, code: 'DBKEY_SCAN_FAILED', error: msg }))
+          else console.log(chalk.red(`✗ ${msg}`))
+          process.exit(1)
+        }
+        if (opts.save && r.keys) {
+          configService.set('dbKeyMap', JSON.stringify(r.keys))
+          // 老读库路径（nt_*）只认 ntKey/ntSalt 这一对：把种子库（message_0.db）的
+          // 盐与密钥也补上，这样 `sessions` 不必等下一次改造就能直接读。
+          try {
+            const { readFileSync } = await import('fs')
+            const seedPath = String(r.seed || '')
+            if (seedPath) {
+              const salt = readFileSync(seedPath).subarray(0, 16).toString('hex')
+              const key = r.keys[salt]
+              if (key) {
+                configService.set('ntKey', key)
+                configService.set('ntSalt', salt)
+              }
+            }
+          } catch { /* 补不上也不影响 dbKeyMap */ }
+        }
+        if (opts.json) {
+          console.log(JSON.stringify({ success: true, ...r }, null, 2))
+          return
+        }
+        console.log(chalk.green(`✓ 拿到 ${r.count} 个库的密钥（共 ${r.dbTotal} 个库）`))
+        if (opts.save) console.log(chalk.gray('  已写入 dbKeyMap；接着跑 `weflow-cli sessions`'))
+        return
+      } catch (e: any) {
+        const msg = pythonFailureMessage(e, 'macOS 密钥扫描失败')
+        if (opts.json) console.log(JSON.stringify({ success: false, code: 'DBKEY_SCAN_FAILED', error: msg }))
+        else console.log(chalk.red(`✗ ${msg}`))
+        process.exit(1)
+      }
     }
     if (opts.scan) {
       // 内存扫描：不注入 DLL、不等数据库打开事件。微信 4.x 连接常驻，等事件的路径

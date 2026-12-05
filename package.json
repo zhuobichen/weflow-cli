@@ -12,6 +12,7 @@
     "mcp-entry.mjs",
     "dist/",
     "scripts/**/*.py",
+    "scripts/**/*.c",
     "scripts/**/*.ps1",
     "scripts/**/*.cmd",
     "scripts/**/*.vbs",

@@ -6878,3 +6878,26 @@ pip-install-sqlcipher3 → verify-sqlcipher3 通过 → runtime-prefers-venv`）
 
 **边界.** 这次撤销只针对 V2 图片密钥；`dbkey`（要读进程内存）与"读库要用户自己给密钥"
 这两条与平台相关的限制仍然成立（见 D-224、`docs/MACOS.md`）。
+
+## D-227 macOS 取密钥改用"按 salt 反推异或掩码定位 blob"（2026-12-05）
+
+**背景**：4.1.8+ 之后微信不再把库密钥以明文常驻内存，常驻的是
+`x'<key><salt>'` 与一个 32 字节周期掩码异或后的结果。2026-12-05 在 4.2.1 上实测：
+
+| 方案 | 结果 |
+| --- | --- |
+| 断 `CCKeyDerivationPBKDF`（社区主流） | 登录全程 0 次调用 |
+| 钩 `CCCrypt` / `CCCryptorCreate` | 从不触发（加密内嵌在 wechat.dylib） |
+| 钩 `sqlite3_key`（系统 libsqlite3） | 从不触发 |
+| 扫明文 `x'…'` 字面量 | 12 GB 内存 0 命中 |
+| 扫裸 32 字节 + AES 首页校验 | 全部 region（7 GB）0 命中 |
+
+**决定**：走"查找被掩码保护的 blob"。因为 blob 明文里的 salt 就是库文件第一页前 16 字节
+（本地可读），**掩码的 32 个字节可以完整反推**，再用三条一字节等式预筛 + 整段结构校验。
+判据仍复用首页 HMAC-SHA512，验不过不写配置。
+
+**代价/边界**：需要 `sudo`（`task_for_pid`）；微信带 Hardened Runtime 时还要关 SIP 或
+ad-hoc 重签；只在 4.2.1 + Ventura(x86_64) 验证过。
+
+**影响**：`dbkey` 新增 `--scan-macos`；`chatService.detectVersion` 与 NT 连接条件接受
+`dbKeyMap` 作为凭据（此前只认 `decryptKey`，导致"扫到密钥仍报未配置"）。

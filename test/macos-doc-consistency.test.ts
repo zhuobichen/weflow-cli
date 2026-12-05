@@ -43,11 +43,14 @@ test('文档的"一眼结论"与 capabilities.platform 对得上', () => {
   // 一眼结论表里的三态符号：✅ 可用 / ⚠ 需要条件 / ❌ 平台没有
   // 单元格里符号后面可能跟一句话（`| ❌ 平台没有 |`），所以不能要求符号独占整格
   assert.match(doc, /\|\s*✅/, '一眼结论表里要有 ✅ 行')
-  assert.match(doc, /\|\s*❌/, '一眼结论表里要有 ❌ 行（dbkey）')
   assert.match(doc, /\|\s*⚠/, '一眼结论表里要有 ⚠ 行（capture-passphrase 要临时关 SIP）')
 
-  // 代码侧：dbkey 在 darwin 必须是 unavailable；media-export 必须是 available
+  // 代码侧：dbkey（含 --scan-macos）与 media-export 在 darwin 都必须 available。
+  // 2026-12-05 打通后，原来的 ❌ 行已被删掉——这条断言就是防它复活的那道闸。
   const byFeature = (needle: string) => darwin.capabilities.find(c => c.feature.includes(needle))
-  assert.equal(byFeature('dbkey')?.status, 'unavailable')
+  assert.equal(byFeature('dbkey')?.status, 'available')
+  assert.equal(byFeature('dbkey --scan-macos')?.status, 'available')
   assert.equal(byFeature('media-export')?.status, 'available')
+  // 也钉住文档：DB 读取不能又写成"要自己给密钥"
+  assert.doesNotMatch(doc, /读本地库（文本\/会话）\s*\|[^|]*需要你自己提供/, '读库已打通，不能再写"自己提供密钥"')
 })

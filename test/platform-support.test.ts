@@ -21,9 +21,13 @@ function statusOf(platform: string, feature: string): string | undefined {
   return found?.status
 }
 
-test('macOS：dbkey 与内存扫描标成 unavailable，图片解密是 available', () => {
-  assert.equal(statusOf('darwin', 'dbkey'), 'unavailable')
-  assert.equal(statusOf('darwin', '进程内存扫描'), 'unavailable')
+test('macOS：dbkey --scan-macos 与内存扫描都 available（2026-12-05 打通），图片解密 available', () => {
+  assert.equal(statusOf('darwin', 'dbkey'), 'available')
+  assert.equal(statusOf('darwin', 'dbkey --scan-macos'), 'available')
+  assert.equal(statusOf('darwin', '进程内存扫描'), 'available')
+  // 必须说清代价：要 sudo，Hardened Runtime 下还要关 SIP 或重签
+  const scan = platformCapabilities('darwin').capabilities.find(c => c.feature === 'dbkey --scan-macos')
+  assert.ok(scan && /salt|掩码/.test(scan.detail), 'detail 要能看出走的是哪条路')
   // 这一条曾经写错成 not-calibrated（探针自己的解密顺序错了，不是平台不支持）。
   // 判据来自真机：解出来的文件是带 JFIF/EXIF 的 JPEG。
   assert.equal(statusOf('darwin', 'media-export'), 'available')
@@ -32,8 +36,8 @@ test('macOS：dbkey 与内存扫描标成 unavailable，图片解密是 availabl
   assert.ok(evidence && evidence.detail.includes('capture-passphrase'))
 })
 
-test('macOS 上要求用户自己给密钥（本平台没有自动提取路径）', () => {
-  assert.equal(platformCapabilities('darwin').requiresManualKey, true)
+test('macOS 不再要求用户自己给密钥（--scan-macos 能自动取），Linux 仍然要', () => {
+  assert.equal(platformCapabilities('darwin').requiresManualKey, false)
   assert.equal(platformCapabilities('linux').requiresManualKey, true)
   assert.equal(platformCapabilities('win32').requiresManualKey, false)
 })

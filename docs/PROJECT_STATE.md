@@ -76,7 +76,11 @@ weflow-cli is a local-first command-line tool and MCP server for user-authorized
     | 微信版本 | ✅ 现在从 `/Applications/WeChat.app/Contents/Info.plist` 读（4.2.1），不再一律"未知" |
     | `init` 数据目录 | ✅ 自动找到容器里的 `xwechat_files` |
     | `init` 账号扫描 | ✅ 找到 1 个账号（`xwechat_files/wxid_*_4c8e`） |
-    | `init` 密钥 | ⚠ 只能走 `capture-passphrase`（lldb + 临时关 SIP）或从 Windows 复制；本平台没有自动提取 |
+    | 读库（macOS 4.2.1） | ✅ **2026-12-05 打通**：`dbkey --scan-macos --save` 一次拿到 20/21 个库的密钥（按 salt 反推 32 字节异或掩码定位 blob），`sessions --json` 返回真实会话、`messages` 取到消息。测试环境：QEMU / Intel x86_64h / macOS 13.7.8 / 微信 4.2.1 / 关 SIP + sudo |
+    | `init` 密钥 | ⚠ 只有口令时才走 `capture-passphrase`（lldb + 临时关 SIP）或从 Windows 复制；本平台没有自动提取。**跨机器口令不通用**（实测：把 Windows 侧 64 位口令喂进来，派生结果是"文件头 HMAC 不匹配"） |
+    | 4.2.1 的密钥路径（关键负面证据） | ❌ 真机确认：**登录时根本不调 `CCKeyDerivationPBKDF`**。900 秒窗口 + 真正退登 + 手机确认登录，断点已解析（`libcommonCrypto.dylib`）但 hit count 恒为 0；`CCCrypt` / `CCCryptorCreate` / `libsqlite3.dylib` 的 `sqlite3_key` 也从不触发；`nm` 核对 WeChat 自带 framework/dylib **不导出**这些符号。⇒ 4.2.1 很可能把口令/每库密钥缓存进 `kvcomm`（设备绑定加密）后复用，公开工具（针对 4.1.x）因此失效 |
+    | `capture-passphrase` 在 4.2.1 上的实测极限 | ⚠️ **lldb 能挂上但断点不触发**：SIP 关掉、`DevToolsSecurity` 打开后，`lldb -p <pid>` 常驻不报错，但 `CCKeyDerivationPBKDF` 断点两轮（cap5/capF）都没命中——点开会话、退出重开（会话被记住、"正在进入"）、真正退登+手机确认登录，三种触发都无命中。说明该 build 的派生路径与贡献者验证过的 4.1.15 不同，不是权限问题。macOS 读库仍需真机或贡献者那套版本组合 |
+    | 在 VM 里关 SIP | ✅ 打通并留档：改 **OpenCore 的 config.plist**（`csr-active-config`: `AAAAAA==` → `dwAAAA==`，等价 `csrutil disable`）；改 `OVMF_VARS.fd` **无效**（OpenCore 每轮覆盖）。生效后 `csrutil status` 显示 `unknown (Custom Configuration)` 且 `Debugging Restrictions: disabled`，`capture-passphrase` 能起 `lldb -p <微信 pid>`（以前被拒）。配方见 `docs/MACOS.md` |
     | `assistant` 守护进程 | ✅ status / start（pid 起来并存活）/ stop 全通 |
     | MCP stdio 握手 | ✅ `mcp-entry.mjs` 回 `{"serverInfo":{"name":"weflow-mcp",...}}` |
     | `setup --dry-run` | ✅ 计划里 `pymem` 已按平台省略、并提前提示 macOS 要先 `brew install sqlcipher` |

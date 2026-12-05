@@ -20,6 +20,23 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 
 ## Unreleased
 
+- **macOS 支持读本地库了（Windows / Linux / macOS 三端齐平）。** 新增
+  `weflow-cli dbkey --scan-macos --save`：一次扫描拿到每个库的密钥（写进 `dbKeyMap`），
+  之后 `sessions` / `messages` / 导出与另外两个平台一致。测试环境：QEMU 虚拟机、
+  Intel x86_64h、macOS 13.7.8、微信 4.2.1（20/21 个库通过首页 HMAC 校验，读到真实会话）。
+  需要 `sudo`；微信带 Hardened Runtime 时还要临时关 SIP 或 ad-hoc 重签 —— 这两点
+  `check --report` 会按平台提示。详见 `docs/MACOS.md`。
+- 同时修掉一处"扫到密钥却仍报未配置"：`sessions` 的版本探测与 NT 连接条件现在接受
+  `dbKeyMap` 作为凭据（此前只认 `decryptKey`）。
+
+- **新增 `scripts/pay_bill.py`：微信支付账单 → 消费报告（离线、只读）。** 账单从
+  「微信 → 我 → 服务 → 钱包 → 账单 → 下载账单 → 用于个人对账」导出（.xlsx）。脚本按
+  `交易时间` 定位表头、按 `交易单号` 去重、把 `/`（提现/充值）与 `-退款` 分开处理，
+  输出总览 / 按月趋势 / 类别构成 / TOP 商户 / 周期性扣费 / 大额单笔 / 数据缺口，
+  并支持 `--stage 本科:2020-09-01..2024-06-30` 按身份阶段分段对比。
+  用法：`python scripts/pay_bill.py report --stage 研究生:2024-09-01..`
+  加 `--html output/pay-report.html` 会再排一份「报纸」样式的 HTML（六版：头版／阶段／结构／商户／逐月／口径，样式取自 huashu-design 的小红书样张 05-daily-paper，纯 CSS、无网络字体、可打印）。
+
 ### macOS：从“只认 Windows”到“真机能用”
 
 - **数据目录与 kvcomm 按平台解析。** macOS 的微信数据在沙箱容器里

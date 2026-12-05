@@ -57,10 +57,13 @@ import json
 import os
 import pathlib
 import re
+import struct
 import subprocess
 import sys
 import tempfile
 import time
+
+from _cli import emit as _emit
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
@@ -281,6 +284,161 @@ def capture(timeout: int, logdir: pathlib.Path) -> str:
         f'调试器没有记录到任何命中——确认这 {timeout} 秒内在微信里完成了"退出登录 → 重新登录"。')
 
 
+# ── 第二条路：不抓口令，直接抓"正在用的 AES 密钥" ────────────────────────────
+#
+# 为什么需要它：`CCKeyDerivationPBKDF` 只在**登录那一刻**被调用一次。要在那一刻
+# attach 上，用户必须"退出登录 → 重新登录"，而且新进程一出来就得立刻挂上——窗口极窄。
+#
+# 参考公开实现（wechat-key-macos 的 method.md）得到的更稳的办法：**断在用了密钥的
+# 那一刻**。SQLCipher 在 macOS 上走 CommonCrypto，每解一页都会调
+#
+#     CCCrypt(op, alg, options, key, keyLength, iv, ...)          // 一次性
+#     CCCryptorCreate(op, alg, options, key, keyLength, iv, out)  // 流式
+#
+# 第 4 个参数就是本页用的 AES 密钥（每库一把，登录后派生一次、常驻）。所以只要
+# 微信**打开任意一个库**（启动、点开会话、收消息都会），就能拿到那把库密钥。
+#
+# 拿到的是"每库密钥"而不是口令——这正好够用：读库要的就是 `salt → key`（配置里的
+# `dbKeyMap`）。判据仍然是**库首页 HMAC**：密钥对不上就绝不写进配置。
+KEYS_BYTES = 32
+_PAGE = 4096
+
+
+def build_key_lldb_script(arch: str) -> str:
+    """断在 CCCrypt / CCCryptorCreate 上，命中时打印 (keyPtr, keyLen) 与 32 字节。"""
+    if arch in ('arm64', 'aarch64'):
+        kp, kl = 'x3', 'x4'          # x0..x3 → 第 4 个参数
+    else:
+        kp, kl = 'rcx', 'r8'         # rdi,rsi,rdx,rcx → 第 4 个参数
+    out: list[str] = []
+    bp = 0
+    for fn in ('CCCrypt', 'CCCryptorCreate'):
+        bp += 1
+        out.append(f'breakpoint set -n {fn}')
+        out.append(
+            f"breakpoint command add -o 'register read {kp} {kl}'"
+            f" -o 'memory read --size 1 --format x --count {KEYS_BYTES} ${kp}'"
+            f" -o 'process continue' {bp}")
+    # `sqlite3_key(db, pKey, nKey)` 是最直接的入口：SQLCipher 打开每个库时调它，
+    # 参数 2 就是本库的原始密钥（32 字节裸 key，或 96 字符的 x'<64 hex><32 hex>'）。
+    # 真机（macOS 4.2.1）上这个符号在 libsqlite3.dylib 里能断到。
+    sp, sl = ('x1', 'x2') if arch in ('arm64', 'aarch64') else ('rsi', 'rdx')
+    bp += 1
+    out.append('breakpoint set -n sqlite3_key')
+    out.append(
+        f"breakpoint command add -o 'register read {sp} {sl}'"
+        f" -o 'memory read --size 1 --format x --count 96 ${sp}'"
+        f" -o 'process continue' {bp}")
+    out.append('process continue')
+    return '\n'.join(out) + '\n'
+
+
+def normalize_key_candidate(cand_hex: str) -> str | None:
+    """把候选归一成 32 字节原始密钥的 hex。
+
+    `sqlite3_key` 可能拿到两种形态：32 字节裸 key，或 96 字符的
+    `x'<64 hex 加密密钥><32 hex 盐>'`。后者取前 64 个 hex。
+    """
+    if len(cand_hex) == 96:
+        return cand_hex[:64]
+    if len(cand_hex) == 64:
+        return cand_hex
+    return None
+
+
+def verify_raw_key(key: bytes, page1: bytes) -> bool:
+    """用库首页 HMAC 校验一把**原始 enc_key**（不需要口令）。
+
+    SQLCipher4 每页尾部 80 字节 = 16 字节 IV + 64 字节 HMAC-SHA512；
+    mac_key = PBKDF2-HMAC-SHA512(enc_key, salt XOR 0x3a, 2, 32)。
+    页号参与 HMAC（第 1 页即小端 1）；老实现里有不带页号的变体，两种都试。
+    """
+    import hashlib as _h
+    import hmac as _hmac
+    if len(page1) < _PAGE:
+        return False
+    salt = page1[:16]
+    mac_salt = bytes(b ^ 0x3a for b in salt)
+    mac_key = _h.pbkdf2_hmac('sha512', key, mac_salt, 2, 32)
+    body_end = _PAGE - 80 + 16          # 4032
+    body = page1[16:body_end]
+    stored = page1[body_end:body_end + 64]
+    for suffix in (struct.pack('<I', 1), b''):
+        if _hmac.compare_digest(_hmac.new(mac_key, body + suffix, _h.sha512).digest(), stored):
+            return True
+    return False
+
+
+def capture_keys(timeout: int, logdir: pathlib.Path) -> dict[str, str]:
+    """收集 AES 密钥并用库首页 HMAC 认领，返回 {salt_hex: key_hex}。"""
+    dirs = db_candidates()
+    if not dirs:
+        return {}
+    # 先把各库首页读进来（只读 4KB），后面每个候选都要比
+    pages: list[tuple[str, bytes]] = []
+    seen: set[str] = set()
+    for d in dirs:
+        for db in sorted(d.rglob('*.db')):
+            salt = None
+            try:
+                with db.open('rb') as fh:
+                    page1 = fh.read(_PAGE)
+                if len(page1) >= _PAGE:
+                    salt = page1[:16].hex()
+                    if salt not in seen:
+                        seen.add(salt)
+                        pages.append((salt, page1))
+            except OSError:
+                continue
+    if not pages:
+        return {}
+
+    arch = subprocess.run(['uname', '-m'], capture_output=True, text=True).stdout.strip()
+    script_path = logdir / 'keys.lldb'
+    script_path.write_text(build_key_lldb_script(arch), encoding='utf-8')
+
+    pids = find_wechat_pids()
+    if not pids:
+        return {}
+    procs: dict[int, subprocess.Popen] = {}
+    failed: set[int] = set()
+    deadline = time.time() + timeout
+    keymap: dict[str, str] = {}
+    while time.time() < deadline:
+        for pid in plan_attachments(find_wechat_pids(), procs, failed):
+            log_path = logdir / f'lldb_{pid}.log'
+            procs[pid] = _attach(pid, script_path, log_path)
+            time.sleep(0.3)
+            if _attach_failed(log_path):
+                failed.add(pid)
+                procs[pid].terminate()
+        for cand, _n in collect_candidates(logdir):
+            norm = normalize_key_candidate(cand)
+            if not norm:
+                continue
+            raw = bytes.fromhex(norm)
+            if len(raw) != KEYS_BYTES:
+                continue
+            for salt_hex, page1 in pages:
+                if salt_hex in keymap:
+                    continue
+                if verify_raw_key(raw, page1):
+                    keymap[salt_hex] = norm
+        # 拿到"能开消息库"的那把就够启动了；其余等下次再补
+        if keymap:
+            break
+        time.sleep(0.5)
+
+    for p in procs.values():
+        if p.poll() is None:
+            p.terminate()
+            try:
+                p.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                p.kill()
+    return keymap
+
+
 def db_candidates() -> list[pathlib.Path]:
     """macOS 微信的库目录。**四种布局都看**，不要删。
 
@@ -332,19 +490,46 @@ def main() -> int:
     ap.add_argument('--timeout', type=int, default=300, help='等待登录的秒数（默认 300）')
     ap.add_argument('--json', action='store_true', help='输出机器可读结果')
     ap.add_argument('--write-config', action='store_true', help='验证通过后写进配置')
+    ap.add_argument('--mode', choices=['auto', 'passphrase', 'keys'], default='auto',
+                    help='auto=先试"抓正在用的 AES 密钥"（不用重新登录），不行再等登录抓口令')
     args = ap.parse_args()
 
     if sys.platform != 'darwin':
         raise SystemExit('这个脚本只用于 macOS；Linux 用 linux_capture.py')
 
     logdir = pathlib.Path(tempfile.mkdtemp(prefix='weflow-mac-capture-'))
+
+    # 第一条路：不抓口令，直接拿"正在用的 AES 密钥"。
+    # 这条路不需要用户重新登录——只要微信碰过任意一个库（启动/点开会话/收消息）。
+    if args.mode in ('auto', 'keys'):
+        print('  尝试直接从 CommonCrypto 拿"正在用的 AES 密钥"（不需要重新登录）…', flush=True)
+        # auto 模式给它 60 秒"顺手试试"；显式 `--mode keys` 时用满用户给的窗口，
+        # 否则会出现"钩子刚挂上就退出、用户再去登录时已经没人听"的假失败。
+        keys_window = min(args.timeout, 60) if args.mode == 'auto' else args.timeout
+        keymap = capture_keys(keys_window, logdir)
+        if keymap:
+            if args.json:
+                _emit({'success': True, 'mode': 'keys', 'keys': len(keymap), 'keymap': keymap})
+            else:
+                # 别用非 GBK 字符（GBK 控制台下会 UnicodeEncodeError），有守卫测试拦这条
+                print(f'  [OK] 认领到 {len(keymap)} 个库的密钥（每个都用首页 HMAC 校验过）')
+            if args.write_config:
+                subprocess.run(['weflow-cli', 'config', 'set', 'dbKeyMap',
+                                json.dumps(keymap, ensure_ascii=False)], check=False)
+                print('  已写入配置（dbKeyMap）；接着跑 `weflow-cli sessions` 验证。')
+            return 0
+        if args.mode == 'keys':
+            raise SystemExit('没有从 CommonCrypto 收集到可用密钥——先在微信里点开一个会话再试，'
+                             '或改用 --mode passphrase 走登录抓口令那条路')
+        print('  这条路没拿到；回退到"抓口令"（需要你在微信里退出登录 → 重新登录）', flush=True)
+
     passphrase = capture(args.timeout, logdir)
     ok, total, first = validate(passphrase)
 
     result = {'success': ok > 0, 'passphrase': passphrase, 'matched': ok, 'total': total,
               'firstDb': first}
     if args.json:
-        print(json.dumps(result, ensure_ascii=False))
+        _emit(result)
     else:
         print(f'  候选口令: {passphrase}')
         print(f'  校验结果: {ok}/{total} 个库通过首页 HMAC' + (f'（首个: {first}）' if first else ''))
