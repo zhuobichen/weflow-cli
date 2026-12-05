@@ -355,7 +355,13 @@ def main() -> int:
             # 也就是说：**格式没变，是密钥推导没标定**。把这句话说出来，
             # 免得 mac 用户以为是自己数据坏了、或以为脚本能解只是配置错。
             print('          注意：当前是 macOS——本项目的 V2 密钥标定只在 Windows/Linux 上做过；')
-            print('          macOS 微信 4.2.1 实测格式仍是 V2，但用本脚本的公式解不开（issue #21 待续）。')
+            # 2026-12-05 两轮真机实测（macOS Ventura + 微信 4.2.1）：
+            # 第一轮 15 个 kvcomm 文件名数字 × 4 种 wxid × 3 公式；第二轮把候选扩到
+            # app_data 下所有文件（名字+内容）共 414 个数字 × 3 种 wxid × 3 公式，全灭。
+            # 而 .dat 头/尺寸逐字节符合 V2（aes_size=1024、xor_size 与文件长吻合）。
+            # ⇒ 结论不是"候选没找对"，而是**推导变了**（很可能与库口令那条派生有关）。
+            print('          macOS 微信 4.2.1 实测：.dat 仍是标准 V2，但 md5(uin+wxid) 这条路解不开')
+            print('          （真机试过 app_data 下 414 个候选数字 × 3 种 wxid × 3 种公式，全灭）。')
         return 1
     if calib:
         print(f'  密钥标定: UIN={calib[0]} wxid={calib[1]}')

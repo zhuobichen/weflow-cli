@@ -85,7 +85,7 @@ weflow-cli is a local-first command-line tool and MCP server for user-authorized
     | `capture-passphrase` | ✅ 认出微信 4.2.1 与 pid；attach 被拒时准确提示"恢复模式临时 `csrutil disable`" |
     | `daily --rss-feed ... --no-ai`（不碰本地库） | ✅ 整条管线跑完（真机上只差"当天没有文章"）——依赖按需导入后才成立 |
     | `media-export` 找 kvcomm | ✅ 15 个 UIN 候选（真机 kvcomm 文件名里的数字） |
-    | `media-export` 解 `.dat` | ❌ 微信 4.2.1 的 `.dat` **格式仍是标准 V2**（`07 08 56 32 08 07`、aes_size=1024、xor_size 与文件长度逐字节吻合），但 15 个 UIN × 4 种 wxid 形式 × 3 种公式共 180 组都解不出图片魔数 ⇒ **格式没变，是密钥推导没标定**。脚本现在会把这句话直接说出来，不再让 mac 用户误以为数据坏了 |
+    | `media-export` 解 `.dat` | ❌ 微信 4.2.1 的 `.dat` **格式仍是标准 V2**（`07 08 56 32 08 07`、aes_size=1024、xor_size 与文件长度逐字节吻合），但两轮真机穷举都解不出图片魔数：① kvcomm 文件名里的 15 个数字 × 4 种 wxid × 3 公式；② 扩大到 `app_data` 下**所有文件的名字与内容**共 **414 个候选数字** × 3 种 wxid × 3 公式；③ 再放宽命中判据（除 JPEG/PNG/GIF/RIFF 外还接受 `wxgf`/`WxAM`/`ftyp`，避免"解出来是 WxAM 却被判成没解出来"这类假阴性）。⇒ 三条假设都排除：不是候选没找对，也不是判据太窄，而是 **4.2.1 的图片密钥推导变了**（很可能与库口令那条 PBKDF2 派生同源）。脚本会把这句话直接说出来，不再让 mac 用户误以为数据坏了 |
     | Python 依赖 | ⚠ 系统 3.9.6 自带 pip 太老：`sqlcipher3` 没有 macOS 轮子（要先 `brew install sqlcipher`），`cryptography` 最新版要 Rust 编译会失败（venv + `cryptography==41.0.7` 才有 abi3 轮子）。`check` / `init` / 诊断报告的提示已按平台改写 |
 
     顺带修掉一个**只在旧 Python 上炸**的真 bug：`scripts/_utils.py` / `biz_daily.py` /
