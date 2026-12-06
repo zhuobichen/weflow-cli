@@ -18,6 +18,15 @@ purpose** - a hand-written "latest is X" is exactly the claim that goes stale he
 
 All notable user-facing changes are recorded here. This project follows [Semantic Versioning](https://semver.org/).
 
+## 1.27.2
+
+> 验证过的微信：沿用上一版 `4.1.15.56`（本版只改配置写入逻辑，不涉及新的微信读库路径）。
+
+- **多账号时两边的库密钥可以共存了。** 每个库的密钥按它自己的 16 字节 salt 索引，所以同一个
+  `dbKeyMap` 本来就能装下多个账号的密钥；但写入是整体覆盖的 —— 给账号 B 扫完密钥，账号 A 的
+  条目就没了，切回去得重扫。现在写入改为合并（同一 salt 新值优先、旧条目保留、旧值坏掉时退回
+  只用新的），来回切账号不再互相擦除。
+
 ## 1.27.1
 
 > 验证过的微信：沿用上一版 `4.1.15.56`（本版只改日报的解析与账号枚举，不涉及新的微信读库路径）。
