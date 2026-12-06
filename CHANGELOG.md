@@ -20,6 +20,24 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 
 ## Unreleased
 
+- **日报不再只收每篇群发的第一篇：一天的文章量从约 1/3 变成全部（实测 2.6 倍）。**
+  公众号一次群发可以带 1–8 篇图文（`<appmsg><url>` 是第一篇，`<mmreader><category><item>`
+  里是其余篇），旧实现只取第一个 `<title>`/`<url>`，后面的直接丢弃。2026-12-06 在生产库上实测：
+
+  | 日期 | 消息条数 | 修复前 | 修复后 | 倍数 |
+  | --- | --- | --- | --- | --- |
+  | 2026-12-05 | 326 | 285 | **849** | 2.62x |
+  | 2026-12-03 | 623 | 533 | **1,645** | 2.65x |
+
+  修复前后都按 URL 去重，所以这不是"重复计入"，是原先真的丢了约 2/3 的文章。历史日期也能补——
+  原始消息一直在本地库里，重新跑一次 `weflow-cli daily --date YYYY-MM-DD` 即可。
+
+- **不再漏掉用户名不带 `gh_` 前缀的公众号（实测每天约 80 篇，含「南方周末」这类号）。**
+  枚举条件原来是 `Name2Id WHERE user_name LIKE 'gh_%'`，而微信 4.x 里公众号的 username
+  不一定以 `gh_` 开头（「南方周末」这类号用的是自定义 username，不是 `gh_` 哈希）。
+  改成「凡是有自己 `Msg_<md5>` 表的账号都算」，并按用户名排除系统通知号
+  （`notifymessage` / `brandprivatemsg@hardcode` / `weixinguanhaozhushou`）。
+
 - **多账号机器上 `init` 不再"静默选第一个账号"（issue #23）。** 扫到多个账号时会列出候选并要求
   显式指定：`weflow-cli init --account <账号目录名或其唯一前缀>`（也可以直接把 `--path` 指向某个
   账号目录）。此前是 `wxids[0]` —— 目录顺序来自 readdir，选错等于把别人的聊天记录当成自己的读。
