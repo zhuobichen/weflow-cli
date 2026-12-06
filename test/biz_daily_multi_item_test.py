@@ -128,5 +128,48 @@ class SystemAccountTests(unittest.TestCase):
             self.assertNotIn(user, biz_daily.SYSTEM_ACCOUNTS)
 
 
+class ArticleIdentityTests(unittest.TestCase):
+    """同一篇文章的 url 会带不同的 chksm，身份不能拿整条 url 当键。
+
+    2026-12-06 实测：一条群发的顶层 url 与 item 里第一篇只有 `chksm` 不同，
+    按整条 url 去重会把同一篇算成两篇 —— 12-05 因此多出 318 条重复。
+    """
+
+    BASE = 'http://mp.weixin.qq.com/s?__biz=MzA5&mid=2247&idx=1&sn=abc&scene=0&xtrack=1'
+
+    def test_same_article_with_different_chksm_has_one_identity(self):
+        a = self.BASE + '&chksm=aaaa#rd'
+        b = self.BASE + '&chksm=bbbb#rd'
+        self.assertEqual(biz_daily.article_identity(a), biz_daily.article_identity(b))
+
+    def test_different_idx_are_different_articles(self):
+        a = self.BASE
+        b = self.BASE.replace('idx=1', 'idx=2')
+        self.assertNotEqual(biz_daily.article_identity(a), biz_daily.article_identity(b))
+
+    def test_top_level_and_item_copy_dedupe_to_one(self):
+        """一条消息里顶层与 item 是同一篇（chksm 不同）时只能算一篇。"""
+        top = self.BASE + '&chksm=aaaa#rd'
+        item = self.BASE + '&chksm=bbbb#rd'
+        xml = (
+            '<msg><appmsg><title><![CDATA[同一篇]]></title><type>5</type>'
+            '<url><![CDATA[%s]]></url>'
+            '<mmreader><category>'
+            '<item><title><![CDATA[同一篇]]></title><url><![CDATA[%s]]></url></item>'
+            '</category></mmreader></appmsg></msg>'
+        ) % (top, item)
+        infos = biz_daily.extract_article_infos(xml.encode('utf-8'))
+        self.assertEqual(len(infos), 1)
+
+    def test_non_wechat_url_falls_back_to_itself(self):
+        self.assertEqual(biz_daily.article_identity('https://example.com/a#x'),
+                         'https://example.com/a')
+
+
+class ArticleIdentityEdgeTests(unittest.TestCase):
+    def test_empty_url_has_empty_identity(self):
+        self.assertEqual(biz_daily.article_identity(''), '')
+
+
 if __name__ == '__main__':
     unittest.main()

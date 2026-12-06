@@ -383,11 +383,44 @@ def feed_memory_articles(date_str, tz, limit=500):
         return []
 
 
+def article_identity(url: str) -> str:
+    """公众号文章的身份键：`__biz | mid | idx`。
+
+    为什么不能直接拿 url 当键：同一篇文章在库里的 url 会带不同的 `chksm`（每次抓取
+    都会变的校验和），`scene`/`xtrack` 也会变，`#rd` 片段时有时无。2026-12-06 实测：
+    一条群发的顶层 `<appmsg><url>` 与 `<mmreader><category><item>` 里的第一篇是**同一篇**
+    （`__biz`/`mid`/`idx`/`sn` 全同、只有 `chksm` 不同），按整条 url 去重会把它算成两篇——
+    12-05 那天因此多出 318 条重复。
+
+    `idx` 缺省时退回 `biz|mid|sn`；`__biz`/`mid` 都没有（不是公众号文章）时退回去掉
+    片段与 chksm 的 url。
+    """
+    raw = str(url or '').strip()
+    if not raw:
+        return ''
+    from urllib.parse import urlsplit, parse_qs
+    parts = urlsplit(raw.split('#')[0])
+    if 'mp.weixin.qq.com' not in parts.netloc:
+        return raw.split('#')[0]
+    query = parse_qs(parts.query)
+
+    def first(key: str) -> str:
+        values = query.get(key) or []
+        return values[0] if values else ''
+
+    biz, mid, idx, sn = first('__biz'), first('mid'), first('idx'), first('sn')
+    if biz and mid:
+        if idx:
+            return f'{biz}|{mid}|{idx}'
+        return f'{biz}|{mid}||{sn}'
+    return raw.split('#')[0]
+
+
 def _article_key(entry):
-    """同一篇文章的合并键：url 优先（微信文章 url 唯一），没有 url 时退回标题+时间。"""
+    """同一篇文章的合并键：文章身份优先，没有 url 时退回标题+时间。"""
     url = str(entry.get('url') or '').strip()
     if url:
-        return url
+        return article_identity(url) or url
     title = str(entry.get('title') or '').strip()
     if not title:
         return ''
@@ -1264,13 +1297,14 @@ def extract_article_infos(content_bytes) -> list[dict]:
     candidates = [text] + blocks
     infos = [_parse_article_fields(block) for block in candidates]
 
-    # 顶层 appmsg 常常重复第一篇；按 url（退化时用 title）去重，保持原顺序。
+    # 顶层 `<appmsg><url>` 与 `<mmreader><category><item>` 里的第一篇常常是**同一篇**，
+    # 只是 url 的 `chksm` 不同。所以按**文章身份**（`article_identity`）去重，而不是整条 url。
     out: list[dict] = []
     seen = set()
     for info in infos:
         if not info['title']:
             continue
-        key = info['url'] or info['title']
+        key = article_identity(info['url']) or info['title']
         if key in seen:
             continue
         seen.add(key)
