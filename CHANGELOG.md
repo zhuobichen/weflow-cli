@@ -18,6 +18,13 @@ purpose** - a hand-written "latest is X" is exactly the claim that goes stale he
 
 All notable user-facing changes are recorded here. This project follows [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- **多账号机器上 `init` 不再"静默选第一个账号"（issue #23）。** 扫到多个账号时会列出候选并要求
+  显式指定：`weflow-cli init --account <账号目录名或其唯一前缀>`（也可以直接把 `--path` 指向某个
+  账号目录）。此前是 `wxids[0]` —— 目录顺序来自 readdir，选错等于把别人的聊天记录当成自己的读。
+  单账号机器行为不变。
+
 ## 1.27.0
 
 > 验证过的微信：沿用上一版 `4.1.15.56`（Windows 侧未变）；本版新增的 macOS 读库路径首次在 **微信 4.2.1 / macOS 13.7.8** 上实读到数据

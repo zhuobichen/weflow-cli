@@ -6901,3 +6901,14 @@ ad-hoc 重签；只在 4.2.1 + Ventura(x86_64) 验证过。
 
 **影响**：`dbkey` 新增 `--scan-macos`；`chatService.detectVersion` 与 NT 连接条件接受
 `dbKeyMap` 作为凭据（此前只认 `decryptKey`，导致"扫到密钥仍报未配置"）。
+
+## D-228 多账号时禁止静默选账号（2026-12-06）
+
+**背景**：issue #23 要求"先确认最终选中哪个账号，再授予读取权限"。原实现扫完账号直接 `wxids[0]`，
+而目录顺序来自 `readdirSync`，没有语义 —— 多账号机器上属于"可能读错人"，且不会报错。
+
+**决定**：抽 `src/utils/accountSelect.ts::pickAccount(candidates, requested)` 纯函数：单账号照旧；
+多账号且未指定 → `ambiguous`（CLI 列候选、给 `--account` 命令、退出码 1）；指定了但不存在或
+前缀不唯一 → `unknown-account`，同样报错不猜。
+
+**代价**：多账号用户要多敲一个参数。有意的：自动选错账号的代价远大于多敲一次。
