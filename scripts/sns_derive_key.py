@@ -84,7 +84,10 @@ def main() -> int:
             print('  [OK] 已用共享口令派生出 sns.db 密钥（不需要点朋友圈）')
         else:
             print('  [FAIL] ' + str(result.get('reason')))
-    return 0 if result.get('ok') else 1
+    # 一律返回 0：`ok:false` 是"这条路没命中"，不是脚本崩了。
+    # 返回非 0 会让调用方（execFile）抛 `Command failed`，把"没有口令"这种正常情况
+    # 显示成错误 —— 2026-12-06 在无口令环境实测就是这个观感。
+    return 0
 
 
 if __name__ == '__main__':

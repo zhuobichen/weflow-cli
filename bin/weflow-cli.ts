@@ -2552,7 +2552,8 @@ snsCmd
     }
 
     // 先试扫描：sns.db 的密钥同样在进程内存里，命中就不用 Hook、不用点朋友圈、
-    // 也不用等那 30 秒（这条路径在已登录的 4.x 上从未成功过）。
+    // 也不用等那 30 秒。2026-12-06 在 Windows 微信 4.2.1.11 上**实测命中**（无口令、
+    // 只靠扫描）——原来这里写着"在已登录的 4.x 上从未成功过"，那是 4.1 时代的结论。
     console.log(chalk.gray('\n先尝试扫描进程内存（不需要点朋友圈）...'))
     const snsScan = await scanKeysViaMemory(90)
     if (snsScan && snsScan.ok && snsScan.keys) {
