@@ -18,15 +18,6 @@ purpose** - a hand-written "latest is X" is exactly the claim that goes stale he
 
 All notable user-facing changes are recorded here. This project follows [Semantic Versioning](https://semver.org/).
 
-## Unreleased
-
-- **朋友圈媒体归属的「推断」不再伪装成「确定」（复审意见 P1）。** `sns media` 的归属是按特征
-  （视频时长、图片尺寸 + 缓存 mtime）推断的，但之前人读输出只给一个勾，看起来像硬关联。
-  现在每条都带 `mtime_delta` / `candidates` / `ambiguous` / `confidence`（mtime 差超过 1 小时记
-  `low`），人读输出用 `~` 而不是勾，并打印 Δ秒、候选数与 `[low]`；同尺寸多图改为**按动态内
-  顺序**分配（不再按 mtime 秒级差穿插）；时间窗从固定 3 天改为自适应 6 小时→1 天→3 天。
-  本机真实数据复验：9 图动态 9/9，每条都标 `[low]`（Δ≈4.6h），如实暴露这批匹配很勉强。
-
 ## 1.28.0
 
 > 验证过的微信：沿用上一版 `4.1.15.56`（Windows 消息/朋友圈读取未换格式）；
@@ -38,6 +29,13 @@ All notable user-facing changes are recorded here. This project follows [Semanti
   1/1 落地（1280x720、8.00 秒，抽帧可见），一条 9 图动态 9/9、一条 3 图动态 3/3 全部解出。
   归属是**按特征匹配**（视频比时长±1 秒、图片比尺寸，再按 mtime 取最近），不是硬关联——
   XML 里的 `md5` 和缓存文件名没有关系，所以每条都会回报 `how` 与 `mtime_delta` 让人复核。
+
+- **朋友圈媒体归属的「推断」不再伪装成「确定」（复审意见 P1）。** `sns media` 的归属是按特征
+  （视频时长、图片尺寸 + 缓存 mtime）推断的，但之前人读输出只给一个勾，看起来像硬关联。
+  现在每条都带 `mtime_delta` / `candidates` / `ambiguous` / `confidence`（mtime 差超过 1 小时记
+  `low`），人读输出用 `~` 而不是勾，并打印 Δ秒、候选数与 `[low]`；同尺寸多图改为**按动态内
+  顺序**分配（不再按 mtime 秒级差穿插）；时间窗从固定 3 天改为自适应 6 小时→1 天→3 天。
+  本机真实数据复验：9 图动态 9/9，每条都标 `[low]`（Δ≈4.6h），如实暴露这批匹配很勉强。
 
 - **朋友圈这块补完了：媒体明细 + 评论点赞。** `weflow-cli sns timeline --with-comments` 现在每条
   动态会带上媒体列表（类型/尺寸/md5/时长）与评论、点赞；新增 `weflow-cli sns comments [--tid <id>]`
