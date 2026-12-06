@@ -713,6 +713,7 @@ program
   .command('init')
   .description('自动检测微信数据目录并提取解密密钥')
   .option('-p, --path <path>', '微信数据目录、账号目录或 db_storage 目录')
+  .option('-a, --account <wxid>', '本机有多个微信账号时指定用哪个（目录名或其唯一前缀）')
   .option('--search-drives', '跨本机磁盘按标准微信目录名搜索（耗时较长）')
   .option('--full-scan', '目录名被修改时，使用深度磁盘结构扫描（耗时较长）')
   .option('--refresh', '忽略已有配置并重新初始化')
@@ -895,8 +896,27 @@ program
         process.exit(1)
       }
 
-      const selectedWxid = wxids[0]
       console.log(chalk.green(`✓ 找到 ${wxids.length} 个账号`))
+      // 多账号时必须**显式**选（issue #23）：目录顺序来自 readdir，取第一个既不稳定也不可解释，
+      // 而这里选错等于把别人的聊天记录当成自己的读。
+      const { pickAccount } = await import('../src/utils/accountSelect.js')
+      const pick = pickAccount(wxids.map((w) => w.wxid), (opts as any).account)
+      if (pick.kind === 'ambiguous') {
+        for (const w of wxids) {
+          const nickname = w.nickname ? ` (${w.nickname})` : ''
+          console.log(redactForReport(`   ${w.wxid}${nickname}`))
+        }
+        console.log(chalk.yellow('\n这台机器上有多个微信账号，请指定要用哪个：'))
+        console.log(chalk.cyan(`  weflow-cli init --account ${wxids[0].wxid}`))
+        console.log(chalk.gray('  （也可以把 --path 直接指向某个账号目录）'))
+        process.exit(1)
+      }
+      if (pick.kind === 'unknown-account') {
+        console.log(chalk.red(`✗ 没有找到账号 ${String((opts as any).account)}`))
+        for (const w of wxids) console.log(redactForReport(`   ${w.wxid}`))
+        process.exit(1)
+      }
+      const selectedWxid = wxids.find((w) => w.wxid === pick.wxid)!
       for (const w of wxids) {
         const marker = w === selectedWxid ? chalk.green(' → ') : '   '
         const nickname = w.nickname ? ` (${w.nickname})` : ''
