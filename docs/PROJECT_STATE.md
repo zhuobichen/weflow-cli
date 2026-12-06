@@ -76,6 +76,7 @@ weflow-cli is a local-first command-line tool and MCP server for user-authorized
     | 微信版本 | ✅ 现在从 `/Applications/WeChat.app/Contents/Info.plist` 读（4.2.1），不再一律"未知" |
     | `init` 数据目录 | ✅ 自动找到容器里的 `xwechat_files` |
     | `init` 账号扫描 | ✅ 找到 1 个账号（`xwechat_files/wxid_*_4c8e`） |
+    | 朋友圈密钥（sns.db） | ✅ 2026-12-06：`sns capture-key` 先尝试**用共享口令派生**（sns.db 与消息库同一套 PBKDF2，首页 HMAC 实测通过），命中就不需要 Hook / 不需要点朋友圈；无口令时仍回退到原来的 Hook 路径 |
     | 多账号的密钥累积 | ✅ 2026-12-06：`dbKeyMap` 写入改为**合并**（新值优先、旧 salt 保留）。原来整体覆盖，扫完账号 B 会把 A 的密钥抹掉、切回 A 要重扫；现在两个账号的密钥共存（提交里带 `test/key-map-merge.test.ts` 4 条） |
     | 多账号（同一台电脑登过多个微信） | ✅ 2026-12-06：`init` 扫到多个账号时**必须显式选**（`--account`），不再静默取第一个；单账号行为不变。用双账号布局（复制 session/contact 造第二个 `wxid_...` 目录）实测：不指定 → 列候选 + 给命令 + 退出码 1；`--account wxid_aaa` → `→` 标在目标账号上 |
     | 读库（macOS 4.2.1） | ✅ **2026-12-05 打通**：`dbkey --scan-macos --save` 一次拿到 20/21 个库的密钥（按 salt 反推 32 字节异或掩码定位 blob），`sessions --json` 返回真实会话、`messages` 取到消息。测试环境：QEMU / Intel x86_64h / macOS 13.7.8 / 微信 4.2.1 / 关 SIP + sudo |

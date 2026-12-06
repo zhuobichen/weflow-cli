@@ -18,6 +18,14 @@ purpose** - a hand-written "latest is X" is exactly the claim that goes stale he
 
 All notable user-facing changes are recorded here. This project follows [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- **朋友圈的密钥不再需要"点开朋友圈"去 Hook。** `sns.db` 与消息库用的是同一套方案
+  （`PBKDF2-HMAC-SHA512(共享口令, 该库自己的 salt, 256000)`），所以只要配置里已有口令，
+  密钥可以直接算出来。`weflow-cli sns capture-key` 现在会先试这一条（并用首页 HMAC 校验），
+  命中就写完配置返回，不再要求你在 30 秒内点开朋友圈 —— 那条 Hook 路径在 issue #16 里
+  正是失败点。没有口令时行为不变（仍会提示去点朋友圈）。
+
 ## 1.27.2
 
 > 验证过的微信：沿用上一版 `4.1.15.56`（本版只改配置写入逻辑，不涉及新的微信读库路径）。

@@ -2528,6 +2528,29 @@ snsCmd
       return
     }
 
+    // 0) 先用**已配置的共享口令**派生（sns.db 与消息库同一套 PBKDF2 方案，实测首页 HMAC 通过）。
+    //    这条路不需要 Hook、不需要点朋友圈，issue #16 里"点了朋友圈也拿不到"的用户大多卡在 Hook。
+    console.log(chalk.gray('\n先尝试用共享口令派生（不需要点朋友圈）...'))
+    try {
+      const { execFile: execFileSyncSns } = await import('child_process')
+      const { promisify: promisifySns } = await import('util')
+      const snsOut = await promisifySns(execFileSyncSns)(getPythonCommand(), [
+        join(resolvePackageRoot(), 'scripts', 'sns_derive_key.py'), '--db', snsPath, '--json',
+      ], { timeout: 60_000 })
+      const parsed = JSON.parse(String(snsOut.stdout).trim().split('\n').pop() || '{}')
+      if (parsed.ok && parsed.key) {
+        configService.set('snsDbPath', snsPath)
+        configService.set('snsSalt', String(parsed.salt))
+        configService.set('snsKey', String(parsed.key))
+        console.log(chalk.green('✓ 已用共享口令派生出 sns.db 密钥（不需要点朋友圈）'))
+        if (opts.json) console.log(JSON.stringify({ success: true, action: 'sns.capture-key', via: 'passphrase' }))
+        return
+      }
+      console.log(chalk.gray(`  口令派生未命中（${parsed.reason || '未知原因'}），继续尝试扫描`))
+    } catch (e: any) {
+      console.log(chalk.gray(`  口令派生跳过（${e?.message || e}）`))
+    }
+
     // 先试扫描：sns.db 的密钥同样在进程内存里，命中就不用 Hook、不用点朋友圈、
     // 也不用等那 30 秒（这条路径在已登录的 4.x 上从未成功过）。
     console.log(chalk.gray('\n先尝试扫描进程内存（不需要点朋友圈）...'))
