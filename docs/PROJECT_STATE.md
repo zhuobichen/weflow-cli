@@ -76,6 +76,7 @@ weflow-cli is a local-first command-line tool and MCP server for user-authorized
     | 微信版本 | ✅ 现在从 `/Applications/WeChat.app/Contents/Info.plist` 读（4.2.1），不再一律"未知" |
     | `init` 数据目录 | ✅ 自动找到容器里的 `xwechat_files` |
     | `init` 账号扫描 | ✅ 找到 1 个账号（`xwechat_files/wxid_*_4c8e`） |
+    | 朋友圈媒体落地 | ✅ 2026-12-06：`sns media --tid <id> [--out <dir>]` 把一条动态的图片/视频**落到文件**。视频在 `cache/*/Sns/Video/**/*.mp4` 里是**明文**（`mvhd` 读时长，不经 ffmpeg）；图片在 `cache/*/Sns/Img/**` 是 V2 加密（用 uin+wxid 推导的键解成 JPEG）。归属靠**特征匹配**：视频按时长(±1s)+mtime 最近、图片按尺寸+mtime 最近——XML 里的 `md5` 与文件名无关（本机实测 `md5(file)=c466d5…` vs `md5(xml)=90da50…`），所以不是硬关联，每条回报 `how`/`mtime_delta` 供复核。实测：视频 1/1、图片 9/9 与 3/3 全部落地 |
     | 朋友圈解析（sns.db） | ✅ 2026-12-06 **补完**。`sns timeline --json` 每条给 `create_time`/`username`/`nickname`/`content`/`media`（type/url/thumb/md5/尺寸/时长）/`media_count`/`location`/`tid`，加 `--with-comments` 再带 `comments`/`likes`；新增 `sns comments [--tid]` 直接查评论与点赞。实测本机：760 条动态、1899 个媒体条目、19 条动态带评论（26 条）、59 条带赞（97 条）。**媒体 URL 在缓存里是空的（0/1899）**，只有 md5 与尺寸——所以图片只能按 md5 找本地文件，不能拼远程地址 |
 
     | 朋友圈密钥（sns.db） | ✅ 2026-12-06：`sns capture-key` 先尝试**用共享口令派生**（sns.db 与消息库同一套 PBKDF2，首页 HMAC 实测通过），命中就不需要 Hook / 不需要点朋友圈；无口令时仍回退到原来的 Hook 路径 |

@@ -20,6 +20,15 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 
 ## Unreleased
 
+- **朋友圈的图片和视频现在能落到文件了。** 新增 `weflow-cli sns media --tid <id> [--out <dir>]`：
+  视频从本地缓存直接拷（`cache/*/Sns/Video/**/*.mp4` 是**明文** mp4，时长由 `mvhd` 读，不需要
+  ffmpeg）；图片是 V2 加密，用 `uin+wxid` 推导的键解成 JPEG 再写出。实测：最新那条"打雪仗"的视频
+  1/1 落地（1280x720、8.00 秒，抽帧可见），一条 9 图动态 9/9、一条 3 图动态 3/3 全部解出。
+  归属是**按特征匹配**（视频比时长±1 秒、图片比尺寸，再按 mtime 取最近），不是硬关联——
+  XML 里的 `md5` 和缓存文件名没有关系，所以每条都会回报 `how` 与 `mtime_delta` 让人复核。
+
+## Unreleased
+
 - **朋友圈这块补完了：媒体明细 + 评论点赞。** `weflow-cli sns timeline --with-comments` 现在每条
   动态会带上媒体列表（类型/尺寸/md5/时长）与评论、点赞；新增 `weflow-cli sns comments [--tid <id>]`
   直接查评论与点赞。顺带修了两处口径：`media_count` 原来数的是 `<ContentObject>` 标签（一条动态

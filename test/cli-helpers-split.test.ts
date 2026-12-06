@@ -74,6 +74,8 @@ test('已搬出的域不许在 bin 里留下重复注册', () => {
   // 例外要写理由：同名**子命令**不算重复注册（`sns timeline` 与顶层 `timeline` 是两条命令）。
   const SUBCOMMAND_SAME_NAME: Record<string, string> = {
     timeline: 'bin 里那处是 `sns timeline`（snsCmd 的子命令），与 insights 的顶层 timeline 不同一条',
+    // `sns media` 是「把一条朋友圈动态的图片/视频落地」，与 insights 域里那个顶层的 media 命令无关。
+    media: 'bin 里那处是 `sns media`（snsCmd 的子命令），与 insights 的顶层 media 不同一条',
   }
   for (const name of ['cache', 'bonds', 'today', 'network', 'promises', 'ask',
                       'leads', 'media', 'replay', 'timeline']) {

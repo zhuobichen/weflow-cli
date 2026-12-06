@@ -2518,6 +2518,63 @@ snsCmd
   })
 
 snsCmd
+  .command('media')
+  .description('把一条动态的图片/视频落到本地文件（视频是明文 mp4，图片是 V2 解密）')
+  .option('--tid <id>', 'SnsTimeLine.tid（必填；sns timeline --json 里有）')
+  .option('-o, --out <dir>', '把找到的文件拷到这个目录')
+  .option('--json', '输出 JSON 格式')
+  .action(async (opts) => {
+    if (!opts.tid) {
+      if (opts.json) { console.log(JSON.stringify({ success: false, code: 'BAD_ARGUMENT', error: '需要 --tid' })); process.exit(1) }
+      console.log(chalk.red('✗ 需要 --tid（先跑 `weflow-cli sns timeline --json` 看 tid）'))
+      process.exit(1)
+    }
+    const snsPath = configService.get('snsDbPath')
+    const snsKey = configService.get('snsKey')
+    const snsSalt = configService.get('snsSalt')
+    if (!snsPath || !snsKey || !snsSalt) {
+      if (opts.json) { console.log(JSON.stringify({ success: false, code: 'SNS_NOT_CONFIGURED', error: '缺少 sns.db 配置' })); process.exit(1) }
+      console.log(chalk.red('✗ 缺少 sns.db 配置，请先运行 weflow-cli sns capture-key'))
+      process.exit(1)
+    }
+    const { execFile: execFileSns } = await import('child_process')
+    const { promisify: promisifySns } = await import('util')
+    const argv = [join(resolvePackageRoot(), 'scripts', 'sns_media.py'),
+                  '--db', snsPath, '--key', snsKey, '--salt', snsSalt,
+                  '--tid', String(opts.tid)]
+    if (opts.out) argv.push('--out', String(opts.out))
+    argv.push('--json')
+    try {
+      const { stdout } = await promisifySns(execFileSns)(getPythonCommand(), argv, {
+        timeout: 300_000, maxBuffer: 16 * 1024 * 1024,
+        env: createPythonProcessEnv({ WEFLOW_OWN_WXID: configService.get('wxid') || '' }),
+      })
+      const line = String(stdout).trim().split(String.fromCharCode(10)).filter((x) => x.trim()).pop() || '{}'
+      const r = JSON.parse(line)
+      if (!r.success) {
+        if (opts.json) { console.log(JSON.stringify(r)); process.exit(1) }
+        console.log(chalk.red(`✗ ${r.error || '解析失败'}`))
+        process.exit(1)
+      }
+      if (opts.json) { console.log(JSON.stringify(r, null, 2)); return }
+      console.log(chalk.cyan(`动态 ${r.tid}：${r.nickname || r.username}`))
+      console.log(chalk.gray(`  ${String(r.content || '').slice(0, 60)}`))
+      console.log(chalk.white(`  媒体 ${r.resolved}/${r.total} 已定位`))
+      for (const m of r.media || []) {
+        const mark = m.resolved ? chalk.green('✓') : chalk.gray('·')
+        const where = m.exported || m.path || m.why || ''
+        console.log(`  ${mark} ${String(m.kind).padEnd(6)} ${where}`)
+      }
+      return
+    } catch (e: any) {
+      const msg = pythonFailureMessage(e, '解析朋友圈媒体失败')
+      if (opts.json) { console.log(JSON.stringify({ success: false, code: 'SNS_MEDIA_FAILED', error: msg })); process.exit(1) }
+      console.log(chalk.red(`✗ ${msg}`))
+      process.exit(1)
+    }
+  })
+
+snsCmd
   .command('capture-key')
   .description('从微信进程捕获 sns.db 解密密钥 (需打开微信朋友圈触发)')
   .option('--dry-run', '仅预览，不扫描进程或修改配置')
