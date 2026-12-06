@@ -2185,9 +2185,18 @@ def get_sns_stats(cursor, my_wxid=None):
 
         my_posts = None
         if my_wxid and uname_col:
-            my_posts = cursor.execute(
-                f'SELECT COUNT(*) FROM [{table}] WHERE [{uname_col}] = ?',
-                (my_wxid,)).fetchone()[0]
+            # 账号目录名带 `_<4位十六进制>` 后缀（`wxid_xxx_4c8e`），而库里存的是**裸 wxid**。
+            # 直接按目录名精确比会恒为 0（2026-12-06 实测：0，前缀匹配 1666）。
+            # 所以按 `wxid_variants` 的规则生成候选（带/不带后缀），逐个计数后取最大。
+            variants = [my_wxid]
+            bare = re.sub(r'_[0-9a-f]{4}$', '', str(my_wxid))
+            if bare != my_wxid and len(bare) >= 4:
+                variants.insert(0, bare)
+            counts = []
+            for cand in variants:
+                counts.append(cursor.execute(
+                    f'SELECT COUNT(*) FROM [{table}] WHERE [{uname_col}] = ?', (cand,)).fetchone()[0])
+            my_posts = max(counts) if counts else 0
 
         return {
             'success': True,

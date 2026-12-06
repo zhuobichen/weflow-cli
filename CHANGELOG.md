@@ -20,6 +20,11 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 
 ## Unreleased
 
+- **朋友圈统计里的"我发了多少条"不再恒为 0。** `config.wxid` 是账号**目录名**（`wxid_xxx_4c8e`），
+  而 `SnsTopItem_1.username` 存的是**裸 wxid**，两边直接相等比较永远不成立。现在按"带/不带
+  `_<4位十六进制>` 后缀"两种候选分别计数（本机缓存里恰好没有自己的动态，所以这个 bug 不会
+  自己冒出来；一旦用户发过朋友圈就会一直显示 0）。
+
 - **朋友圈的密钥不再需要"点开朋友圈"去 Hook。** `sns.db` 与消息库用的是同一套方案
   （`PBKDF2-HMAC-SHA512(共享口令, 该库自己的 salt, 256000)`），所以只要配置里已有口令，
   密钥可以直接算出来。`weflow-cli sns capture-key` 现在会先试这一条（并用首页 HMAC 校验），
