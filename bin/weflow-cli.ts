@@ -15,6 +15,7 @@ import { dbPathService } from '../src/core/dbPathService.js'
 import { keyService } from '../src/core/keyService.js'
 import { NtCore } from '../src/core/ntCore.js'
 import { configService } from '../src/services/configService.js'
+import { mergeKeyMap } from '../src/utils/keyMapMerge.js'
 import { redactForReport } from '../src/services/diagnosticReport.js'
 import { nextSteps, renderDiagnosticReport } from '../src/services/diagnosticReport.js'
 import { chatService } from '../src/services/chatService.js'
@@ -1846,7 +1847,9 @@ function applyScannedKeys(r: any): number {
   if (!r || !r.ok || !r.keys) return 0
   const count = Object.keys(r.keys).length
   if (count === 0) return 0
-  configService.set('dbKeyMap', JSON.stringify(r.keys))
+  // 合并而不是覆盖：多账号的库各自一套 salt，同一个 dbKeyMap 能装下所有账号；
+  // 覆盖会让"刚扫过 A、又扫 B"时把 A 的密钥抹掉（切回 A 就得重扫）。
+  configService.set('dbKeyMap', JSON.stringify(mergeKeyMap(configService.get('dbKeyMap'), r.keys)))
   if (r.primary && !configService.get('ntKey') && !configService.get('ntSalt')) {
     configService.set('ntSalt', String(r.primary.salt))
     configService.set('ntKey', String(r.primary.key))
@@ -1938,7 +1941,8 @@ program
           process.exit(1)
         }
         if (opts.save && r.keys) {
-          configService.set('dbKeyMap', JSON.stringify(r.keys))
+          const { mergeKeyMap: mergeKeys } = await import('../src/utils/keyMapMerge.js')
+          configService.set('dbKeyMap', JSON.stringify(mergeKeys(configService.get('dbKeyMap'), r.keys)))
           // 老读库路径（nt_*）只认 ntKey/ntSalt 这一对：把种子库（message_0.db）的
           // 盐与密钥也补上，这样 `sessions` 不必等下一次改造就能直接读。
           try {
@@ -1983,7 +1987,10 @@ program
         const line = parts.length ? parts[parts.length - 1] : '{}'
         const r = JSON.parse(line)
         if (opts.json) {
-          if (opts.save && r.ok && r.keys) configService.set('dbKeyMap', JSON.stringify(r.keys))
+          if (opts.save && r.ok && r.keys) {
+            const { mergeKeyMap: mergeKeys2 } = await import('../src/utils/keyMapMerge.js')
+            configService.set('dbKeyMap', JSON.stringify(mergeKeys2(configService.get('dbKeyMap'), r.keys)))
+          }
           console.log(JSON.stringify(r, null, 2))
           if (!r.ok) process.exit(1)
           return

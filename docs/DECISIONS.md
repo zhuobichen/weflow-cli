@@ -6912,3 +6912,13 @@ ad-hoc 重签；只在 4.2.1 + Ventura(x86_64) 验证过。
 前缀不唯一 → `unknown-account`，同样报错不猜。
 
 **代价**：多账号用户要多敲一个参数。有意的：自动选错账号的代价远大于多敲一次。
+
+## D-229 `dbKeyMap` 写入合并而非覆盖（2026-12-06）
+
+**背景**：每个 `.db` 的密钥由它自己的 16 字节 salt 索引，所以同一个 `dbKeyMap` 天生能装下
+**多个账号**的密钥。但原来的写入是 `set('dbKeyMap', JSON.stringify(newKeys))` —— 整体覆盖：
+给账号 B 扫完密钥后，账号 A 的条目就没了，切回 A 需要重扫。多账号场景下这是纯损失。
+
+**决定**：抽 `src/utils/keyMapMerge.ts::mergeKeyMap(rawOld, next)`：旧条目保留、同一 salt 新值优先、
+旧值不是合法 JSON 时退回只用新值（一条坏 JSON 不能把功能堵死）、新值为空时不动旧值。
+三处写入（`applyScannedKeys`、`dbkey --scan-macos --save`、`dbkey --scan --json --save`）统一走它。
