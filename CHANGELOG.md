@@ -18,7 +18,10 @@ purpose** - a hand-written "latest is X" is exactly the claim that goes stale he
 
 All notable user-facing changes are recorded here. This project follows [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 1.27.1
+
+> 验证过的微信：沿用上一版 `4.1.15.56`（本版只改日报的解析与账号枚举，不涉及新的微信读库路径）。
+> 日报侧的实测在 **Linux / 微信 4.1.13.26** 上完成（生产库上按天核对篇数）。
 
 - **日报不再只收每篇群发的第一篇：一天的文章量从约 1/3 变成全部（实测 2.6 倍）。**
   公众号一次群发可以带 1–8 篇图文（`<appmsg><url>` 是第一篇，`<mmreader><category><item>`
@@ -26,10 +29,11 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 
   | 日期 | 消息条数 | 修复前 | 修复后 | 倍数 |
   | --- | --- | --- | --- | --- |
-  | 2026-12-05 | 326 | 285 | **849** | 2.62x |
+  | 2026-12-05 | 326 | 285 | **845** | 2.62x |
   | 2026-12-03 | 623 | 533 | **1,645** | 2.65x |
 
-  修复前后都按 URL 去重，所以这不是"重复计入"，是原先真的丢了约 2/3 的文章。历史日期也能补——
+  修复前后都按 URL 去重，所以这不是"重复计入"，是原先真的丢了约 2/3 的文章。12-05 的 845 是
+  管道实际产出（纯解析 849，差额是服务通知/无标题项被既有过滤器丢掉）。历史日期也能补——
   原始消息一直在本地库里，重新跑一次 `weflow-cli daily --date YYYY-MM-DD` 即可。
 
 - **不再漏掉用户名不带 `gh_` 前缀的公众号（实测每天约 80 篇，含「南方周末」这类号）。**
