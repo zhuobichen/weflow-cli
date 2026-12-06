@@ -429,6 +429,20 @@ export class ChatService {
     return false
   }
 
+  /** 朋友圈的评论与点赞（`SnsMessage_tmp3`）。NT 通道才有；WCDB 通道暂不支持。 */
+  async getSnsComments(opts: { tid?: string; limit?: number } = {}): Promise<{ success: boolean; feeds?: any[]; error?: string }> {
+    if (!this.ntCore) {
+      return { success: false, error: '评论/点赞目前只支持 NT 通道（需 sns.db 密钥）' }
+    }
+    const snsPath = configService.get('snsDbPath')
+    const snsKey = configService.get('snsKey')
+    const snsSalt = configService.get('snsSalt')
+    if (!snsPath || !snsKey || !snsSalt) {
+      return { success: false, error: '缺少 sns.db 配置，请先运行 weflow-cli sns capture-key' }
+    }
+    return this.ntCore.getSnsComments(snsPath, snsKey, snsSalt, opts)
+  }
+
   async getSnsTimeline(opts: {
     limit?: number
     offset?: number
@@ -436,6 +450,7 @@ export class ChatService {
     keyword?: string
     startTime?: number
     endTime?: number
+    withComments?: boolean
   } = {}): Promise<{ success: boolean; timeline?: any[]; error?: string }> {
     if (!this.isSnsSupported()) {
       return { success: false, error: '当前数据通道不支持朋友圈查询 (需 4.x WCDB 或 NT+sns 配置)' }

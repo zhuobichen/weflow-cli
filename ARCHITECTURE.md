@@ -43,13 +43,13 @@ Node 原生层 src/core/                    Python 工作流 scripts/
 
 | 目录 | 职责 |
 | --- | --- |
-| `bin/` | Commander 命令定义与交互式菜单（157 处 `.command(`，含子命令）。共享层在 `cliHelpers.ts`（参数校验 + 调 Python 的统一入口），已按域拆出的命令在 `commands/<域>.ts`（`cache`、`insights`），各自导出 `registerXxxCommands(program)`。 |
+| `bin/` | Commander 命令定义与交互式菜单（158 处 `.command(`，含子命令）。共享层在 `cliHelpers.ts`（参数校验 + 调 Python 的统一入口），已按域拆出的命令在 `commands/<域>.ts`（`cache`、`insights`），各自导出 `registerXxxCommands(program)`。 |
 | `src/core/` | 数据目录发现、数据库连接、密钥配置适配和客户端底层集成。 |
 | `src/services/` | 聊天、导出、证据包、日报、助手、白名单和隐私策略。助手与 MCP **共用**的工具面按职责分文件：`assistantToolDefs.ts`（40 个工具的声明表）、`assistantTools.ts`（`executeTool` 实现与可用性判断）、`assistantToolText.ts` / `assistantToolWiki.ts` / `assistantToolSkills.ts`（文本抓取、知识库概念、技能三组实现）。 |
 | `src/panel/` | 本机面板的入口：回环 HTTP 服务（`127.0.0.1:8766`，每进程一个随机 token，写 `~/.weflow-cli/assistant_endpoint.json`）、Electron/Edge 启动决策、CLI 侧客户端。 |
 | `scripts/` | 107 个 Python 工作流（约 2.8 万行）：NT 数据读取与解密、知识卡（文章 / 聊天 / 收藏 / 自写笔记）、概念页编译与体检、日报与报告、搜索与 RAG、图谱页面、判断层与评测。 |
 | `mcp-server/` | 用**两种传输**暴露受控工具：stdio（默认）与 Streamable HTTP（`--http`，回环 `127.0.0.1:8790`，强制 Bearer token，含 DNS-rebinding 防护）。两种传输的工具表相同。 |
-| `test/` | Node 和 Python 回归测试（287 个文件：160 TS / 127 Python），优先使用合成数据。 |
+| `test/` | Node 和 Python 回归测试（289 个文件：160 TS / 129 Python），优先使用合成数据。 |
 | `resources/` | 随包发布的只读资源：Electron 面板应用与吉祥物素材、`wcdb` / `wx_key` 原生 DLL、`js/graph3d`（2D/3D 图谱页面用的库，版本与许可记在同目录 `NOTICE.txt`）。 |
 
 ## 主要数据流

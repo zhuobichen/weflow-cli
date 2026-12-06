@@ -1986,6 +1986,52 @@ def get_contacts(conns, limit=200, keyword=None):
 
 # ========== SNS (朋友圈) Queries ==========
 
+def parse_sns_media(content_str):
+    """从一条动态的 XML 里抽出媒体项（图片/视频/链接）。
+
+    为什么单独一个函数：`media_count` 只是"几个 ContentObject"，不够用 ——
+    用户要看的是**每条媒体是什么、指向哪**。字段来自 `<mediaList><media>`：
+
+        <media><id>…</id><type>2</type><sub_type>0</sub_type>
+               <url type="1" md5="…"><URL>http…</URL></url>
+               <size width="1081" height="1080" totalSize="90372"/>
+               <videoDuration>0</videoDuration>
+
+    `type` 的取值见过：2 = 图片。URL 有时为空（只缓存了缩略图），此时仍保留条目，
+    让调用方知道"这条有媒体但拿不到地址"，而不是当成没有。
+    """
+    import re
+
+    items = []
+    if not content_str:
+        return items
+    for block in re.findall(r'<media>(.*?)</media>', content_str, re.DOTALL):
+        def first(pattern, default=''):
+            m = re.search(pattern, block, re.DOTALL)
+            return m.group(1) if m else default
+
+        url = first(r'<url[^>]*>\s*<URL>([^<]*)</URL>')
+        thumb = first(r'<thumb[^>]*>\s*<URL>([^<]*)</URL>')
+        size = re.search(r'<size([^/]*)/>', block)
+        width = height = 0
+        if size:
+            wm = re.search(r'width="(\d+)"', size.group(1))
+            hm = re.search(r'height="(\d+)"', size.group(1))
+            width = int(wm.group(1)) if wm else 0
+            height = int(hm.group(1)) if hm else 0
+        md5 = first(r'<url[^>]*md5="([0-9a-fA-F]+)"')
+        items.append({
+            'type': int(first(r'<type>(\d+)</type>', '0') or 0),
+            'url': url.strip(),
+            'thumb': thumb.strip(),
+            'md5': md5.lower(),
+            'width': width,
+            'height': height,
+            'video_duration': int(first(r'<videoDuration>(\d+)</videoDuration>', '0') or 0),
+        })
+    return items
+
+
 def parse_sns_content(content_str):
     """Parse SNS content XML/Protobuf text to extract title, description, media etc."""
     result = {
@@ -1994,6 +2040,9 @@ def parse_sns_content(content_str):
         'username': '',
         'object_id': '',
         'media_count': 0,
+        'media': [],
+        'nickname': '',
+        'location': '',
     }
     if not content_str:
         return result
@@ -2034,15 +2083,87 @@ def parse_sns_content(content_str):
         elif title:
             result['content'] = title + '\n' + result['content']
 
-    # Count media (ContentObject tags)
-    result['media_count'] = len(re.findall(r'<ContentObject[ >]', content_str))
+    # 媒体明细：类型 / 地址 / 尺寸 / md5（URL 为空也保留条目）
+    result['media'] = parse_sns_media(content_str)
+    # `media_count` 以前数的是 `<ContentObject>` 标签数（一条动态通常就 1 个，哪怕里面有 9 张图），
+    # 对用户没意义。改成**媒体条目数**；没有 mediaList 的旧数据退回标签计数。
+    result['media_count'] = len(result['media']) or len(re.findall(r'<ContentObject[ >]', content_str))
+
+    # 昵称与定位：都在 LocalExtraInfo / location 里，属于"能顺手给出就别让人再查一次"
+    m = re.search(r'<LocalExtraInfo>.*?<nickname>(.*?)</nickname>', content_str, re.DOTALL)
+    if m:
+        result['nickname'] = m.group(1).strip()
+    m = re.search(r'<location[^>]*>(.*?)</location>', content_str, re.DOTALL)
+    if m and '<' not in m.group(1):
+        result['location'] = m.group(1).strip()
 
     return result
 
 
+def get_sns_comments(cursor, feed_ids=None, limit=5000):
+    """评论与点赞 —— 来自 `SnsMessage_tmp3`。
+
+    这张表 2026-12-06 之前完全没被解析过（`SnsMessage_tmp3` 有 127 行：100 条点赞、27 条评论）。
+    实测口径：
+      * `type = 2` → 评论，`content` 是正文；
+      * `type = 1` → 点赞，**没有正文**（所以别拿 content 空当解析失败）；
+      * `feed_id` 是**有符号 64 位**的动态 id，与 `SnsTimeLine.tid` 同值
+        （本机 760 条动态 / 69 个 feed_id，交集 68 —— 有 1 条 feed 在时间线里没有对应动态，
+        可能已被删或未缓存，这种情况单独留着，不丢）。
+    返回 `{feed_id(int): {'comments': [...], 'likes': [...]}}`。
+    """
+    tables = [r[0] for r in cursor.execute(
+        "SELECT name FROM sqlite_master WHERE type='table';").fetchall()]
+    if 'SnsMessage_tmp3' not in tables:
+        return {}
+
+    rows = cursor.execute(
+        'SELECT feed_id, type, create_time, from_username, from_nickname, '
+        'to_username, to_nickname, content, is_relative_me '
+        'FROM SnsMessage_tmp3 ORDER BY feed_id, create_time').fetchall()
+
+    wanted = set(feed_ids) if feed_ids else None
+    out = {}
+    budget = {}
+    for feed_id, typ, create_time, from_u, from_n, to_u, to_n, content, rel_me in rows:
+        try:
+            fid = int(feed_id)
+        except (TypeError, ValueError):
+            continue
+        if wanted is not None and fid not in wanted:
+            continue
+        slot = out.setdefault(fid, {'comments': [], 'likes': []})
+        count = budget.get(fid, 0)
+        if count >= limit:
+            continue
+        budget[fid] = count + 1
+
+        text = content or ''
+        if isinstance(text, bytes):
+            text = text.decode('utf-8', 'replace')
+        entry = {
+            'from_username': from_u or '',
+            'from_nickname': from_n or '',
+            'create_time': int(create_time or 0),
+            'is_relative_me': bool(rel_me),
+        }
+        if int(typ or 0) == 2:
+            entry['text'] = str(text)
+            entry['to_username'] = to_u or ''
+            entry['to_nickname'] = to_n or ''
+            slot['comments'].append(entry)
+        elif int(typ or 0) == 1:
+            slot['likes'].append(entry)
+    return out
+
+
 def get_sns_timeline(cursor, limit=20, offset=0, usernames=None, keyword=None,
-                     start_time=None, end_time=None):
-    """Query SNS timeline posts from SnsTimeLine table."""
+                     start_time=None, end_time=None, with_comments=False):
+    """Query SNS timeline posts from SnsTimeLine table.
+
+    `with_comments=True` 时把每条动态的评论与点赞一起带上（来自 `SnsMessage_tmp3`）。
+    默认关：多数调用只要正文，多查一张表是白花时间。
+    """
     # Check if SnsTimeLine exists, fall back to SnsTopItem_1
     tables = [r[0] for r in cursor.execute(
         "SELECT name FROM sqlite_master WHERE type='table';").fetchall()]
@@ -2118,19 +2239,49 @@ def get_sns_timeline(cursor, limit=20, offset=0, usernames=None, keyword=None,
                 username = parsed['username'] or item.get('user_name', '')
                 text = parsed['content'] or ''
                 media_count = parsed['media_count']
+                media = parsed['media']
+                nickname = parsed['nickname']
+                location = parsed['location']
             else:
                 create_time = item.get('create_time', 0) or 0
                 username = item.get('username', '') or item.get('user_name', '')
                 text = item.get('summary', '') or ''
                 media_count = 0
+                media = []
+                nickname = ''
+                location = ''
 
-            timeline.append({
+            raw_tid = item.get('tid')
+            row_item = {
                 'create_time': create_time,
                 'username': username,
+                'nickname': nickname,
                 'content': text,
                 'media_count': media_count,
+                'media': media,
+                'location': location,
+                # **字符串**：这些 id 是 19 位有符号整数，超过 JS 的 2^53，JSON.parse 会截断
+                # （实测 -3689534520228105601 → -3689534520228105700）。当键用时必须原样。
+                'tid': str(raw_tid) if raw_tid is not None else None,
                 'table': table,
-            })
+            }
+            timeline.append(row_item)
+
+        if with_comments and timeline:
+            # 一次把这张表读完，按 feed_id 归拢；比每条动态查一次快得多（127 行 vs N 次查询）。
+            feed_ids = [int(t['tid']) for t in timeline
+                        if t.get('tid') is not None and str(t.get('tid')).lstrip('-').isdigit()]
+            agg = get_sns_comments(cursor, feed_ids=feed_ids) if feed_ids else {}
+            for t in timeline:
+                try:
+                    fid = int(t['tid'])
+                except (TypeError, ValueError):
+                    continue
+                slot = agg.get(fid) or {}
+                t['comments'] = slot.get('comments', [])
+                t['likes'] = slot.get('likes', [])
+                t['comment_count'] = len(t['comments'])
+                t['like_count'] = len(t['likes'])
 
         return {'success': True, 'timeline': timeline, 'table': table}
     except Exception as e:
@@ -2271,12 +2422,21 @@ def main():
     contacts_parser.add_argument('--contact-salt', default=os.environ.get('WEFLOW_CONTACT_SALT'), help='Contact DB salt hex (32 chars)')
 
     # sns-timeline command
+    sns_cm_parser = sub.add_parser('sns-comments', help='SNS comments & likes (SnsMessage_tmp3)')
+    sns_cm_parser.add_argument('--db', default=os.environ.get('WEFLOW_DB_PATH'), required=not os.environ.get('WEFLOW_DB_PATH'))
+    sns_cm_parser.add_argument('--key', default=os.environ.get('WEFLOW_NT_KEY'), required=not os.environ.get('WEFLOW_NT_KEY'))
+    sns_cm_parser.add_argument('--salt', default=os.environ.get('WEFLOW_NT_SALT'), required=not os.environ.get('WEFLOW_NT_SALT'))
+    sns_cm_parser.add_argument('--tid', type=int, default=None, help='只取这一条动态的评论/点赞（feed_id）')
+    sns_cm_parser.add_argument('--limit', type=int, default=200, help='每个 feed 最多取多少条')
+
     sns_tl_parser = sub.add_parser('sns-timeline', help='Get SNS/Moments timeline')
     sns_tl_parser.add_argument('--db', default=os.environ.get('WEFLOW_DB_PATH'), required=not os.environ.get('WEFLOW_DB_PATH'), help='Path to sns.db')
     sns_tl_parser.add_argument('--key', default=os.environ.get('WEFLOW_NT_KEY'), required=not os.environ.get('WEFLOW_NT_KEY'), help='Key hex (64 chars)')
     sns_tl_parser.add_argument('--salt', default=os.environ.get('WEFLOW_NT_SALT'), required=not os.environ.get('WEFLOW_NT_SALT'), help='Salt hex (32 chars)')
     sns_tl_parser.add_argument('--limit', type=int, default=20)
     sns_tl_parser.add_argument('--offset', type=int, default=0)
+    sns_tl_parser.add_argument('--with-comments', action='store_true',
+                               help='同时带上每条动态的评论与点赞（来自 SnsMessage_tmp3）')
     sns_tl_parser.add_argument('--usernames', default=os.environ.get('WEFLOW_QUERY_USERNAMES'), help='JSON array of usernames to filter')
     sns_tl_parser.add_argument('--keyword', default=os.environ.get('WEFLOW_QUERY_KEYWORD'), help='Search keyword')
     sns_tl_parser.add_argument('--start-time', type=int, help='Start timestamp')
@@ -2628,8 +2788,29 @@ def main():
                 print(f'[WARN] --usernames 不是合法 JSON，已忽略: {exc}', file=sys.stderr)
         result = get_sns_timeline(conn.cursor(), args.limit, args.offset,
                                    usernames, args.keyword,
-                                   args.start_time, args.end_time)
+                                   args.start_time, args.end_time,
+                                   with_comments=bool(getattr(args, 'with_comments', False)))
         print(json.dumps(result, ensure_ascii=True, default=str))
+        conn.close()
+
+    elif args.command == 'sns-comments':
+        conn, _ = connect_nt_db(args.db, args.key, args.salt)
+        feed_ids = [args.tid] if args.tid is not None else None
+        agg = get_sns_comments(conn.cursor(), feed_ids=feed_ids, limit=args.limit)
+        payload = {
+            'success': True,
+            'feeds': [
+                {
+                    'feed_id': str(fid),
+                    'comment_count': len(slot['comments']),
+                    'like_count': len(slot['likes']),
+                    'comments': slot['comments'],
+                    'likes': slot['likes'],
+                }
+                for fid, slot in sorted(agg.items())
+            ],
+        }
+        print(json.dumps(payload, ensure_ascii=True, default=str))
         conn.close()
 
     elif args.command == 'sns-usernames':

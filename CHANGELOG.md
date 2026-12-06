@@ -20,6 +20,16 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 
 ## Unreleased
 
+- **朋友圈这块补完了：媒体明细 + 评论点赞。** `weflow-cli sns timeline --with-comments` 现在每条
+  动态会带上媒体列表（类型/尺寸/md5/时长）与评论、点赞；新增 `weflow-cli sns comments [--tid <id>]`
+  直接查评论与点赞。顺带修了两处口径：`media_count` 原来数的是 `<ContentObject>` 标签（一条动态
+  通常只有 1 个，哪怕里面有 9 张图），现在数的是真正的媒体条目；`tid`/`feed_id` 改为按字符串输出
+  （19 位整数在 JS 里会被截断，`sns comments --tid` 因此查不到正是这个原因）。
+  实测本机缓存：760 条动态、1899 个媒体条目、19 条带评论（26 条）、59 条带赞（97 条）。
+  **注意**：本地缓存里媒体 `URL` 是空的（0/1899），只有 md5 与尺寸，所以拿不到远程地址。
+
+## Unreleased
+
 - **朋友圈统计里的"我发了多少条"不再恒为 0。** `config.wxid` 是账号**目录名**（`wxid_xxx_4c8e`），
   而 `SnsTopItem_1.username` 存的是**裸 wxid**，两边直接相等比较永远不成立。现在按"带/不带
   `_<4位十六进制>` 后缀"两种候选分别计数（本机缓存里恰好没有自己的动态，所以这个 bug 不会

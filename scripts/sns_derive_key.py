@@ -20,6 +20,8 @@ import json
 import os
 import sys
 
+from _cli import emit as _emit
+
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, _HERE)
 
@@ -77,7 +79,7 @@ def main() -> int:
 
     result = derive_for(args.db)
     if args.json:
-        print(json.dumps(result, ensure_ascii=False))
+        _emit(result)
     else:
         if result.get('ok'):
             # 别用非 GBK 字符（GBK 控制台下会 UnicodeEncodeError），有守卫测试拦这条

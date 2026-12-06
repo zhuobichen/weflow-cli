@@ -456,7 +456,7 @@ export class NtCore {
   /** 查询 SNS 朋友圈时间线 */
   async getSnsTimeline(snsDbPath: string, snsKey: string, snsSalt: string, opts: {
     limit?: number; offset?: number; usernames?: string[];
-    keyword?: string; startTime?: number; endTime?: number;
+    keyword?: string; startTime?: number; endTime?: number; withComments?: boolean;
   } = {}): Promise<{ success: boolean; timeline?: any[]; error?: string }> {
     const args: string[] = [
       'sns-timeline',
@@ -465,6 +465,8 @@ export class NtCore {
     ]
     if (opts.startTime) args.push('--start-time', String(opts.startTime))
     if (opts.endTime) args.push('--end-time', String(opts.endTime))
+    // 评论/点赞来自 SnsMessage_tmp3；默认不查，避免只要正文时多付一次查询
+    if (opts.withComments) args.push('--with-comments')
     const result = await this.callPython(args, {
       dbPath: snsDbPath,
       key: snsKey,
@@ -474,6 +476,19 @@ export class NtCore {
     })
     if (result.error) return { success: false, error: result.error }
     return { success: true, timeline: result.timeline || [] }
+  }
+
+  /** 朋友圈的评论与点赞（`SnsMessage_tmp3`）。`tid` 给了就只取那一条动态的。 */
+  async getSnsComments(snsDbPath: string, snsKey: string, snsSalt: string, opts: {
+    // **字符串**：feed_id 是 19 位有符号整数，超过 2^53，转 number 会被截断
+    tid?: string; limit?: number;
+  } = {}): Promise<{ success: boolean; feeds?: any[]; error?: string }> {
+    const args: string[] = ['sns-comments']
+    if (opts.tid !== undefined) args.push('--tid', String(opts.tid))
+    if (opts.limit) args.push('--limit', String(opts.limit))
+    const result = await this.callPython(args, { dbPath: snsDbPath, key: snsKey, salt: snsSalt })
+    if (result.error) return { success: false, error: result.error }
+    return { success: true, feeds: result.feeds || [] }
   }
 
   /** 获取朋友圈中有动态的用户列表 */

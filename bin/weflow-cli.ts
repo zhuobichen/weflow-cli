@@ -2316,6 +2316,7 @@ snsCmd
   .option('-o, --offset <number>', '偏移量', '0')
   .option('--start <timestamp>', '开始时间戳 (秒)')
   .option('--end <timestamp>', '结束时间戳 (秒)')
+  .option('--with-comments', '同时带上每条动态的评论与点赞（来自 SnsMessage_tmp3）')
   .option('--json', '输出 JSON 格式')
   .action(async (opts) => {
     if (!configService.isConfigured()) {
@@ -2352,6 +2353,7 @@ snsCmd
       keyword: opts.keyword,
       startTime,
       endTime,
+      withComments: Boolean(opts.withComments),
     })
 
     if (!result.success || !result.timeline || result.timeline.length === 0) {
@@ -2456,6 +2458,63 @@ snsCmd
       console.log(`  我的动态数:       ${d.myPosts}`)
     }
     console.log(chalk.gray('\n注: 仅统计本地缓存，需在微信客户端打开朋友圈让数据落盘'))
+  })
+
+snsCmd
+  .command('comments')
+  .description('朋友圈的评论与点赞（来自本地 SnsMessage_tmp3）')
+  .option('--tid <id>', '只看这一条动态（SnsTimeLine.tid，也就是评论表里的 feed_id）')
+  .option('-n, --limit <number>', '每条动态最多取多少条', '200')
+  .option('--json', '输出 JSON 格式')
+  .action(async (opts) => {
+    if (!configService.isConfigured()) {
+      if (opts.json) { console.log(JSON.stringify({ success: false, code: 'NOT_INITIALIZED', error: '未完成初始化' })); process.exit(1) }
+      console.log(chalk.red('\n❌ 还没配置\n  运行: weflow-cli init\n'))
+      process.exit(1)
+    }
+    const conn = await chatService.connect()
+    if (!conn.success) {
+      if (opts.json) { console.log(JSON.stringify({ success: false, code: 'DATABASE_CONNECTION_FAILED', error: '数据库连接失败' })); process.exit(1) }
+      console.log(chalk.red(`\n❌ 数据库连接失败: ${conn.error}\n`))
+      process.exit(1)
+    }
+    if (!chatService.isSnsSupported()) {
+      if (opts.json) { console.log(JSON.stringify({ success: false, code: 'SNS_UNAVAILABLE', error: '当前数据通道不支持朋友圈查询' })); process.exit(1) }
+      console.log(chalk.red('\n❌ 当前数据通道不支持朋友圈查询\n'))
+      process.exit(1)
+    }
+
+    // 原样当字符串传：feed_id 19 位，Number() 会截断
+    const tid = opts.tid === undefined ? undefined : String(opts.tid)
+    if (tid !== undefined && !/^-?\d+$/.test(tid)) {
+      if (opts.json) { console.log(JSON.stringify({ success: false, code: 'BAD_ARGUMENT', error: '--tid 必须是数字' })); process.exit(1) }
+      console.log(chalk.red('✗ --tid 必须是数字（SnsTimeLine.tid）'))
+      process.exit(1)
+    }
+    const limit = parseCliInteger(opts.limit, 'limit', 1, 5000, opts.json)
+    const result = await chatService.getSnsComments({ tid, limit })
+    if (!result.success) {
+      if (opts.json) { console.log(JSON.stringify({ success: false, code: 'SNS_COMMENTS_FAILED', error: result.error || '读取评论失败' })); process.exit(1) }
+      console.log(chalk.gray(`读取评论失败${result.error ? `: ${result.error}` : ''}`))
+      return
+    }
+    const feeds = result.feeds || []
+    if (opts.json) {
+      console.log(JSON.stringify({ success: true, feeds }, null, 2))
+      return
+    }
+    if (feeds.length === 0) {
+      console.log(chalk.gray('没有找到评论或点赞（只统计本地已缓存的部分）'))
+      return
+    }
+    console.log(chalk.cyan(`朋友圈评论/点赞（${feeds.length} 条动态）：`))
+    for (const feed of feeds.slice(0, 20)) {
+      console.log(chalk.white(`  动态 ${feed.feed_id} ｜ 评论 ${feed.comment_count} ｜ 赞 ${feed.like_count}`))
+      for (const c of (feed.comments || []).slice(0, 5)) {
+        console.log(chalk.gray(`    ${c.from_nickname || c.from_username}: ${String(c.text || '').slice(0, 80)}`))
+      }
+    }
+    console.log(chalk.gray('注: 仅本地已缓存部分；点开朋友圈会让更多数据落盘'))
   })
 
 snsCmd
