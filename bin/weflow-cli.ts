@@ -2561,9 +2561,18 @@ snsCmd
       console.log(chalk.gray(`  ${String(r.content || '').slice(0, 60)}`))
       console.log(chalk.white(`  媒体 ${r.resolved}/${r.total} 已定位`))
       for (const m of r.media || []) {
-        const mark = m.resolved ? chalk.green('✓') : chalk.gray('·')
-        const where = m.exported || m.path || m.why || ''
-        console.log(`  ${mark} ${String(m.kind).padEnd(6)} ${where}`)
+        if (!m.resolved) {
+          console.log(`  ${chalk.gray('·')} ${String(m.kind).padEnd(6)} ${m.why || '未定位'}`)
+          continue
+        }
+        // 用 `~` 而不是 `✓`：这是按特征（时长/尺寸 + mtime）推断的归属，不是硬关联；
+        // 同时把 mtime 距离、候选数、置信度打出来，免得看着像确定证据（复审意见 P1）。
+        const bits: string[] = []
+        if (typeof m.mtime_delta === 'number') bits.push(`Δ${Math.round(m.mtime_delta)}s`)
+        if (typeof m.candidates === 'number' && m.candidates > 1) bits.push(`${m.candidates}候选`)
+        if (m.confidence && m.confidence !== 'high') bits.push(`[${m.confidence}]`)
+        const where = m.exported || m.path || ''
+        console.log(`  ${chalk.yellow('~')} ${String(m.kind).padEnd(6)} ${where}${bits.length ? '  ' + bits.join('  ') : ''}`)
       }
       return
     } catch (e: any) {

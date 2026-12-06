@@ -65,11 +65,46 @@ def mp4_duration(path: str) -> float | None:
     return duration / timescale
 
 
+def rank_candidates(candidates: list[dict], post_time: float) -> list[dict]:
+    """按"mtime 离动态时间最近"升序排，供**按动态内顺序**依次占用。
+
+    为什么不再"逐个 item 各取最近"（2026-12-06 复审意见 P1）：同一动态里同尺寸的多张图，
+    各自取最近的会让"哪张排在前面"由秒级 mtime 差决定，而动态里的媒体顺序是 XML 里的顺序。
+    改成先排序、再按 XML 顺序依次分配，至少**顺序是确定的**，不会互相穿插。
+    """
+    return sorted(candidates, key=lambda c: abs(c.get('mtime', 0) - post_time))
+
+
 def pick_best(candidates: list[dict], post_time: float) -> dict | None:
-    """从候选里挑一个：调用方已按特征筛过，这里只按 mtime 离动态时间最近取。"""
-    if not candidates:
-        return None
-    return min(candidates, key=lambda c: abs(c.get('mtime', 0) - post_time))
+    """取排序后的第一个（保留给"只需要一张"的场景）。"""
+    ranked = rank_candidates(candidates, post_time)
+    return ranked[0] if ranked else None
+
+
+# 启发式命中 vs 硬关联：这是**推断**，不是数据库里的外键。人读输出用 `~` 而不是 `✓`，
+# 并且把 mtime 距离与候选数一起打出来，避免"看起来像确定"（复审意见 P1）。
+LOW_CONFIDENCE_SEC = 3600  # 距动态时间超过 1 小时视为低置信（缓存下载时刻可以晚很多）
+
+
+def confidence_of(mtime_delta: float, candidates: int = 1) -> str:
+    """**时间**维度的高/低两档（`ambiguous` 是独立字段，不混进这一档）。
+
+    复审意见要求两件事分开看：①mtime 离动态多远（时间证据强弱）②有几个候选（是否唯一）。
+    混成一个 `ambiguous` 值会让"多候选但时间很近"和"单候选但差 5 小时"看起来一样。
+    """
+    return 'low' if abs(mtime_delta) > LOW_CONFIDENCE_SEC else 'high'
+
+
+def attach_confidence(item: dict, chosen: dict, candidates: int) -> None:
+    delta = round(chosen['mtime'] - float(item.get('_post_time') or 0), 1)
+    item.update(
+        resolved=True,
+        path=chosen['path'],
+        mtime_delta=delta,
+        candidates=candidates,
+        ambiguous=candidates > 1,
+        confidence=confidence_of(delta, candidates),
+    )
 
 
 def _account_root(sns_db_path: str) -> pathlib.Path:
@@ -83,7 +118,12 @@ def _cache_files(root: pathlib.Path, kind: str) -> list[pathlib.Path]:
 
 
 def resolve_videos(items: list[dict], root: pathlib.Path, post_time: float,
-                   window_sec: int = 86400 * 3) -> None:
+                   windows: tuple[int, ...] = (3600 * 6, 86400, 86400 * 3)) -> None:
+    """视频归属：时长 ±1 秒先筛，再按 mtime 最近排序、按动态内顺序分配。
+
+    时间窗**自适应**（复审意见：3 天太宽）：先 6 小时，没有再放宽到 1 天、3 天；
+    实际用了哪个窗口会回报在 `window_sec`，让人知道这批匹配有多勉强。
+    """
     files = [p for p in _cache_files(root, 'Video') if p.suffix.lower() == '.mp4']
     meta = []
     for p in files:
@@ -91,43 +131,50 @@ def resolve_videos(items: list[dict], root: pathlib.Path, post_time: float,
             mtime = p.stat().st_mtime
         except OSError:
             continue
-        if abs(mtime - post_time) > window_sec:
-            continue
         meta.append({'path': str(p), 'mtime': mtime, 'duration': mp4_duration(str(p))})
 
+    targets = [it for it in items if it['kind'] == 'video']
+    if not targets:
+        return
+
+    for item in targets:
+        item['_post_time'] = post_time
+
     used: set[str] = set()
-    for item in items:
-        if item['kind'] != 'video':
-            continue
+    for item in targets:
         want = float(item.get('video_duration') or 0)
-        cands = [m for m in meta
-                 if m['duration'] is not None and abs(m['duration'] - want) <= 1.0
-                 and m['path'] not in used]
-        best = pick_best(cands, post_time)
-        if best:
-            used.add(best['path'])
-            item.update(resolved=True, path=best['path'],
-                        actual_duration=round(best['duration'], 3),
-                        mtime_delta=round(best['mtime'] - post_time, 1),
-                        how='duration+mtime')
+        chosen, cand_count, window_used = None, 0, None
+        for window in windows:
+            pool = [m for m in meta
+                    if m['duration'] is not None and abs(m['duration'] - want) <= 1.0
+                    and m['path'] not in used and abs(m['mtime'] - post_time) <= window]
+            if pool:
+                ranked = rank_candidates(pool, post_time)
+                chosen, cand_count, window_used = ranked[0], len(ranked), window
+                break
+        if chosen:
+            used.add(chosen['path'])
+            attach_confidence(item, chosen, cand_count)
+            item['window_sec'] = window_used
+            item['actual_duration'] = round(chosen['duration'], 3)
+            item['how'] = 'duration+mtime'
         else:
             item.update(resolved=False, why='没有时长匹配的缓存 mp4（可能没下载完/已清理）')
 
 
 def resolve_images(items: list[dict], root: pathlib.Path, post_time: float, wxid: str,
-                   window_sec: int = 86400 * 3) -> None:
+                   windows: tuple[int, ...] = (3600 * 6, 86400, 86400 * 3)) -> None:
+    """图片归属：尺寸完全相同先筛，再按 mtime 排序、**按动态内顺序**依次分配。
+
+    同尺寸多张（本机真实动态：3 张 2568x1926 + 3 张 1920x2560）时，顺序按 XML 里的
+    媒体顺序给，不按 mtime 秒级差穿插 —— 这是复审意见点出的"可能错序"。
+    """
     want_items = [it for it in items if it['kind'] == 'image']
     if not want_items:
         return
 
-    files = []
-    for p in _cache_files(root, 'Img'):
-        try:
-            mtime = p.stat().st_mtime
-        except OSError:
-            continue
-        if abs(mtime - post_time) <= window_sec:
-            files.append((p, mtime))
+    for item in want_items:
+        item['_post_time'] = post_time
 
     uins = media_export.find_uin_candidates(kvcomm_dirs())
     variants = media_export.wxid_variants(wxid)
@@ -140,6 +187,16 @@ def resolve_images(items: list[dict], root: pathlib.Path, post_time: float, wxid
                 continue
 
     from PIL import Image
+
+    widest = max(windows)
+    files = []
+    for p in _cache_files(root, 'Img'):
+        try:
+            mtime = p.stat().st_mtime
+        except OSError:
+            continue
+        if abs(mtime - post_time) <= widest:
+            files.append((p, mtime))
 
     decoded: list[dict] = []
     for path, mtime in files:
@@ -164,18 +221,35 @@ def resolve_images(items: list[dict], root: pathlib.Path, post_time: float, wxid
                         'plain': plain})
 
     used: set[str] = set()
-    for item in want_items:
-        want = (int(item.get('width') or 0), int(item.get('height') or 0))
-        cands = [d for d in decoded if (d['width'], d['height']) == want and d['path'] not in used]
-        best = pick_best(cands, post_time)
-        if best:
-            used.add(best['path'])
-            item.update(resolved=True, path=best['path'],
-                        actual_width=best['width'], actual_height=best['height'],
-                        mtime_delta=round(best['mtime'] - post_time, 1),
-                        how='size+mtime', _plain=best['plain'])
-        else:
-            item.update(resolved=False, why='没有尺寸匹配的可解密图片')
+    # 按尺寸分组，组内按动态顺序分配：`want_items` 本身保持 XML 顺序
+    for want in sorted({(int(i.get('width') or 0), int(i.get('height') or 0)) for i in want_items}):
+        group = [i for i in want_items
+                 if (int(i.get('width') or 0), int(i.get('height') or 0)) == want]
+        chosen_for_group = None
+        window_used = None
+        for window in windows:
+            pool = [d for d in decoded
+                    if (d['width'], d['height']) == want and d['path'] not in used
+                    and abs(d['mtime'] - post_time) <= window]
+            if pool:
+                chosen_for_group = rank_candidates(pool, post_time)
+                window_used = window
+                break
+        for idx, item in enumerate(group):
+            if not chosen_for_group:
+                item.update(resolved=False, why='没有尺寸匹配的可解密图片')
+                continue
+            if idx >= len(chosen_for_group):
+                item.update(resolved=False, why='同尺寸候选少于动态里的媒体数')
+                continue
+            chosen = chosen_for_group[idx]
+            used.add(chosen['path'])
+            attach_confidence(item, chosen, len(chosen_for_group))
+            item['window_sec'] = window_used
+            item['actual_width'] = chosen['width']
+            item['actual_height'] = chosen['height']
+            item['how'] = 'size+mtime'
+            item['_plain'] = chosen['plain']
 
 
 def media_items(parsed: dict) -> list[dict]:
@@ -254,6 +328,7 @@ def main() -> int:
 
     for item in items:
         item.pop('_plain', None)
+        item.pop('_post_time', None)
     payload = {
         'success': True,
         'tid': str(tid),
@@ -270,9 +345,17 @@ def main() -> int:
     else:
         print(payload['content'][:80])
         for i in items:
-            mark = 'OK ' if i.get('resolved') else '-- '
-            detail = i.get('path') or i.get('why') or ''
-            print(f'  {mark}{i["kind"]:6} {detail}')
+            if not i.get('resolved'):
+                print(f'  --  {i["kind"]:6} {i.get("why") or "未定位"}')
+                continue
+            # `~` 而不是勾：这是按特征推断出来的，不是数据库外键（复审意见 P1）
+            conf = i.get('confidence') or 'high'
+            delta = i.get('mtime_delta')
+            extra = f'  Δ{delta:.0f}s' if isinstance(delta, (int, float)) else ''
+            cand = i.get('candidates')
+            extra += f'  {cand}候选' if cand and cand > 1 else ''
+            extra += f'  [{conf}]' if conf != 'high' else ''
+            print(f'  ~   {i["kind"]:6} {i.get("path")}{extra}')
     return 0
 
 

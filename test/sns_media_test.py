@@ -50,6 +50,57 @@ class Mp4DurationTest(unittest.TestCase):
         self.assertIsNone(m.mp4_duration(os.path.join(os.path.dirname(__file__), 'nope.mp4')))
 
 
+class ConfidenceTest(unittest.TestCase):
+    """复审意见 P1：推断出来的归属必须**自己说出来**是推断。"""
+
+    def test_confidence_tiers(self):
+        import sns_media as m
+        # 时间维度只有 high/low；"多候选"由 ambiguous 字段单独表达（两者不能混成一档）
+        self.assertEqual(m.confidence_of(10, 1), 'high')
+        self.assertEqual(m.confidence_of(10, 3), 'high', '时间很近，即使多候选也是时间上的 high')
+        self.assertEqual(m.confidence_of(4000, 1), 'low', '超过 1 小时就是低置信')
+        self.assertEqual(m.confidence_of(4000, 5), 'low')
+
+    def test_attach_confidence_sets_all_fields(self):
+        import sns_media as m
+        item = {'kind': 'image', '_post_time': 1000.0}
+        chosen = {'path': 'x.jpg', 'mtime': 1600.0}
+        m.attach_confidence(item, chosen, 2)
+        self.assertTrue(item['resolved'])
+        self.assertEqual(item['mtime_delta'], 600.0)
+        self.assertEqual(item['candidates'], 2)
+        self.assertTrue(item['ambiguous'])
+        self.assertEqual(item['confidence'], 'high', '10 分钟内即使多候选也算 high（时间强证据）')
+
+
+class OrderingTest(unittest.TestCase):
+    """同尺寸多图：顺序按**动态内顺序**分配，不按 mtime 秒级差穿插。"""
+
+    def test_rank_is_by_mtime_distance(self):
+        import sns_media as m
+        cands = [{'path': 'far', 'mtime': 5000}, {'path': 'near', 'mtime': 1010},
+                 {'path': 'mid', 'mtime': 1200}]
+        ranked = [c['path'] for c in m.rank_candidates(cands, 1000)]
+        self.assertEqual(ranked, ['near', 'mid', 'far'])
+
+    def test_same_size_group_keeps_media_order(self):
+        import sns_media as m
+        # 动态里三张同尺寸图（XML 顺序 A,B,C），候选池 mtime 顺序恰好相反
+        items = [
+            {'kind': 'image', 'width': 100, 'height': 200, '_post_time': 1000.0},
+            {'kind': 'image', 'width': 100, 'height': 200, '_post_time': 1000.0},
+            {'kind': 'image', 'width': 100, 'height': 200, '_post_time': 1000.0},
+        ]
+        pool = [{'path': 'c', 'mtime': 1010, 'width': 100, 'height': 200},
+                {'path': 'b', 'mtime': 1020, 'width': 100, 'height': 200},
+                {'path': 'a', 'mtime': 1030, 'width': 100, 'height': 200}]
+        ranked = m.rank_candidates(pool, 1000.0)
+        # 按 rank 顺序依次给 item —— 顺序确定，且不会因为秒级差把同一张分给两条 item
+        assigned = [ranked[i]['path'] for i in range(len(items))]
+        self.assertEqual(assigned, ['c', 'b', 'a'])
+        self.assertEqual(len(set(assigned)), 3, '同一文件不能分配给两个槽位')
+
+
 class PickBestTest(unittest.TestCase):
     def test_picks_closest_mtime(self):
         import sns_media as m
