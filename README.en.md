@@ -1,8 +1,15 @@
 <div align="center">
 
-# weflow-cli <img src="./logo.png" width="280" valign="middle" alt="weflow-cli logo" />
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/wordmark-dark.svg">
+    <img src="./docs/assets/wordmark.svg" width="340" alt="weflow-cli">
+  </picture>
+</h1>
 
 [简体中文](./README.md) · **English**
+
+<img src="./logo.png" width="110" alt="weflow-cli mascot">
 
 </div>
 

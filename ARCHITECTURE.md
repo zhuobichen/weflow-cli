@@ -47,9 +47,9 @@ Node 原生层 src/core/                    Python 工作流 scripts/
 | `src/core/` | 数据目录发现、数据库连接、密钥配置适配和客户端底层集成。 |
 | `src/services/` | 聊天、导出、证据包、日报、助手、白名单和隐私策略。助手与 MCP **共用**的工具面按职责分文件：`assistantToolDefs.ts`（40 个工具的声明表）、`assistantTools.ts`（`executeTool` 实现与可用性判断）、`assistantToolText.ts` / `assistantToolWiki.ts` / `assistantToolSkills.ts`（文本抓取、知识库概念、技能三组实现）。 |
 | `src/panel/` | 本机面板的入口：回环 HTTP 服务（`127.0.0.1:8766`，每进程一个随机 token，写 `~/.weflow-cli/assistant_endpoint.json`）、Electron/Edge 启动决策、CLI 侧客户端。 |
-| `scripts/` | 108 个 Python 工作流（约 2.8 万行）：NT 数据读取与解密、知识卡（文章 / 聊天 / 收藏 / 自写笔记）、概念页编译与体检、日报与报告、搜索与 RAG、图谱页面、判断层与评测。 |
+| `scripts/` | 109 个 Python 工作流（约 2.8 万行）：NT 数据读取与解密、知识卡（文章 / 聊天 / 收藏 / 自写笔记）、概念页编译与体检、日报与报告、搜索与 RAG、图谱页面、判断层与评测。 |
 | `mcp-server/` | 用**两种传输**暴露受控工具：stdio（默认）与 Streamable HTTP（`--http`，回环 `127.0.0.1:8790`，强制 Bearer token，含 DNS-rebinding 防护）。两种传输的工具表相同。 |
-| `test/` | Node 和 Python 回归测试（291 个文件：161 TS / 130 Python），优先使用合成数据。 |
+| `test/` | Node 和 Python 回归测试（292 个文件：161 TS / 131 Python），优先使用合成数据。 |
 | `resources/` | 随包发布的只读资源：Electron 面板应用与吉祥物素材、`wcdb` / `wx_key` 原生 DLL、`js/graph3d`（2D/3D 图谱页面用的库，版本与许可记在同目录 `NOTICE.txt`）。 |
 
 ## 主要数据流
