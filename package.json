@@ -24,6 +24,7 @@
     "resources/",
     "examples/",
     "docs/images/",
+    "docs/assets/",
     "docs/*.md",
     "logo.png",
     "README.md",

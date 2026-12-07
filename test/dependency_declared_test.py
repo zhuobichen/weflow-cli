@@ -55,6 +55,9 @@ ALLOWED_UNDECLARED = {
     'openpyxl': '读 .xlsx/.xlsm，可选（read_document.py）',
     'pptx': '读 .pptx，可选（read_document.py）',
     'xlrd': '读老 .xls，可选（read_document.py）',
+    # 只在**重新生成 README 字标**时需要（`scripts/make_wordmark.py`），主流程不碰；
+    # 产品里已生成好的 SVG 是转成路径的，运行时不需要这份字体/库。
+    'fontTools': '字标生成，维护者工具，可选（make_wordmark.py）',
 }
 
 # 已声明但可能被误加进名单的包
