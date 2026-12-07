@@ -99,6 +99,30 @@ export function parseAppMsgXml(xml: string): AppMsgInfo {
   }
 }
 
+/**
+ * 被引原文若是媒体（`<img>` / `<videomsg>` …），`<content>` 里是原始 XML ——
+ * 连 `aeskey` 一起吐出去会像乱码。换成固定标签，与 `nt_decrypt.py::_quote_display` 同口径。
+ */
+const MEDIA_QUOTE_LABELS: Array<[string, string]> = [
+  ['<videomsg', '[视频]'],
+  ['<img', '[图片]'],
+  ['<voicemsg', '[语音]'],
+  ['<emoji', '[表情]'],
+  ['<location', '[位置]'],
+  ['<appmsg', '[链接]'],
+  ['<file', '[文件]'],
+]
+
+function quoteDisplay(quoted: string): string {
+  const text = (quoted || '').trim()
+  if (!text || !/^\s*(?:<\?xml|<msg[\s>])/i.test(text)) return text
+  const low = text.toLowerCase()
+  for (const [tag, label] of MEDIA_QUOTE_LABELS) {
+    if (low.includes(tag)) return label
+  }
+  return '[被引用的消息]'
+}
+
 /** AppMsgInfo → 给人看的文本。取不到任何东西时回 `[链接/文件]`（原有兜底）。 */
 export function formatAppMsg(info: AppMsgInfo): string {
   const parts: string[] = []
@@ -116,7 +140,7 @@ export function formatAppMsg(info: AppMsgInfo): string {
       if (title) parts.push(`[文件] ${title}`)
       break
     case '57': { // 引用回复：回复正文 + 被引原文
-      const quoted = clipWithMarker(info.quotedText ?? '', QUOTE_CLIP)
+      const quoted = clipWithMarker(quoteDisplay(info.quotedText ?? ''), QUOTE_CLIP)
       if (quoted) parts.push(title ? `[引用] ${title}${QUOTE_SEP}${quoted}` : `[引用] ${quoted}`)
       else if (title) parts.push(`[引用] ${title}`)
       break

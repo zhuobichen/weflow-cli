@@ -44,6 +44,16 @@ test('refermsg 里是占位值或空时，不算有原文', () => {
   }
 })
 
+
+test('被引用的是图片/视频时给占位标签，不把 XML 与 aeskey 交出去', () => {
+  // 2026-12-07 真实数据：`引：<?xml version="1.0"?> <msg> <img aeskey="…"` —— 读起来像乱码
+  const xml = '<msg><appmsg><title>饮得</title><type>57</type>' +
+    '<refermsg><type>3</type><content>&lt;msg&gt;&lt;img aeskey="abc" md5="def"/&gt;&lt;/msg&gt;</content></refermsg></appmsg></msg>'
+  const out = formatAppMsg(parseAppMsgXml(xml))
+  assert.equal(out, '[引用] 饮得 ｜ 引：[图片]')
+  assert.ok(!out.includes('aeskey'), '不许带出 aeskey')
+})
+
 test('被引原文超长时截断并留省略号', () => {
   const long = '引'.repeat(300)
   const xml = '<msg><appmsg><title>看这个</title><type>57</type>' +

@@ -18,6 +18,13 @@ purpose** - a hand-written "latest is X" is exactly the claim that goes stale he
 
 All notable user-facing changes are recorded here. This project follows [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- **引用消息里被引用的图片/视频不再显示成一串 XML。** 被引原文是媒体时，`<content>` 里存的是原始
+  XML（连 `aeskey` 一起），之前会原样交给下游——读起来像乱码，模型也抓不到意思。现在渲染成
+  `[图片]`/`[视频]`/`[语音]`/`[位置]` 等占位；认不出的 XML 兜底成 `[被引用的消息]`。
+  Python（4.x）与 TS（3.x）两侧同口径，各有测试钉住。
+
 ## 1.28.0
 
 > 验证过的微信：**4.2.1.11**（Windows 维护者机器 T3：dbkey 扫描 26/26 库命中 + 逐库只读实开读表，

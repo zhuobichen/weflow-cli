@@ -1590,6 +1590,34 @@ def _clip(text, limit):
     return text[:limit] + '…'
 
 
+# 被引用的原文如果本身是媒体（图片/视频/语音…），`<content>` 里存的是**原始 XML**。
+# 2026-12-07 实测：直接吐出去会带 `aeskey` 与整段标签，读起来像乱码，模型也抓不到意思。
+# 这里换成固定标签；顺序按"先具体后笼统"，`<appmsg>` 放最后兜底。
+_MEDIA_QUOTE_LABELS = (
+    ('<videomsg', '[视频]'),
+    ('<img', '[图片]'),
+    ('<voicemsg', '[语音]'),
+    ('<emoji', '[表情]'),
+    ('<location', '[位置]'),
+    ('<appmsg', '[链接]'),
+    ('<file', '[文件]'),
+)
+
+_XML_QUOTE_RE = re.compile(r'^\s*(?:<\?xml|<msg[\s>])', re.I)
+
+
+def _quote_display(quoted):
+    """被引原文 → 可读文本。媒体类换成 `[图片]`/`[视频]` 等，**绝不把原始 XML 交出去**。"""
+    text = (quoted or '').strip()
+    if not text or not _XML_QUOTE_RE.match(text):
+        return text
+    low = text.lower()
+    for tag, label in _MEDIA_QUOTE_LABELS:
+        if tag in low:
+            return label
+    return '[被引用的消息]'
+
+
 def non_text_display(local_type, raw):
     """非文本消息 → 给下游看的文本。**绝不返回空串**——这是这次修复的全部要点。
 
@@ -1619,7 +1647,7 @@ def non_text_display(local_type, raw):
             quoted = _xml_text(_xml_block(text, 'refermsg'), 'content')
             if quoted.lower() in ('null', 'undefined', '0'):
                 quoted = ''
-            quoted = _clip(quoted, QUOTE_CLIP)
+            quoted = _clip(_quote_display(quoted), QUOTE_CLIP)
             if quoted:
                 body = (title + QUOTE_SEP + quoted) if title else quoted
                 return '[%s] %s' % (label, body)

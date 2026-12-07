@@ -81,5 +81,46 @@ class QuoteReplyIsBodyNotTitleTests(unittest.TestCase):
         self.assertEqual(len(out), 200, '标签类非文本的 200 字上限被顺手放开了')
 
 
+
+class MediaQuoteTest(unittest.TestCase):
+    """被引用的是图片/视频时，不能把原始 XML（含 aeskey）当正文交给下游。
+
+    2026-12-07 实测真实数据：`[引用] 饮得 ｜ 引：<?xml version="1.0"?> <msg> <img aeskey="…"`
+    —— 截断问题修好了，但读起来像乱码，模型也抓不到意思。这里钉住四类映射。
+    """
+
+    def test_media_placeholders(self):
+        import nt_decrypt as m
+        cases = [
+            ('<msg><videomsg length="1" playlength="19"/></msg>', '[视频]'),
+            ('<?xml version="1.0"?><msg><img aeskey="abc" md5="def"/></msg>', '[图片]'),
+            ('<msg><voicemsg voicelength="3"/></msg>', '[语音]'),
+            ('<msg><location x="1" y="2"/></msg>', '[位置]'),
+        ]
+        for raw, want in cases:
+            self.assertEqual(m._quote_display(raw), want, raw[:30])
+
+    def test_plain_text_untouched(self):
+        import nt_decrypt as m
+        self.assertEqual(m._quote_display('@愿心 大直的可以去拿吗？[色]'), '@愿心 大直的可以去拿吗？[色]')
+        self.assertEqual(m._quote_display(''), '')
+
+    def test_unknown_xml_is_not_dumped(self):
+        import nt_decrypt as m
+        got = m._quote_display('<msg><weird tag="x"/></msg>')
+        self.assertEqual(got, '[被引用的消息]', '认不出的 XML 也不能原样交出去')
+
+    def test_full_message_uses_placeholder(self):
+        import nt_decrypt as m
+        raw = ('<msg><appmsg appid="" sdkver="0"><title>这个以前不是要卖了吗</title>'
+               '<type>57</type><refermsg><type>43</type>'
+               '<content><msg><videomsg length="3253170" playlength="19"/></msg></content>'
+               '</refermsg></appmsg></msg>')
+        out = m.non_text_display((57 << 32) | 49, raw)
+        self.assertIn('[引用]', out)
+        self.assertIn('[视频]', out)
+        self.assertNotIn('videomsg', out, '不允许把 XML 标签交给下游')
+
+
 if __name__ == '__main__':
     unittest.main()
