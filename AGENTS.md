@@ -9,7 +9,7 @@ Read this file and [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md) before changin
 - Use placeholders in examples: `联系人A`, `示例群`, `YOUR_API_KEY`, and `YYYY-MM-DD`.
 - Do not present local processing as a legal, account-safety, or platform-compatibility guarantee. Follow [SECURITY.md](SECURITY.md).
 - Do not expand process-memory, key-extraction, or platform-automation details in public documentation without a security review.
-- For future architecture-diagram visual assets, use GPT-image-2 as requested by the project owner, while keeping a maintainable source representation when practical and checking text, dimensions, and repository references after generation.
+- For architecture-diagram visual assets, prefer a **maintainable code-generated source** (the owner currently uses the design-workbench styles, e.g. Archify / Cocoon, rendered from a script) so the diagram stays editable and reproducible; GPT-image-2 is acceptable for purely visual assets. Either way, check text, dimensions, and repository references after generation.
 - **`npm publish` needs no confirmation step.** A `409 ... previously staged version`
   response is not a failure and does not mean the user must approve anything: the release
   lands on its own a few minutes later. Wait, then check `registry.npmjs.org/weflow-cli/<version>`
@@ -19,9 +19,9 @@ Read this file and [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md) before changin
 
 ## Project Map
 
-- `bin/weflow-cli.ts`: CLI entry point and command wiring.
+- `bin/weflow-cli.ts`: CLI entry point, mounts command domains and the interactive menu. Domain commands live in `bin/commands/<域>.ts` (each exports `registerXxxCommands`); shared validation / Python-call helpers in `bin/cliHelpers.ts` and `bin/cliShared.ts`.
 - `src/core/`: database, key, native-library, and WeChat-client integrations.
-- `src/services/`: configuration, chat access, exports, assistant, privacy, whitelist, and message workflows.
+- `src/services/`: configuration, chat access, exports, assistant, privacy, whitelist, and message workflows. The assistant/MCP tool surface is split: `assistantToolDefs.ts` (declaration table), `assistantTools.ts` (`executeTool` + availability), `assistantTool{Text,Wiki,Skills,Args}.ts` (grouped implementations).
 - `scripts/`: Python workflows for NT databases, daily reading, HTML generation, knowledge processing, and reports.
 - `mcp-server/`: stdio MCP server.
 - `test/`: Node built-in regression tests for pure utilities and privacy boundaries.

@@ -6,8 +6,12 @@ one of two things, and they are not equivalent:
 
 1. **In-repo** - add the capability to this source tree (fork + PR). Every recipe below is about this path, and each
    one lists the places you must touch **and the test that will catch you if you miss one**.
-2. **Out-of-process** - call the project from a program you keep elsewhere, through **MCP** (`mcp-server/`, **32 tools**: the 28 the assistant exposes minus the three it withholds from this path, plus four hand-written `wechat.*` ones - the table in `docs/MCP.md` is the list, and `test/tool-registry.test.ts` fails if it drifts)
+2. **Out-of-process** - call the project from a program you keep elsewhere, through **MCP** (`mcp-server/`, **36 tools served**: 32 derived from the assistant's 40-tool table minus the 8 in `MCP_EXCLUDED`, plus four hand-written `wechat.*` ones - the table in `docs/MCP.md` is the list, and `test/tool-registry.test.ts` fails if it drifts)
    or the CLI's `--json` surface. This is the only boundary that exists for code that does not live in this repository.
+
+> **Counts below are dated snapshots.** Numbers marked "as of 2026-10-xx" are measurements taken then, not current
+> claims. For the **current** tool / command / script / test counts, see `ARCHITECTURE.md` — those are pinned by
+> `test/architecture-counts.test.ts` and `test/readme-counts.test.ts`, so they cannot drift silently.
 
 ## Why there is no plugin loader
 
@@ -36,12 +40,16 @@ loader, no `exports` field, and no way for a plugin to gain a capability the hos
 
 ## Recipe A - a new assistant tool
 
-The most common extension. All of it is in `src/services/assistantTools.ts` unless noted.
+The most common extension. The tool surface is split by responsibility (2026-12 refactor): the **declaration table
+`TOOL_DEFS` lives in `src/services/assistantToolDefs.ts`**; `executeTool` and availability logic are in
+`src/services/assistantTools.ts`; grouped implementations sit in `assistantToolText.ts` / `assistantToolWiki.ts` /
+`assistantToolSkills.ts` (and argument helpers in `assistantToolArgs.ts`). `test/tool-registry.test.ts` pins names,
+not file layout, so the split does not relax it — but add the declaration and the case in the right file below.
 
 | Step | Where | If you skip it |
 | --- | --- | --- |
-| 1. Declare it | `TOOL_DEFS` | The model never sees it - dead code. A test fails. |
-| 2. Implement it | `executeTool`, one `case '<name>':` | The model sees it, calls it, and gets `(未知工具: <name>)`. A test fails. |
+| 1. Declare it | `TOOL_DEFS` in `assistantToolDefs.ts` | The model never sees it - dead code. A test fails. |
+| 2. Implement it | `executeTool` in `assistantTools.ts`, one `case '<name>':` (or route to a grouped handler) | The model sees it, calls it, and gets `(未知工具: <name>)`. A test fails. |
 | 3. Config prerequisite (only if it cannot run without a key) | `TOOL_REQUIREMENTS` - one entry, `{ key, why }` | The tool is offered on machines where it cannot work. That is the failure this project already measured once: a model tried both search tools, both errored, and the answer said "both search tools are broken". |
 | 4. Cloud egress (only if user data leaves the machine) | In the handler: `if (ctx.requiresConfirm && args.confirm !== true) return confirmPreview(...)`; then claim it in `bin/weflow-cli.ts` under `safety.mcpSurface.callsCloudModels` **and** `requiresConfirm` | An external MCP caller sends the user's data with no preview. Tests fail - the assertion counts `ctx.requiresConfirm` occurrences in the source, so it cannot drift from the field. |
 | 5. Keep it off MCP (only if it cannot do its job over that transport) | `MCP_EXCLUDED` - one entry whose **value is the reason** | It is advertised on a transport where it silently cannot work (`look_at_image` is the worked example). |
@@ -78,8 +86,12 @@ file shows ciphertext, not the value).
 
 ## Recipe C - a new CLI command
 
-Two places in `bin/weflow-cli.ts`: the `program.command('...')` registration, and - if it should appear in the
-interactive menu - `showInteractiveMenu()` plus the `switch (action)` that maps a menu choice back to the command.
+Commands are split by domain (2026-12 refactor): most live in `bin/commands/<域>.ts`, each exporting
+`registerXxxCommands(program)`; `bin/weflow-cli.ts` mounts them and keeps the interactive menu. Shared parameter
+validation and the Python-call entry are in `bin/cliHelpers.ts` / `bin/cliShared.ts`. So a new command goes in the
+matching domain file (or a new one, registered from the main file), **not** scattered into the main file. If it should
+appear in the interactive menu, also add it to `showInteractiveMenu()` plus the `switch (action)` that maps a menu
+choice back to the command.
 
 `test/cli-menu.test.ts` keeps those in sync: menu entries and `switch` cases must match **in both directions**, and
 every `runCmd('x')` / `runSubCmd('p','c')` the menu calls must name a command that actually exists (that test asks the

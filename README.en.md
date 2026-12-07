@@ -1,6 +1,6 @@
 <div align="center">
 
-<h1>𝗪𝗲𝗙𝗹𝗼𝘄 𝗖𝗟𝗜 <img src="./logo.png" width="280" valign="middle" alt="weflow-cli logo" /></h1>
+# weflow-cli <img src="./logo.png" width="280" valign="middle" alt="weflow-cli logo" />
 
 [简体中文](./README.md) · **English**
 
@@ -8,40 +8,57 @@
 
 **Turn WeChat into your local second brain.** Chat history, official-account reading, favorites and a personal knowledge base — four things, all on your own machine. No account login, no chat content uploaded.
 
-**[Quick start](#quick-start)** · **[What it does](#what-it-does-for-you)** · **[Docs](#documentation)** · **[Changelog](./CHANGELOG.md)** · **[Issues](https://github.com/zhuobichen/weflow-cli/issues)** · **[How it compares](#how-it-compares)**
+**[30-second overview](#30-second-overview)** · **[Quick start](#quick-start)** · **[What it does](#what-it-does)** · **[Docs](#documentation)** · **[Changelog](./CHANGELOG.md)** · **[Issues](https://github.com/zhuobichen/weflow-cli/issues)** · **[How it compares](#how-it-compares)**
 
 [![npm](https://img.shields.io/npm/v/weflow-cli?style=flat-square)](https://www.npmjs.com/package/weflow-cli)
 [![Node.js](https://img.shields.io/badge/Node.js-22.13%2B-339933?style=flat-square)](https://nodejs.org/)
-[![WeChat](https://img.shields.io/badge/WeChat-4.1.15.56%20tested-07C160?style=flat-square&logo=wechat&logoColor=white)](./docs/PROJECT_STATE.md)
+[![WeChat](https://img.shields.io/badge/WeChat-4.x%20tested-07C160?style=flat-square&logo=wechat&logoColor=white)](#platforms-and-what-is-verified)
 [![Local-first](https://img.shields.io/badge/local--first-zero%20telemetry-8A2BE2?style=flat-square)](./SECURITY.md)
 [![License](https://img.shields.io/badge/License-MIT-f4b400?style=flat-square)](./LICENSE)
 
 ---
 
-## What it does for you
+## 30-second overview
 
 WeChat only lets you scroll inside its own client. weflow-cli hands that data back to you — and **answers questions WeChat itself cannot**.
 
-| What you want to do | Command |
-| --- | --- |
-| Export chat history (HTML / Markdown / JSON / TXT / Excel) | `weflow-cli export "Contact A" html` |
-| Read what someone said in a period | `weflow-cli messages "Contact A" -n 20` |
-| Find where something was said, across chats | `weflow-cli search-messages -q "keyword" --since 30d` |
-| Who is waiting for my reply | `weflow-cli awaiting --dry-run` |
-| What I promised, and whether I followed through | `weflow-cli promises --days 180` |
-| Which relationships are cooling | `weflow-cli bonds` |
-| What we were talking about on this day, years ago | `weflow-cli today --years 1,3,5` |
-| Shared groups, and who could introduce us | `weflow-cli network --with "Contact A"` · `--intro "Contact A"` |
-| How a publication's stance changed over time | `weflow-cli timeline --source "some account"` |
-| AI-digested daily report of subscribed articles (optionally mailed) | `weflow-cli daily --date YYYY-MM-DD` |
-| Local reader for that report | `weflow-cli daily-server` |
-| Search WeChat favorites | `weflow-cli fav list -t article -k keyword` |
-| Semantic search / RAG over your notes | `weflow-cli search "question"` · `weflow-cli chat "question"` |
-| Concept graph (3D or 2D, opens locally) | `weflow-cli wiki graph --open` · `--flat` |
-| Ask in plain language, every claim carries its source | `weflow-cli ask "what did I promise last month"` |
-| Plug into Claude Code and other MCP clients | `weflow-cli mcp-config` |
+Once installed, the three things people reach for most:
 
-`ask` is the natural-language shell over the rest: route → gather evidence → judge → compose → verify. **When it cannot decide, it says so** instead of filling the gap. In the default profile only your question leaves the machine (to pick a route); judging and composing happen locally, and `--profile offline` keeps even the question in.
+```powershell
+weflow-cli export "Contact A" html              # turn a conversation into a shareable web page
+weflow-cli search-messages -q "keyword" --since 30d   # find where something was said, across all chats
+weflow-cli ask "what did I promise last month"  # ask in plain language; every claim carries its source
+```
+
+It ships no GUI on purpose. The effort goes into **making chat history into data that scripts and AI can call**: 40 assistant tools; the MCP interface serves 36 tools (32 derived from the assistant table + 4 hand-written), plugging into Claude Code and other AI editors.
+
+## At a glance
+
+**One question, every claim tied to a source** (`ask` judges and composes locally; only the question itself leaves the machine to pick a route):
+
+```text
+$ weflow-cli ask "what did I promise last month"
+
+2 promises, both still open:
+  1. Send "Contact A" that report
+     source · 2026-11-08 you said: "I'll send you the report before Friday"
+  2. Ask about a venue for "Example Group"
+     source · 2026-11-15 you said: "I'll go ask about the venue"
+
+When it cannot decide it says "unclear"; an unimplemented route is reported as unimplemented. It does not fill gaps.
+```
+
+**Favorites search** (reads the local `favorite.db`, filter by type and keyword):
+
+```text
+$ weflow-cli fav list -n 3
+
+收藏列表 (共 1042 条, 显示 3 条):
+[2026/8/21 19:42:42] [文章] "豆包型人格"爆火，可千万别学
+    来源: 中国研究生
+```
+
+It does exactly one thing: **turn what is already retrievable into a paragraph you can check**. How the data flows: [ARCHITECTURE.md](./ARCHITECTURE.md).
 
 ## Quick start
 
@@ -63,6 +80,48 @@ weflow-cli sessions
 
 Install-time traps (PowerShell execution policy, a non-default data directory, the extra login authorisation step on Linux) are documented in **[OPERATIONS.md](./OPERATIONS.md)** (Chinese); cross-machine setup is in **[docs/SETUP.md](./docs/SETUP.md)**.
 
+## What it does
+
+Grouped by what you want to do — jump to your own goal:
+
+**Export and search**
+
+| What you want to do | Command |
+| --- | --- |
+| Export chat history (HTML / Markdown / JSON / TXT / Excel) | `weflow-cli export "Contact A" html` |
+| Read what someone said in a period | `weflow-cli messages "Contact A" -n 20` |
+| Find where something was said, across chats | `weflow-cli search-messages -q "keyword" --since 30d` |
+| Search WeChat favorites | `weflow-cli fav list -t article -k keyword` |
+
+**Relationship insight** (reads the local DB only — no network, no model)
+
+| What you want to do | Command |
+| --- | --- |
+| Who is waiting for my reply | `weflow-cli awaiting --dry-run` |
+| What I promised, and whether I followed through | `weflow-cli promises --days 180` |
+| Which relationships are cooling | `weflow-cli bonds` |
+| What we were talking about on this day, years ago | `weflow-cli today --years 1,3,5` |
+| Shared groups, and who could introduce us | `weflow-cli network --with "Contact A"` · `--intro "Contact A"` |
+| How a publication's stance changed over time | `weflow-cli timeline --source "some account"` |
+
+**Official accounts and knowledge base**
+
+| What you want to do | Command |
+| --- | --- |
+| AI-digested daily report of subscribed articles (optionally mailed) | `weflow-cli daily --date YYYY-MM-DD` |
+| Local reader for that report | `weflow-cli daily-server` |
+| Semantic search / RAG over your notes | `weflow-cli search "question"` · `weflow-cli chat "question"` |
+| Concept graph (3D or 2D, opens locally) | `weflow-cli wiki graph --open` · `--flat` |
+
+**For AI**
+
+| What you want to do | Command |
+| --- | --- |
+| Ask in plain language, every claim carries its source | `weflow-cli ask "what did I promise last month"` |
+| Plug into Claude Code and other MCP clients | `weflow-cli mcp-config` |
+
+`ask` is the natural-language shell over the rest: route → gather evidence → judge → compose → verify. **When it cannot decide, it says so** instead of filling the gap. In the default profile only your question leaves the machine (to pick a route); judging and composing happen locally, and `--profile offline` keeps even the question in.
+
 ## How it compares
 
 | | weflow-cli | [Moect](https://github.com/mofan6/Moect) | [WeFlow](https://weflow.top) |
@@ -71,7 +130,7 @@ Install-time traps (PowerShell execution policy, a non-default data directory, t
 | Chat export | ✅ HTML/MD/JSON/TXT/Excel | ✅ seven formats | ✅ several formats |
 | Daily report of official accounts (fetch + AI digest + mail) | ✅ | ❌ | ❌ |
 | Personal knowledge base / semantic search / concept graph | ✅ | ❌ | ❌ |
-| MCP / tool interface for AI editors | ✅ 39 tools | ❌ | ❌ |
+| MCP / tool interface for AI editors | ✅ 36 tools | ❌ | ❌ |
 | Natural-language Q&A with evidence | ✅ | ❌ | ❌ |
 | Windows | ✅ | ✅ | ✅ |
 | Linux | ✅ verified | ❌ | ✅ |
@@ -79,17 +138,19 @@ Install-time traps (PowerShell execution policy, a non-default data directory, t
 | GUI | ❌ | ✅ | ✅ |
 | License | MIT | GPL-3.0 | not declared |
 
-**The line is simple**: if you want a **double-clickable GUI**, pick Moect or WeFlow. If you want your chat history to **become data that scripts and AI can call**, pick weflow-cli. We deliberately ship no GUI and spent the effort on usable export formats, the daily report, the knowledge base, and 39 tool endpoints instead.
+**The line is simple**: if you want a **double-clickable GUI**, pick Moect or WeFlow. If you want your chat history to **become data that scripts and AI can call**, pick weflow-cli. We deliberately ship no GUI and spent the effort on usable export formats, the daily report, the knowledge base, and the MCP tool endpoints instead.
+
+> Note: this project is named **weflow-cli**. It is a different project from WeFlow in the table above, with no affiliation.
 
 ## Platforms and what is verified
 
 | Platform | WeChat version verified | How far verification went |
 | --- | --- | --- |
-| Windows 10/11 x64 | **4.1.15.56** | DB reads, export, daily report, favorites, Moments, MCP — all exercised for real |
+| Windows 10/11 x64 | **4.1.15.56** (4.2.1.11 also exercised for key capture + DB reads) | DB reads, export, daily report, favorites, Moments, MCP — all exercised for real |
 | Linux (Ubuntu 24.04) | **4.1.13.26** | `capture-passphrase` → 20 of 21 DBs passed validation → sessions/messages/daily report exercised |
 | macOS (Ventura 13.7.8) | **4.2.1** | Data dir, account/version detection, V2 image decryption, and **database reading** (`dbkey --scan-macos --save` recovers keys for 20/21 databases; `sessions`/`messages` return real data) all verified on a real machine |
 
-**Not verified**: other Linux distributions (Debian/Fedora/Arch untested), Windows on ARM, WeChat 4.2+. Do not assume those work — run `weflow-cli check`, it reports where it stopped.
+**Not verified**: other Linux distributions (Debian/Fedora/Arch untested), Windows on ARM. Do not assume those work — run `weflow-cli check`, it reports where it stopped.
 
 macOS: [docs/MACOS.md](./docs/MACOS.md). Linux: [docs/LINUX.en.md](./docs/LINUX.en.md).
 
@@ -101,41 +162,33 @@ macOS: [docs/MACOS.md](./docs/MACOS.md). Linux: [docs/LINUX.en.md](./docs/LINUX.
 
 The full security boundary (key encryption, separate key cache, optional plaintext DB cache and how they differ) is in **[SECURITY.md](./SECURITY.md)**.
 
-## At a glance
-
-**Favorites search** (reads the local `favorite.db`, filter by type and keyword):
-
-```text
-$ weflow-cli fav list -n 3
-
-收藏列表 (共 1042 条, 显示 3 条):
-[2026/8/21 19:42:42] [文章] "豆包型人格"爆火，可千万别学
-    来源: 中国研究生
-```
-
-**One question, four stages, all local** (judging and composing never leave the machine):
-
-```text
-$ weflow-cli ask "what did I promise last month"
-```
-
-It does exactly one thing: **turn what is already retrievable into a paragraph you can check**.
-
 ## Documentation
+
+Full navigation (organised as "I want to do X → read Y", covering all docs) is in **[docs/README.md](./docs/README.md)**. The most-used entry points are below.
+
+**User guide** (start here)
 
 | What you want to know | Where |
 | --- | --- |
+| Not sure where to start / FAQ | [docs/FAQ.md](./docs/FAQ.md) (Chinese) |
 | Full command reference | [docs/COMMANDS.md](./docs/COMMANDS.md) (Chinese) |
-| FAQ (export, can 4.x be read, does it need root) | [docs/FAQ.md](./docs/FAQ.md) (Chinese) |
 | Install, troubleshooting, day-to-day operations | [OPERATIONS.md](./OPERATIONS.md) (Chinese) |
 | Cross-machine setup | [docs/SETUP.md](./docs/SETUP.md) (Chinese) |
+| Moments archiving and media | [docs/SNS_GUIDE.md](./docs/SNS_GUIDE.md) (Chinese) |
 | The AI assistant (memory, tools, panel, scenes, skills) | [docs/AGENT.md](./docs/AGENT.md) |
-| MCP integration (32 tools, permission boundaries) | [docs/MCP.md](./docs/MCP.md) |
+| MCP integration (36 tools, permission boundaries) | [docs/MCP.md](./docs/MCP.md) |
+| macOS / Linux platform notes | [docs/MACOS.md](./docs/MACOS.md) · [docs/LINUX.en.md](./docs/LINUX.en.md) |
+
+**Deep dive / maintainer reference**
+
+| What you want to know | Where |
+| --- | --- |
 | Architecture and module boundaries | [ARCHITECTURE.md](./ARCHITECTURE.md) |
-| Design decisions — why it is built this way | [docs/DECISIONS.md](./docs/DECISIONS.md) |
 | Current capabilities and limitations | [docs/PROJECT_STATE.md](./docs/PROJECT_STATE.md) |
+| Design decisions — why it is built this way | [docs/DECISIONS.md](./docs/DECISIONS.md) |
 | Security and privacy | [SECURITY.md](./SECURITY.md) |
 | How to add a feature | [docs/EXTENDING.md](./docs/EXTENDING.md) |
+| Testing and environment discipline | [docs/TESTING.md](./docs/TESTING.md) |
 
 AI cost: only the "AI" and "Academic" topics are sent to a model for summaries, the rest just get tags, and every daily report states what that issue cost (tokens and the decision model's actual charge).
 

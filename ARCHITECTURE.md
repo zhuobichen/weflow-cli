@@ -43,13 +43,13 @@ Node 原生层 src/core/                    Python 工作流 scripts/
 
 | 目录 | 职责 |
 | --- | --- |
-| `bin/` | Commander 命令定义与交互式菜单（159 处 `.command(`，含子命令）。共享层在 `cliHelpers.ts`（参数校验 + 调 Python 的统一入口），已按域拆出的命令在 `commands/<域>.ts`（`cache`、`insights`），各自导出 `registerXxxCommands(program)`。 |
+| `bin/` | Commander 命令定义与交互式菜单（159 处 `.command(`，含子命令）。共享层在 `cliHelpers.ts` / `cliShared.ts`（参数校验 + 调 Python 的统一入口）；命令已按域拆到 `commands/<域>.ts`（28 个域文件，如 `export`、`messages`、`sessions`、`daily_server`、`fav`、`sns` 相关、`cache`、`insights`、`sync`、`skill`、`scene` 等），各自导出 `registerXxxCommands(program)`，主文件只挂载。 |
 | `src/core/` | 数据目录发现、数据库连接、密钥配置适配和客户端底层集成。 |
 | `src/services/` | 聊天、导出、证据包、日报、助手、白名单和隐私策略。助手与 MCP **共用**的工具面按职责分文件：`assistantToolDefs.ts`（40 个工具的声明表）、`assistantTools.ts`（`executeTool` 实现与可用性判断）、`assistantToolText.ts` / `assistantToolWiki.ts` / `assistantToolSkills.ts`（文本抓取、知识库概念、技能三组实现）。 |
 | `src/panel/` | 本机面板的入口：回环 HTTP 服务（`127.0.0.1:8766`，每进程一个随机 token，写 `~/.weflow-cli/assistant_endpoint.json`）、Electron/Edge 启动决策、CLI 侧客户端。 |
 | `scripts/` | 108 个 Python 工作流（约 2.8 万行）：NT 数据读取与解密、知识卡（文章 / 聊天 / 收藏 / 自写笔记）、概念页编译与体检、日报与报告、搜索与 RAG、图谱页面、判断层与评测。 |
 | `mcp-server/` | 用**两种传输**暴露受控工具：stdio（默认）与 Streamable HTTP（`--http`，回环 `127.0.0.1:8790`，强制 Bearer token，含 DNS-rebinding 防护）。两种传输的工具表相同。 |
-| `test/` | Node 和 Python 回归测试（290 个文件：160 TS / 130 Python），优先使用合成数据。 |
+| `test/` | Node 和 Python 回归测试（291 个文件：161 TS / 130 Python），优先使用合成数据。 |
 | `resources/` | 随包发布的只读资源：Electron 面板应用与吉祥物素材、`wcdb` / `wx_key` 原生 DLL、`js/graph3d`（2D/3D 图谱页面用的库，版本与许可记在同目录 `NOTICE.txt`）。 |
 
 ## 主要数据流
@@ -121,7 +121,7 @@ MCP（stdio 或回环 HTTP） / 本机面板 / 官方 Bot 通道
   -> 脱敏后的回复或工具结果
 ```
 
-MCP 客户端本身是可信调用方，配置前必须审查其权限和工作目录。**MCP 的工具面由助手的工具表派生**（少掉 `save_memory`、`look_at_image`、`set_todo_status` 三个），所以它**不是纯只读**：写入类调用要显式 `confirm`，读取类里有几个会出网（抓正文、公开文章搜索、语义检索、起草）。**发送消息、发布文章、改配置这三件事在两侧都没有工具**——`weflow-cli capabilities --json` 的 `safety.mcpDefaultReadOnly` 是这条边界的机器可读版本。助手默认拒绝所有来信；`send` 仅用于已建立的官方 Bot 通道会话，不等于操控个人微信账号，也不能向普通个人联系人或群聊发消息。
+MCP 客户端本身是可信调用方，配置前必须审查其权限和工作目录。**MCP 的工具面由助手的工具表派生**（40 个助手工具减去 `MCP_EXCLUDED` 的 8 个：`save_memory`、`look_at_image`、`set_todo_status`，以及提权/出网类的 `escalate`、`read_file`、`read_document`、`web_search`、`answer_directly`；另加 4 个手写 `wechat.*` 工具，服务面共 36），所以它**不是纯只读**：写入类调用要显式 `confirm`，读取类里有几个会出网（抓正文、公开文章搜索、语义检索、起草）。**发送消息、发布文章、改配置这三件事在两侧都没有工具**——`weflow-cli capabilities --json` 的 `safety.mcpDefaultReadOnly` 是这条边界的机器可读版本。助手默认拒绝所有来信；`send` 仅用于已建立的官方 Bot 通道会话，不等于操控个人微信账号，也不能向普通个人联系人或群聊发消息。
 
 ### 插件与外部工具
 
@@ -173,7 +173,7 @@ weflow-cli panel
 
 ## 支持与限制
 
-- 当前重点验证 Windows 微信 4.x；Linux 可使用相应 NT 数据路径；macOS 不提供自动初始化，需用户自行提供合法的本地访问凭据。
+- 当前重点验证 Windows 微信 4.x（已实测 4.2.1.11）；Linux 可使用相应 NT 数据路径；macOS 有 `dbkey --scan-macos` 取密钥路径（4.2.1 真机实测 20/21 个库），`capture-passphrase` 在该 build 断点不触发，详见 docs/MACOS.md 与 PROJECT_STATE 的 macOS 节。
 - 数据库格式、微信版本、官方通道和账号策略可能变化；本地运行不保证兼容性、账号安全或法律结果。
 - 图片和表情导出会尽力使用本地缓存、媒体资源记录和消息提供的 URL。没有可靠身份或原始资源时不会猜测其他图片，而是显示占位信息。
 - 三个本地 HTTP 入口都只绑回环地址，默认不是局域网服务：阅读器 8765（无 token）、面板 8766（每请求 token）、MCP HTTP 8790（Bearer）。要从别的机器连，走 SSH 隧道或自己的反向代理。

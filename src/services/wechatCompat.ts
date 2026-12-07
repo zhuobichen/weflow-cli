@@ -14,11 +14,12 @@
  * 验证日期与读了什么写进 `verifiedHow`。没验证就不许改——这正是这个常量存在的意义。
  */
 export const WECHAT_VERIFIED = {
-  version: '4.1.15.56',
-  verifiedAt: '2026-10-26',
-  verifiedHow: '升级后不重新提钥，用旧密钥实读真实数据：sessions / messages / contacts / '
-    + 'daily-stats / fav / sns stats 全部返回数据（2026-10-19，记录见 PROJECT_STATE「Initialization」）；'
-    + '2026-10-26 复核：sessions 实读仍正常、check 判定 verified',
+  version: '4.2.1.11',
+  verifiedAt: '2026-12-03',
+  verifiedHow: 'Windows 维护者机器（T3）：dbkey 扫描 26/26 个库命中 + 逐库只读实开读表成功，'
+    + 'sessions/messages 实读真实数据（记录见 CHANGELOG 1.27.3 与 PROJECT_STATE）；'
+    + 'macOS 4.2.1 另经 dbkey --scan-macos 拿到 20/21 个库密钥并实读（2026-12-05，见 PROJECT_STATE macOS 节）。'
+    + '上一基线 4.1.15.56（2026-10-26）：升级后不重新提钥、旧密钥实读 sessions/messages/contacts/fav/sns 全返回数据',
 } as const
 
 export type CompatVerdict =

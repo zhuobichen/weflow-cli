@@ -20,8 +20,14 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 
 ## 1.28.0
 
-> 验证过的微信：沿用上一版 `4.1.15.56`（Windows 消息/朋友圈读取未换格式）；
-> 本版新增的 `sns media` 在本机 **微信 4.2.1.11** 上实测：视频 1/1、图片 9/9 与 3/3 全部落地。
+> 验证过的微信：**4.2.1.11**（Windows 维护者机器 T3：dbkey 扫描 26/26 库命中 + 逐库只读实开读表，
+> sessions/messages 实读；macOS 4.2.1 另经 scan-macos 20/21 库实测）。`WECHAT_VERIFIED` 常量同步更新到 4.2.1.11。
+
+- **规则文档与代码对齐（内容审计修正）。** 重构后多处"当前时态"声称过时，已统一纠正：
+  EXTENDING 的 Recipe A/C 指向拆分后的真实文件（`assistantToolDefs.ts` / `bin/commands/`）；
+  MCP 工具口径统一为"助手 40、排除 8、服务面 36（32 派生 + 4 手写）"（此前误写"排除三个/28−3+4"）；
+  macOS 说明统一为"有 scan-macos 取密钥路径"（消除"需 brew/需凭据/不提供自动初始化"的自相矛盾）；
+  `check` 不再对已验证的 4.2.1.11 误报"比验证版新"。README 中英 MCP 数同步为 36 并纳入守卫。
 
 - **朋友圈的图片和视频现在能落到文件了。** 新增 `weflow-cli sns media --tid <id> [--out <dir>]`：
   视频从本地缓存直接拷（`cache/*/Sns/Video/**/*.mp4` 是**明文** mp4，时长由 `mvhd` 读，不需要

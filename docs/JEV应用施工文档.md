@@ -1,5 +1,8 @@
 # Jev 在 weflow-cli 的应用 · 施工文档
 
+> 🗄️ **历史施工稿（1.7.0 时期）**：本文件是当时的开发执行书，留作记录，**不是当前路线**。
+> 当前能力与限制以 [PROJECT_STATE.md](PROJECT_STATE.md) 为准，Jev 相关取舍见 [DECISIONS.md](DECISIONS.md)。
+
 > 用途：交给代码 Agent（或开发者）接手 weflow-cli 中 Jev（TypeSafe 决策模型）相关的后续工作。
 > 项目：weflow-cli 1.7.0
 > 本仓库可能存在尚未提交的维护者改动。**施工前必须先检查工作区，不得覆盖或重置已有修改。**

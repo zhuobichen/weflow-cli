@@ -1,5 +1,8 @@
 # DeepSeek V4 Flash 施工文档
 
+> 🗄️ **历史施工稿（1.5.x 时期）**：本文件是当时的开发执行书，留作记录，**不是当前路线**。
+> 当前能力与限制以 [PROJECT_STATE.md](PROJECT_STATE.md) 为准，现行路线见 [plan.md](../plan.md)。
+
 > 用途：交给 DeepSeek V4 Flash 或其他代码 Agent 执行 weflow-cli 的后续开发。
 > 项目：weflow-cli  1.5.x  由于当前仓库可能存在尚未提交的维护者改动，施工前必须先检查工作区，不得覆盖或重置已有修改。
 

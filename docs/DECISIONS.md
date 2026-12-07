@@ -1378,7 +1378,9 @@ which is what the gate is for.
   for availability follows: `deepseekApiKey` is now the only required key, and a missing `typesafeApiKey` no
   longer hides the tool - hiding something that can run would be its own kind of lie.
 - **The MCP surface gets a stricter boundary than the panel does, on purpose, and it applies to all four tools that egress.** `draft_reply` is on the
-  MCP tool list (that list is *derived* from the assistant tool table minus `save_memory` and `look_at_image`, so
+  MCP tool list (that list is *derived* from the assistant tool table minus the exclusions — at this decision's time
+  `save_memory` and `look_at_image`; the list has since grown to 8 in `MCP_EXCLUDED`, adding `set_todo_status` and the
+  privilege/egress tools, see ARCHITECTURE.md / PROJECT_STATE.md for the current set — so
   anything added there appears there too, and a tool that cannot work on that transport has to be excluded
   explicitly - `look_at_image` hands its image to the assistant's model through a side channel that MCP never
   reads, so it used to answer "you can see it now" while shipping nothing) and an MCP call that does not pass `confirm: true` returns a **preview only** -
