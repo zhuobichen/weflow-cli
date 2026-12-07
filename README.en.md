@@ -1,27 +1,35 @@
 <div align="center">
 
-<h1>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/wordmark-dark.svg">
-    <img src="./docs/assets/wordmark.svg" width="340" alt="weflow-cli">
-  </picture>
-</h1>
+  <table border="0" cellpadding="0" cellspacing="0">
+    <tr>
+      <td align="center" valign="middle">
+        <img src="./logo.png" width="96" alt="weflow-cli mascot">
+      </td>
+      <td align="center" valign="middle">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/wordmark-dark.svg">
+          <img src="./docs/assets/wordmark.svg" width="320" alt="weflow-cli">
+        </picture>
+      </td>
+    </tr>
+  </table>
 
-[简体中文](./README.md) · **English**
+  <p><a href="./README.md">简体中文</a> · <b>English</b></p>
 
-<img src="./logo.png" width="110" alt="weflow-cli mascot">
+  <p>
+    <a href="https://www.npmjs.com/package/weflow-cli"><img src="https://img.shields.io/npm/v/weflow-cli?style=flat-square" alt="npm"></a>
+    <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-22.13%2B-339933?style=flat-square" alt="Node.js"></a>
+    <a href="#平台与验证状态"><img src="https://img.shields.io/badge/WeChat-4.x%20tested-07C160?style=flat-square&logo=wechat&logoColor=white" alt="WeChat"></a>
+    <a href="./SECURITY.md"><img src="https://img.shields.io/badge/local--first-zero%20telemetry-8A2BE2?style=flat-square" alt="local-first"></a>
+    <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-f4b400?style=flat-square" alt="License"></a>
+  </p>
 
 </div>
+
 
 **Turn WeChat into your local second brain.** Chat history, official-account reading, favorites and a personal knowledge base — four things, all on your own machine. No account login, no chat content uploaded.
 
 **[30-second overview](#30-second-overview)** · **[Quick start](#quick-start)** · **[What it does](#what-it-does)** · **[Docs](#documentation)** · **[Changelog](./CHANGELOG.md)** · **[Issues](https://github.com/zhuobichen/weflow-cli/issues)** · **[How it compares](#how-it-compares)**
-
-[![npm](https://img.shields.io/npm/v/weflow-cli?style=flat-square)](https://www.npmjs.com/package/weflow-cli)
-[![Node.js](https://img.shields.io/badge/Node.js-22.13%2B-339933?style=flat-square)](https://nodejs.org/)
-[![WeChat](https://img.shields.io/badge/WeChat-4.x%20tested-07C160?style=flat-square&logo=wechat&logoColor=white)](#platforms-and-what-is-verified)
-[![Local-first](https://img.shields.io/badge/local--first-zero%20telemetry-8A2BE2?style=flat-square)](./SECURITY.md)
-[![License](https://img.shields.io/badge/License-MIT-f4b400?style=flat-square)](./LICENSE)
 
 ---
 

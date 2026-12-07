@@ -1,27 +1,35 @@
 <div align="center">
 
-<h1>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/wordmark-dark.svg">
-    <img src="./docs/assets/wordmark.svg" width="340" alt="weflow-cli">
-  </picture>
-</h1>
+  <table border="0" cellpadding="0" cellspacing="0">
+    <tr>
+      <td align="center" valign="middle">
+        <img src="./logo.png" width="96" alt="weflow-cli 吉祥物">
+      </td>
+      <td align="center" valign="middle">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/wordmark-dark.svg">
+          <img src="./docs/assets/wordmark.svg" width="320" alt="weflow-cli">
+        </picture>
+      </td>
+    </tr>
+  </table>
 
-**简体中文** · [English](./README.en.md)
+  <p><b>简体中文</b> · <a href="./README.en.md">English</a></p>
 
-<img src="./logo.png" width="110" alt="weflow-cli 吉祥物">
+  <p>
+    <a href="https://www.npmjs.com/package/weflow-cli"><img src="https://img.shields.io/npm/v/weflow-cli?style=flat-square" alt="npm"></a>
+    <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-22.13%2B-339933?style=flat-square" alt="Node.js"></a>
+    <a href="#平台与验证状态"><img src="https://img.shields.io/badge/WeChat-4.x%20tested-07C160?style=flat-square&logo=wechat&logoColor=white" alt="WeChat"></a>
+    <a href="./SECURITY.md"><img src="https://img.shields.io/badge/local--first-zero%20telemetry-8A2BE2?style=flat-square" alt="local-first"></a>
+    <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-f4b400?style=flat-square" alt="License"></a>
+  </p>
 
 </div>
+
 
 **把微信变成你的本地第二大脑。** 聊天记录、公众号、收藏、知识库四件事，全部在本机完成——不登录你的账号，也不上传聊天内容。
 
 **[30 秒看懂](#30-秒看懂)** · **[三分钟上手](#三分钟上手)** · **[能力一览](#能力一览)** · **[文档](#文档)** · **[更新记录](./CHANGELOG.md)** · **[反馈问题](https://github.com/zhuobichen/weflow-cli/issues)** · **[与同类怎么选](#与同类工具怎么选)**
-
-[![npm](https://img.shields.io/npm/v/weflow-cli?style=flat-square)](https://www.npmjs.com/package/weflow-cli)
-[![Node.js](https://img.shields.io/badge/Node.js-22.13%2B-339933?style=flat-square)](https://nodejs.org/)
-[![WeChat](https://img.shields.io/badge/WeChat-4.x%20tested-07C160?style=flat-square&logo=wechat&logoColor=white)](#平台与验证状态)
-[![Local-first](https://img.shields.io/badge/local--first-zero%20telemetry-8A2BE2?style=flat-square)](./SECURITY.md)
-[![License](https://img.shields.io/badge/License-MIT-f4b400?style=flat-square)](./LICENSE)
 
 ---
 
