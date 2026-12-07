@@ -92,6 +92,7 @@ Grouped by what you want to do — jump to your own goal:
 | Read what someone said in a period | `weflow-cli messages "Contact A" -n 20` |
 | Find where something was said, across chats | `weflow-cli search-messages -q "keyword" --since 30d` |
 | Search WeChat favorites | `weflow-cli fav list -t article -k keyword` |
+| Local Moments (posts / comments / likes / media files) | `weflow-cli sns timeline --with-comments` · `sns comments` · `sns media --tid <id> --out <dir>` |
 
 **Relationship insight** (reads the local DB only — no network, no model)
 

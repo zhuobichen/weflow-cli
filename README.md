@@ -92,6 +92,7 @@ weflow-cli sessions
 | 查某人某段时间说了什么 | `weflow-cli messages "联系人" -n 20` |
 | 找一句话在哪说的（可限时间/群聊） | `weflow-cli search-messages -q "关键词" --since 30d` |
 | 微信收藏检索 | `weflow-cli fav list -t article -k 关键词` |
+| 本地朋友圈动态 / 评论点赞 / 图片视频落地 | `weflow-cli sns timeline --with-comments` · `sns comments` · `sns media --tid <id> --out <目录>` |
 
 **关系洞察**（只读本地库，不联网、不调模型）
 
