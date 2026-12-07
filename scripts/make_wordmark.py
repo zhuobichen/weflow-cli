@@ -58,6 +58,15 @@ STYLES = {
         'dark_grad': ('#57E39B', '#1FB86A'), 'dark_stroke': ('#2FC97C', 1.0),
         'download': (LXGW_URL, 'LXGWWenKai-Medium.ttf'),
     },
+    'e': {
+        # 纯黑版：和品牌绿拉开，适合"极简/纸质"观感；深色模式用近白，避免黑底黑字看不见。
+        'label': 'LXGW WenKai Medium · 纯黑（深色模式近白）',
+        'font': FONT_CACHE / 'LXGWWenKai-Medium.ttf', 'wght': 500,
+        'size': 132, 'tracking': 1.0, 'prefix': '',
+        'grad': ('#111111', '#111111'), 'shadow': None, 'stroke': None,
+        'dark_grad': ('#F2F2F2', '#F2F2F2'), 'dark_stroke': None,
+        'download': (LXGW_URL, 'LXGWWenKai-Medium.ttf'),
+    },
     'c': {
         'label': 'Segoe UI Black · 错位投影 · 青绿渐变',
         'font': FONTS / 'segoeuib.ttf', 'wght': 700,
