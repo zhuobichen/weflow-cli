@@ -20,7 +20,7 @@ export function registerSceneCommands(program: Command): void {
   /** 三个动作共用的失败出口：`--json` 时给机器看的错误码，否则给人看的一句话。 */
   function pluginFail(error: unknown, json?: boolean): never {
     const message = error instanceof Error ? error.message : String(error)
-    if (json) console.log(JSON.stringify({ success: false, error: message }))
+    if (json) console.log(JSON.stringify({ success: false, code: 'SCENE_FAILED', error: message }))
     else console.error(chalk.red(message))
     process.exit(1)
   }
@@ -109,7 +109,7 @@ export function registerSceneCommands(program: Command): void {
         }
         const removed = removePlugin(id)
         if (!removed) {
-          if (opts.json) console.log(JSON.stringify({ success: false, error: `没有这个插件：${id}` }))
+          if (opts.json) console.log(JSON.stringify({ success: false, code: 'PLUGIN_NOT_FOUND', error: `没有这个插件：${id}` }))
           else console.error(chalk.red(`没有这个插件：${id}`))
           process.exit(1)
         }
@@ -217,6 +217,7 @@ export function registerSceneCommands(program: Command): void {
         if (opts.json) {
           console.log(JSON.stringify({
             success: false,
+            code: 'PLUGIN_FAILED',
             id,
             error: run.error || '插件失败',
             stderr: tail,

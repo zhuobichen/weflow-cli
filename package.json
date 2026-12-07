@@ -59,7 +59,8 @@
     "dev": "npx tsx bin/weflow-cli.ts",
     "start": "node cli.cjs",
     "prepublishOnly": "npm run build",
-    "eval:assistant": "node --import tsx bin/weflow-cli.ts assistant eval"
+    "eval:assistant": "node --import tsx bin/weflow-cli.ts assistant eval",
+    "release:next": "npm version prerelease --preid=next --no-git-tag-version && npm publish --tag next"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",

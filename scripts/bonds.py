@@ -312,14 +312,14 @@ def main():
     args = parser.parse_args()
 
     if args.days < 1:
-        print(json.dumps({'success': False, 'error': '--days 要 ≥ 1'}) if args.json else '--days 要 ≥ 1')
+        print(json.dumps({'success': False, 'code': 'INVALID_ARGUMENT', 'error': '--days 要 ≥ 1'}) if args.json else '--days 要 ≥ 1')
         return 1
 
     payload, failure = collect(args.days, args.limit, skip=load_skip(extra=args.skip))
     if payload is None:
         message = {'no-db': '配置里没有 ntDbPath，先运行 weflow-cli init',
                    'no-conn': '无法打开消息数据库，请检查密钥（weflow-cli check）'}.get(failure, failure)
-        print(json.dumps({'success': False, 'error': message}, ensure_ascii=False) if args.json else message)
+        print(json.dumps({'success': False, 'code': 'BONDS_FAILED', 'error': message}, ensure_ascii=False) if args.json else message)
         return 1
 
     view = budget(payload['people'], args.top)

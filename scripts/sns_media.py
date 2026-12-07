@@ -291,14 +291,24 @@ def export_to(items: list[dict], out_dir: str, tid: str) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description='朋友圈单条动态的媒体落地（视频/图片）')
-    ap.add_argument('--db', required=True)
-    ap.add_argument('--key', required=True)
-    ap.add_argument('--salt', required=True)
+    # **密钥走环境变量**：命令行参数会出现在进程列表里（本机隐私测试盯着这一条）。
+    # `--db/--key/--salt` 只留给手工调试，正常调用由 `WEFLOW_DB_PATH/WEFLOW_NT_KEY/WEFLOW_NT_SALT` 传入。
+    ap.add_argument('--db', default=os.environ.get('WEFLOW_DB_PATH'))
+    ap.add_argument('--key', default=os.environ.get('WEFLOW_NT_KEY'))
+    ap.add_argument('--salt', default=os.environ.get('WEFLOW_NT_SALT'))
     ap.add_argument('--tid', required=True, help='SnsTimeLine.tid（评论表里的 feed_id 同值）')
     ap.add_argument('--wxid', default=os.environ.get('WEFLOW_OWN_WXID') or '')
     ap.add_argument('--out', default='', help='把找到的文件拷到这个目录')
     ap.add_argument('--json', action='store_true')
     args = ap.parse_args()
+    if not (args.db and args.key and args.salt):
+        payload = {'success': False,'code': 'SNS_NOT_CONFIGURED', 
+                   'error': '缺少数据库路径或密钥：用 --db/--key/--salt 或 WEFLOW_DB_PATH/WEFLOW_NT_KEY/WEFLOW_NT_SALT'}
+        if args.json:
+            _emit(payload)
+        else:
+            print(payload['error'])
+        return 1
 
     import sqlcipher3
     con = sqlcipher3.connect(args.db)
@@ -307,7 +317,7 @@ def main() -> int:
                       (int(args.tid),)).fetchone()
     con.close()
     if not row:
-        payload = {'success': False, 'error': '找不到这条动态（tid=%s）' % args.tid}
+        payload = {'success': False, 'code': 'POST_NOT_FOUND', 'error': '找不到这条动态（tid=%s）' % args.tid}
         if args.json:
             _emit(payload)
         else:
@@ -330,6 +340,7 @@ def main() -> int:
         item.pop('_plain', None)
         item.pop('_post_time', None)
     payload = {
+        'schema': 'weflow-sns-media/v1',
         'success': True,
         'tid': str(tid),
         'create_time': int(post_time),

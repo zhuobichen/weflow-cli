@@ -134,14 +134,14 @@ def main():
     else:
         db = None
     if not db or not db.exists():
-        emit({'success': False, 'error': '找不到 general.db（先 weflow-cli init）'}, ensure_ascii=True)
+        emit({'success': False, 'code': 'DATABASE_NOT_FOUND', 'error': '找不到 general.db（先 weflow-cli init）'}, ensure_ascii=True)
         return 1
     passphrase = decrypt_lock(config.get('favPassphrase') or config.get('decryptKey') or '')
     try:
         conn = connect(db, decrypt_lock(config.get('ntKey') or ''),
                        config.get('ntSalt') or '', passphrase)
     except Exception as e:
-        emit({'success': False, 'error': 'general.db 打不开：%s' % str(e)[:80]}, ensure_ascii=True)
+        emit({'success': False, 'code': 'DB_OPEN_FAILED', 'error': 'general.db 打不开：%s' % str(e)[:80]}, ensure_ascii=True)
         return 1
 
     try:

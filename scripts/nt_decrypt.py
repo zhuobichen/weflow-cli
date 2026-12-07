@@ -1227,7 +1227,7 @@ def get_fav_schema(db_path, key_hex):
         conn.close()
         return result
     except Exception as e:
-        return {"success": False, "error": str(e).split('\n')[0][:200]}
+        return {"success": False, "code": "DB_OPEN_FAILED", "error": str(e).split('\n')[0][:200]}
 
 
 FAV_TYPE_NAMES = {
@@ -2200,7 +2200,7 @@ def get_sns_timeline(cursor, limit=20, offset=0, usernames=None, keyword=None,
     if not table:
         table = 'SnsTopItem_1' if 'SnsTopItem_1' in tables else None
     if not table:
-        return {'success': False, 'error': 'No SNS table found'}
+        return {'success': False, 'code': 'SNS_UNAVAILABLE', 'error': 'No SNS table found'}
 
     conditions = []
     params = []
@@ -2311,9 +2311,10 @@ def get_sns_timeline(cursor, limit=20, offset=0, usernames=None, keyword=None,
                 t['comment_count'] = len(t['comments'])
                 t['like_count'] = len(t['likes'])
 
-        return {'success': True, 'timeline': timeline, 'table': table}
+        return {'schema': 'weflow-sns-timeline/v1', 'success': True,
+                'timeline': timeline, 'table': table}
     except Exception as e:
-        return {'success': False, 'error': str(e)}
+        return {'success': False, 'code': 'SNS_QUERY_FAILED', 'error': str(e)}
 
 
 def get_sns_usernames(cursor):
@@ -2324,7 +2325,7 @@ def get_sns_usernames(cursor):
     # Prefer SnsTopItem_1 for user listing (larger)
     table = 'SnsTopItem_1' if 'SnsTopItem_1' in tables else ('SnsTimeLine' if 'SnsTimeLine' in tables else None)
     if not table:
-        return {'success': False, 'error': 'No SNS table found'}
+        return {'success': False, 'code': 'SNS_UNAVAILABLE', 'error': 'No SNS table found'}
 
     # Discover username column
     cols = [r[1] for r in cursor.execute(f'PRAGMA table_info([{table}]);').fetchall()]
@@ -2338,7 +2339,7 @@ def get_sns_usernames(cursor):
         counts = {r[0]: r[1] for r in rows if r[0]}
         return {'success': True, 'usernames': usernames, 'counts': counts}
     except Exception as e:
-        return {'success': False, 'error': str(e)}
+        return {'success': False, 'code': 'SNS_QUERY_FAILED', 'error': str(e)}
 
 
 def get_sns_stats(cursor, my_wxid=None):
@@ -2348,7 +2349,7 @@ def get_sns_stats(cursor, my_wxid=None):
 
     table = 'SnsTopItem_1' if 'SnsTopItem_1' in tables else ('SnsTimeLine' if 'SnsTimeLine' in tables else None)
     if not table:
-        return {'success': False, 'error': 'No SNS table found'}
+        return {'success': False, 'code': 'SNS_UNAVAILABLE', 'error': 'No SNS table found'}
 
     try:
         total = cursor.execute(f'SELECT COUNT(*) FROM [{table}]').fetchone()[0]
@@ -2386,7 +2387,7 @@ def get_sns_stats(cursor, my_wxid=None):
             }
         }
     except Exception as e:
-        return {'success': False, 'error': str(e)}
+        return {'success': False, 'code': 'SNS_QUERY_FAILED', 'error': str(e)}
 
 
 # ========== Main CLI ==========
@@ -2617,17 +2618,17 @@ def main():
                 emit({"success": True, "tables": 0, "native": True,
                                   "note": "sqlcipher 校验失败（热 WAL 副本不一致），已用文件头 HMAC 确认"}, ensure_ascii=True)
             elif native is False:
-                emit({"success": False, "native": False,
+                emit({"success": False, "code": "KEY_MISMATCH", "native": False,
                                   "error": "文件头 HMAC 不匹配：密钥或 salt 不对"}, ensure_ascii=True)
             else:
-                emit({"success": False, "error": msg}, ensure_ascii=True)
+                emit({"success": False, "code": "VERIFY_FAILED", "error": msg}, ensure_ascii=True)
         return
 
     if args.command == 'verify-native':
         verdict = verify_passphrase_native(args.passphrase, args.db,
                                            getattr(args, 'internal_key', '') or '')
         if verdict is None:
-            emit({"success": False, "verified": None,
+            emit({"success": False, "code": "CANNOT_VERIFY", "verified": None,
                               "error": "无法判定（文件不可读、过短，或 passphrase 不是 64 位 hex）"},
                              ensure_ascii=True)
             return
@@ -2826,6 +2827,7 @@ def main():
         feed_ids = [args.tid] if args.tid is not None else None
         agg = get_sns_comments(conn.cursor(), feed_ids=feed_ids, limit=args.limit)
         payload = {
+            'schema': 'weflow-sns-comments/v1',
             'success': True,
             'feeds': [
                 {

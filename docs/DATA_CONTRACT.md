@@ -50,6 +50,17 @@ Until a stable cursor is available, a downstream reader can use an overlapping t
 
 This is a best-effort synchronization recipe. It must not treat a timestamp as a globally unique message identifier, and it must retain the previous checkpoint if the export fails.
 
+## Versioning and Deprecation
+
+Rules downstream can rely on (the same rules are stated for integrators in
+[DOWNSTREAM.md](./DOWNSTREAM.md) §5):
+
+- A **minor** release never changes the meaning of an existing field; it only adds fields.
+- A field that will be removed or re-typed is first marked `deprecated` in the CHANGELOG and the
+  docs, and stays for **at least one minor**; removal happens only in a major release.
+- Pinning by version and requesting `--contract weflow-v1` are both supported strategies: the
+  contract mode is the one that promises "fields are only added".
+
 ## Compatibility Rules
 
 - Keep the existing `export <contact> json` command working.

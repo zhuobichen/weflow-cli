@@ -53,7 +53,7 @@ def _ok(payload):
 
 
 def _fail(message):
-    emit({'success': False, 'error': message})
+    emit({'success': False, 'code': 'IMAGE_READ_FAILED', 'error': message})
     return 1
 
 

@@ -464,13 +464,13 @@ def main():
     cfg = load_config()
     storage, reason = resolve_db_storage(args.db_storage, cfg)
     if not storage or not storage.exists():
-        emit({'success': False, 'ok': False, 'error': reason})
+        emit({'success': False, 'code': 'DBKEY_SCAN_FAILED', 'ok': False, 'error': reason})
         sys.exit(1)
 
     # 全部库都进校验（原来 [:40] 截断：分片多的账号会漏掉后面的库，且无任何提示）
     dbs = sorted(storage.rglob('*.db'))
     if not dbs:
-        emit({'success': False, 'ok': False, 'error': 'db_storage 里没有 .db'})
+        emit({'success': False, 'code': 'NO_DATABASE', 'ok': False, 'error': 'db_storage 里没有 .db'})
         sys.exit(1)
 
     # 共享口令（有就带上）：内存扫不到的库（客户端从未打开过）靠它派生补全
@@ -488,10 +488,10 @@ def main():
 
     pids = find_weixin_pids()
     if not pids:
-        emit({'success': False, 'ok': False, 'error': '没有 Weixin.exe 在运行'})
+        emit({'success': False, 'code': 'WECHAT_NOT_RUNNING', 'ok': False, 'error': '没有 Weixin.exe 在运行'})
         sys.exit(1)
 
-    result = {'success': False, 'error': '扫描未命中'}
+    result = {'success': False, 'code': 'SCAN_NO_HIT', 'error': '扫描未命中'}
     best = None
     for pid in pids[:4]:
         r = scan(pid, dbs, args.time_budget, passphrase=passphrase)

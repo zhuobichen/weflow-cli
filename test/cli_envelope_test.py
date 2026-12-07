@@ -149,5 +149,41 @@ class RemainingEnvelopeTest(unittest.TestCase):
         self.assertGreater(self.count(), 0)
 
 
+
+
+class FailureEnvelopeCodeTest(unittest.TestCase):
+    """**每条失败信封都要有 `code`**（2026-12-08 审核 P1-2）。
+
+    契约（docs/DOWNSTREAM.md §4）说下游按 `code` 分支，那就不能有"只有 error"的失败信封。
+    这条扫的是脚本源码里的字面量对象：`{'success': False, ...}` 里必须有 `code`。
+    `_cli.fail()` 默认补 `FAILED`，所以新脚本只要走它就不会漏。
+    """
+
+    def test_every_failure_literal_has_code(self):
+        missing = []
+        for path in pathlib.Path(ROOT / 'scripts').glob('*.py'):
+            src = path.read_text(encoding='utf-8', errors='replace')
+            for m in re.finditer(r"\{\s*['\"]success['\"]\s*:\s*False", src):
+                i = src.rfind('{', 0, m.end())
+                depth, j = 0, i
+                while j < len(src):
+                    if src[j] == '{':
+                        depth += 1
+                    elif src[j] == '}':
+                        depth -= 1
+                        if depth == 0:
+                            break
+                    j += 1
+                block = src[i:j + 1]
+                if "'code'" not in block and '"code"' not in block:
+                    missing.append('%s:%d' % (path.name, src[:i].count(String.fromCharCode(10)) + 1))
+        self.assertEqual(missing, [], '这些失败信封没有 code（下游分支会落空）：%s' % missing)
+
+    def test_fail_helper_defaults_to_a_code(self):
+        src = (ROOT / 'scripts' / '_cli.py').read_text(encoding='utf-8')
+        self.assertIn("'code': code or 'FAILED'", src,
+                      '_cli.fail 必须给默认 code，否则漏传 code 的调用点又会产出无 code 信封')
+
+
 if __name__ == '__main__':
     unittest.main()

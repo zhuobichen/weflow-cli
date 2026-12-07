@@ -20,7 +20,7 @@ export function registerSessionsCommands(program: Command): void {
     .action(async (opts) => {
       const limit = parseCliInteger(opts.limit, 'limit', 1, 1000, !!opts.json)
       if (!configService.isConfigured()) {
-        if (opts.json) { console.log(JSON.stringify({ success: false, error: '未完成初始化' })); process.exit(1) }
+        if (opts.json) { console.log(JSON.stringify({ success: false, code: 'NOT_INITIALIZED', error: '未完成初始化' })); process.exit(1) }
         {
           const { unconfiguredHint } = await import('../../src/utils/unconfiguredHint.js')
           console.log(chalk.red(unconfiguredHint()))

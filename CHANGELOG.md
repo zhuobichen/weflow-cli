@@ -20,10 +20,23 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 
 ## Unreleased
 
+- **所有失败信封都带 `code`（2026-12-08 审核 P1-2 的收尾）。** 之前只有部分命令的失败 JSON 有 `code`，下游按它分支会落空。本轮把 CLI 里 196 个失败信封、脚本里 56 个失败字面量逐一补齐：参数错 → `INVALID_ARGUMENT`、未配置 → `NOT_CONFIGURED` / `MODEL_NOT_CONFIGURED`、库/密钥 → `DATABASE_NOT_FOUND` / `KEY_MISMATCH` 等；`_cli.fail()` 默认兜底 `FAILED`。新增两条守卫：bin 的 `JSON.stringify({success:false,…})` 与 scripts 的失败字面量都必须含 `code`。
+
+## Unreleased
+
+- **下游契约按审核意见返修（2026-12-08）。** 三处：① 退出码 2 的含义从「缺前置条件」收紧为「这条命令没执行」，并明确未初始化/缺密钥这类前置失败退的是 1，分支看信封 `code`；② `messages` / `sessions` / `contacts` / `scene` 等高频失败信封补齐 `code`（未初始化 → `NOT_INITIALIZED`），文档不再承诺 `code` 恒在；③ `REQUIRES.wechat` 改为引用 `WECHAT_VERIFIED`，并加三道守卫（未初始化实测 exit 1 + code、契约 schema 必须在源码里出现、微信版本单一来源）。
+
+## Unreleased
+
 - **引用消息里被引用的图片/视频不再显示成一串 XML。** 被引原文是媒体时，`<content>` 里存的是原始
   XML（连 `aeskey` 一起），之前会原样交给下游——读起来像乱码，模型也抓不到意思。现在渲染成
   `[图片]`/`[视频]`/`[语音]`/`[位置]` 等占位；认不出的 XML 兜底成 `[被引用的消息]`。
   Python（4.x）与 TS（3.x）两侧同口径，各有测试钉住。
+
+## Unreleased
+
+- **朋友圈的评论/点赞与媒体概况进了助手与 MCP。** `get_sns` 新增 `comments`（某条动态的评论与点赞，按昵称列出）和 `media`（几条图/视频、尺寸与时长）两种模式；两者都**不回本机路径**——MCP 那条路会把结果交给外部客户端，路径里有账号目录名。要看文件本身仍用 CLI 的 `sns media --tid <id> --out <目录>`。
+- **新增 `examples/downstream/`**：Python 与 Node 各一个最小骨架，演示「只要 `--json`、按退出码 0/1/2 分支、失败读信封里的 `code`」，并写清了两个实测踩到的坑（Python `text=True` 在 Windows 按 GBK 解码会把 stdout 变成 `None`；`--json` 是多行 JSON，不能按最后一行解析）。
 
 ## 1.28.0
 

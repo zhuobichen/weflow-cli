@@ -517,7 +517,7 @@ def main():
         start = datetime.strptime(args.since, '%Y-%m-%d').date()
         end = datetime.strptime(args.until, '%Y-%m-%d').date()
     except ValueError as error:
-        print(json.dumps({'success': False, 'error': '日期格式要 YYYY-MM-DD：%s' % error})
+        print(json.dumps({'success': False, 'code': 'INVALID_ARGUMENT', 'error': '日期格式要 YYYY-MM-DD：%s' % error})
               if args.json else '日期格式要 YYYY-MM-DD：%s' % error)
         return 1
     if end < start:
@@ -531,7 +531,7 @@ def main():
         # 看着像"这天本来就没文章"。所以这里当场报错并列出合法值，放在碰库之前。
         message = ('--topic 里有不在分类法里的主题：%s\n合法值：%s'
                    % ('、'.join(unknown), '、'.join(TOPICS)))
-        print(json.dumps({'success': False, 'error': message}, ensure_ascii=False)
+        print(json.dumps({'success': False, 'code': 'BACKFILL_FAILED', 'error': message}, ensure_ascii=False)
               if args.json else message)
         return 1
     topics = sorted(set(picked)) or None

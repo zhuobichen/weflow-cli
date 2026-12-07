@@ -260,7 +260,7 @@ def main(argv=None):
         raise
     except Exception as exc:
         if args.json:
-            emit({'success': False, 'error': str(exc)[:200]})
+            emit({'success': False, 'code': 'CONTACT_SCHEMA_FAILED', 'error': str(exc)[:200]})
         else:
             print('读库失败：%s' % str(exc)[:200], file=sys.stderr)
         return 1

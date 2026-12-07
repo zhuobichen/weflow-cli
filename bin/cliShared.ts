@@ -194,7 +194,7 @@ export async function runOneExport(
       result = await exportService.exportExcel(talker, opts.output, limit, from, to)
       break
     default:
-      return { result: { success: false, error: `不支持的格式: ${format}` }, zip: null, error: 'INVALID_FORMAT' }
+      return { result: { success: false, code: 'INVALID_FORMAT', error: `不支持的格式: ${format}` }, zip: null, error: 'INVALID_FORMAT' }
   }
 
   let zip: { path: string; entries: number; encrypted: boolean } | null = null

@@ -124,6 +124,27 @@ for ($i=1; $i -le 20; $i++) {
 注意：后台 push 推的是**作业运行时**的 HEAD。如果在它成功之后又提交了东西，
 要再推一次——别以为"推送成功"是永久的。
 
+## 2.6 预发布：给下游先试一版
+
+想让下游（MCP 客户端、子进程封装）先试还没正式发的东西，用 `next` 标签，**不动 `latest`**：
+
+```bash
+npm run release:next      # 版本号 1.29.0 → 1.29.0-next.0，发布到 next 标签
+npm view weflow-cli dist-tags   # latest 应仍是正式版，next 指向预发布
+```
+
+下游这样装：
+
+```bash
+npm i -g weflow-cli@next
+```
+
+注意事项：
+
+- 预发布版本**不进 `latest`**，没装 `@next` 的人不受影响；
+- 预发布不写 CHANGELOG 的正式版本段（写进 Unreleased 即可）；
+- 正式发布时把 `version` 改回正式号再 `npm publish`，`latest` 才会前进。
+
 ## 3. 凭据自检
 
 不打印 token 本身：

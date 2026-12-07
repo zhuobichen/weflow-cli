@@ -178,6 +178,40 @@ export class NtCore {
     return join(getPackageRoot(), 'scripts', 'nt_decrypt.py')
   }
 
+  /** 跑 `scripts/<name>`（非 nt_decrypt.py 的独立脚本，例如 sns_media.py）。
+
+  与 `callPython` 同一套环境变量、超时与"取最后一行 JSON"的解析规则；差别只有脚本路径。
+  */
+  private async callPythonScript(name: string, args: string[],
+                                 env: Record<string, string | undefined> = {}): Promise<any> {
+    const scriptPath = join(this.scriptPath, '..', name)
+    try {
+      const { stdout } = await execFileAsync(getPythonCommand(), [scriptPath, ...args], {
+        timeout: 300_000,
+        maxBuffer: 16 * 1024 * 1024,
+        env: createPythonProcessEnv({
+          WEFLOW_OWN_WXID: configService.get('wxid') || '',
+          ...env,
+        }),
+        encoding: 'utf-8',
+      })
+      const lines = stdout.split(String.fromCharCode(10)).filter((l: string) => l.trim())
+      for (let i = lines.length - 1; i >= 0; i--) {
+        const trimmed = lines[i].trim()
+        if (trimmed.startsWith('{')) {
+          try {
+            return JSON.parse(trimmed)
+          } catch {
+            continue
+          }
+        }
+      }
+      return { error: '脚本没有给出可解析的 JSON' }
+    } catch (error: any) {
+      return { error: safeSubprocessError(error, '脚本执行失败') }
+    }
+  }
+
   private async callPython(args: string[], secrets: NtPythonSecrets = {}): Promise<any> {
     const values: NtPythonSecrets = {
       dbPath: this.dbPath,
@@ -457,7 +491,7 @@ export class NtCore {
   async getSnsTimeline(snsDbPath: string, snsKey: string, snsSalt: string, opts: {
     limit?: number; offset?: number; usernames?: string[];
     keyword?: string; startTime?: number; endTime?: number; withComments?: boolean;
-  } = {}): Promise<{ success: boolean; timeline?: any[]; error?: string }> {
+  } = {}): Promise<{ success: boolean; schema?: string; timeline?: any[]; error?: string }> {
     const args: string[] = [
       'sns-timeline',
       '--limit', String(opts.limit ?? 20),
@@ -475,20 +509,48 @@ export class NtCore {
       usernames: opts.usernames?.length ? JSON.stringify(opts.usernames) : undefined,
     })
     if (result.error) return { success: false, error: result.error }
-    return { success: true, timeline: result.timeline || [] }
+    // 把脚本里的 `schema` 一起交出去：下游按 schema 认契约，吞掉它等于没契约
+    return { success: true, schema: result.schema, timeline: result.timeline || [] }
   }
 
   /** 朋友圈的评论与点赞（`SnsMessage_tmp3`）。`tid` 给了就只取那一条动态的。 */
   async getSnsComments(snsDbPath: string, snsKey: string, snsSalt: string, opts: {
     // **字符串**：feed_id 是 19 位有符号整数，超过 2^53，转 number 会被截断
     tid?: string; limit?: number;
-  } = {}): Promise<{ success: boolean; feeds?: any[]; error?: string }> {
+  } = {}): Promise<{ success: boolean; schema?: string; feeds?: any[]; error?: string }> {
     const args: string[] = ['sns-comments']
     if (opts.tid !== undefined) args.push('--tid', String(opts.tid))
     if (opts.limit) args.push('--limit', String(opts.limit))
     const result = await this.callPython(args, { dbPath: snsDbPath, key: snsKey, salt: snsSalt })
     if (result.error) return { success: false, error: result.error }
-    return { success: true, feeds: result.feeds || [] }
+    return { success: true, schema: result.schema, feeds: result.feeds || [] }
+  }
+
+  /** 朋友圈一条动态的媒体落地结果（`scripts/sns_media.py`）。
+
+  返回里**带本机绝对路径**，所以调用方要自己决定能不能把它交给模型/外部客户端：
+  助手工具层只取计数与尺寸，不把路径写进回话（路径含账号目录名）。
+  */
+  async getSnsMedia(snsDbPath: string, snsKey: string, snsSalt: string, opts: {
+    tid: string; out?: string;
+  }): Promise<{ success: boolean; schema?: string; media?: any[]; total?: number; resolved?: number; error?: string }> {
+    // **密钥走环境变量**，不进 argv：命令行会出现在进程列表里（隐私测试盯着这条）
+    const scriptArgs: string[] = ['--tid', String(opts.tid)]
+    if (opts.out) scriptArgs.push('--out', opts.out)
+    scriptArgs.push('--json')
+    const result = await this.callPythonScript('sns_media.py', scriptArgs, {
+      WEFLOW_DB_PATH: snsDbPath,
+      WEFLOW_NT_KEY: snsKey,
+      WEFLOW_NT_SALT: snsSalt,
+    })
+    if (result.error) return { success: false, error: result.error }
+    return {
+      success: true,
+      schema: result.schema,
+      media: result.media || [],
+      total: result.total ?? 0,
+      resolved: result.resolved ?? 0,
+    }
   }
 
   /** 获取朋友圈中有动态的用户列表 */

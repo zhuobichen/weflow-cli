@@ -187,6 +187,8 @@ Full navigation (organised as "I want to do X → read Y", covering all docs) is
 | The AI assistant (memory, tools, panel, scenes, skills) | [docs/AGENT.md](./docs/AGENT.md) |
 | MCP integration (36 tools, permission boundaries) | [docs/MCP.md](./docs/MCP.md) |
 | macOS / Linux platform notes | [docs/MACOS.md](./docs/MACOS.md) · [docs/LINUX.en.md](./docs/LINUX.en.md) |
+| **Build on top of it** (contracts / exit codes / three integration paths) | [docs/DOWNSTREAM.md](./docs/DOWNSTREAM.md) |
+| Upgrading (will a new version break me?) | [docs/UPGRADING.md](./docs/UPGRADING.md) |
 
 **Deep dive / maintainer reference**
 

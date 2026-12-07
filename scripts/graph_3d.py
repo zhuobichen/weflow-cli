@@ -569,7 +569,7 @@ def _parse_args(argv):
 
 def _fail(message, as_json):
     if as_json:
-        emit({'success': False, 'action': 'graph-3d', 'error': message})
+        emit({'success': False, 'code': 'GRAPH_FAILED', 'action': 'graph-3d', 'error': message})
     else:
         print(message, file=sys.stderr)
     return 1

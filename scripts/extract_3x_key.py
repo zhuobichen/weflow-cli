@@ -12,7 +12,7 @@ def extract_3x_key():
             break
 
     if not pid:
-        print(json.dumps({"success": False, "error": "WeChat 3.x (WeChat.exe) 未运行"}))
+        print(json.dumps({"success": False, "code": "WECHAT_NOT_RUNNING", "error": "WeChat 3.x (WeChat.exe) 未运行"}))
         return
 
     # Get exe path
@@ -56,7 +56,7 @@ def extract_3x_key():
     if not msg_dir or not os.path.exists(msg_dir):
         if hProcess:
             kernel32.CloseHandle(hProcess)
-        print(json.dumps({"success": False, "error": f"未找到 3.x 数据目录: {msg_dir}"}))
+        print(json.dumps({"success": False, "code": "NO_DATABASE", "error": f"未找到 3.x 数据目录: {msg_dir}"}))
         return
 
     # Extract key using memory search
@@ -77,7 +77,7 @@ def extract_3x_key():
             "exe_path": exe_path
         }
     else:
-        result = {"success": False, "error": "内存搜索未找到 3.x 密钥"}
+        result = {"success": False, "code": "SCAN_NO_HIT", "error": "内存搜索未找到 3.x 密钥"}
 
     print(json.dumps(result, ensure_ascii=False))
 

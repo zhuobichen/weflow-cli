@@ -469,7 +469,7 @@ def main():
     if not existing:
         message = ('没有概念页（%s 都不存在）——先跑 article-notes / chat-notes，'
                    '再跑 wiki compile' % '、'.join(dirs))
-        print(json.dumps({'success': False, 'error': message}, ensure_ascii=False)
+        print(json.dumps({'success': False, 'code': 'WIKI_LINT_FAILED', 'error': message}, ensure_ascii=False)
               if args.json else message)
         return 1
 

@@ -27,7 +27,7 @@ def main() -> int:
 
     root = Path(args.cards)
     if not root.is_dir():
-        print(json.dumps({'success': False, 'error': '目录不存在'}, ensure_ascii=False))
+        print(json.dumps({'success': False, 'code': 'DIRECTORY_NOT_FOUND', 'error': '目录不存在'}, ensure_ascii=False))
         return 1
 
     files = sorted(path for path in root.rglob('*.md') if path.name != 'README.md')

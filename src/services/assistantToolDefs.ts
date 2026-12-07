@@ -188,12 +188,14 @@ export const TOOL_DEFS: ToolDef[] = [
     type: 'function',
     function: {
       name: 'get_sns',
-      description: '查看用户朋友圈: 最新动态时间线或统计概览(发帖数/好友数)。适合「朋友圈最近发了啥」「谁常发朋友圈」类问题。',
+      description: '查看用户朋友圈: 最新动态、统计概览、谁发得最多、某条动态的评论点赞、或某条动态有几张图几个视频。'
+        + '适合「朋友圈最近发了啥」「谁常发朋友圈」「这条动态下面聊了什么」类问题。',
       parameters: {
         type: 'object',
         properties: {
-          mode: { type: 'string', description: 'timeline (最新动态) / stats (统计) / users (谁发得最多), 默认 timeline' },
-          limit: { type: 'number', description: 'timeline 模式条数, 默认10' },
+          mode: { type: 'string', description: 'timeline (最新动态) / stats (统计) / users (谁发得最多) / comments (某条动态的评论点赞) / media (某条动态的图片视频概况), 默认 timeline' },
+          limit: { type: 'number', description: 'timeline 模式条数, 默认10；comments 模式最多几条评论' },
+          tid: { type: 'string', description: 'comments / media 模式的动态 id（timeline 模式的结果里有）；不给则用最新一条' },
         },
       },
     },

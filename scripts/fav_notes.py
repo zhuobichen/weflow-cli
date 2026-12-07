@@ -215,13 +215,13 @@ def main():
     args = parser.parse_args()
 
     if args.limit < 1:
-        emit({'success': False, 'error': '--limit 要 ≥ 1'}, ensure_ascii=True)
+        emit({'success': False, 'code': 'INVALID_ARGUMENT', 'error': '--limit 要 ≥ 1'}, ensure_ascii=True)
         return 1
 
     favorites, error = read_favorites(args.limit)
     if error:
         message = '读收藏失败：%s' % error
-        print(json.dumps({'success': False, 'error': message}, ensure_ascii=False)
+        print(json.dumps({'success': False, 'code': 'FAV_NOTES_FAILED', 'error': message}, ensure_ascii=False)
               if args.json else message)
         return 1
 
@@ -258,7 +258,7 @@ def main():
 
     if not runnable:
         message = '没有要处理的收藏（%d 条都已有卡）' % len(favorites)
-        print(json.dumps({'success': False, 'error': message}, ensure_ascii=False)
+        print(json.dumps({'success': False, 'code': 'FAV_NOTES_FAILED', 'error': message}, ensure_ascii=False)
               if args.json else message, file=sys.stdout if args.json else sys.stderr)
         return 1
 

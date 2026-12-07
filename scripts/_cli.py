@@ -39,10 +39,12 @@ def ok(**fields) -> None:
 
 
 def fail(error, code: str | None = None, **extra) -> None:
-    """失败的信封 + 退出码 1。**不抛异常**：脚本的 `main()` 直接 return 即可。"""
-    payload: dict = {'success': False, 'error': str(error)[:500]}
-    if code:
-        payload['code'] = code
+    """失败的信封 + 退出码 1。**不抛异常**：脚本的 `main()` 直接 return 即可。
+
+    `code` 默认 `FAILED`：下游按 `code` 分支（docs/DOWNSTREAM.md §4），所以**每条失败信封
+    都必须有它**；能说清原因的调用方请传更具体的值（`NOT_CONFIGURED` / `INVALID_ARGUMENT` …）。
+    """
+    payload: dict = {'success': False, 'code': code or 'FAILED', 'error': str(error)[:500]}
     payload.update(extra)
     emit(payload)
     sys.exit(1)

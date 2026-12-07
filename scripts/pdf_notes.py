@@ -641,7 +641,7 @@ def main():
     args = parser.parse_args()
 
     if args.limit < 1:
-        print(json.dumps({'success': False, 'error': '--limit 要 ≥ 1'}), file=sys.stdout)
+        print(json.dumps({'success': False, 'code': 'INVALID_ARGUMENT', 'error': '--limit 要 ≥ 1'}), file=sys.stdout)
         return 1
 
     if args.from_chat:
@@ -650,14 +650,14 @@ def main():
             print('[聊天 PDF] %s' % chat_note, file=sys.stderr)
         if not pdfs:
             message = chat_note or '聊天记录里没有可读的 PDF'
-            print(json.dumps({'success': False, 'error': message}) if args.json else message,
+            print(json.dumps({'success': False, 'code': 'PDF_NOTES_FAILED', 'error': message}) if args.json else message,
                   file=sys.stdout if args.json else sys.stderr)
             return 1
     else:
         pdfs = list_pdfs(args.dir, args.pdf)
     if not pdfs:
         message = '没找到 PDF（--pdf %s / --dir %s）' % (args.pdf or '-', args.dir or '-')
-        print(json.dumps({'success': False, 'error': message}) if args.json else message,
+        print(json.dumps({'success': False, 'code': 'PDF_NOTES_FAILED', 'error': message}) if args.json else message,
               file=sys.stdout if args.json else sys.stderr)
         return 1
 
@@ -666,7 +666,7 @@ def main():
     source, why = choose_source(args.ocr, ocr_available(args.ocr_root), cloud_available())
     if not source:
         message = why
-        print(json.dumps({'success': False, 'error': message}) if args.json else message,
+        print(json.dumps({'success': False, 'code': 'PDF_NOTES_FAILED', 'error': message}) if args.json else message,
               file=sys.stdout if args.json else sys.stderr)
         return 1
     use_ocr = source in ('local', 'cloud')

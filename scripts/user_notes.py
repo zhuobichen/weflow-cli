@@ -222,7 +222,7 @@ def main():
     args = parser.parse_args()
 
     if args.limit < 1:
-        emit({'success': False, 'error': '--limit 要 ≥ 1'}, ensure_ascii=True)
+        emit({'success': False, 'code': 'INVALID_ARGUMENT', 'error': '--limit 要 ≥ 1'}, ensure_ascii=True)
         return 1
 
     notes = list_human_notes(vault=args.vault)
@@ -258,7 +258,7 @@ def main():
 
     if not runnable:
         message = '没有要处理的笔记（%d 篇空或太短）' % len(empty) if notes else '你的笔记层还是空的'
-        print(json.dumps({'success': False, 'error': message}, ensure_ascii=False)
+        print(json.dumps({'success': False, 'code': 'USER_NOTES_FAILED', 'error': message}, ensure_ascii=False)
               if args.json else message, file=sys.stdout if args.json else sys.stderr)
         return 1
 

@@ -1006,12 +1006,12 @@ def main():
     # `--db` 优先，其次 CLI 通过环境变量传的（路径不进 argv），最后配置
     message_db = args.db or os.environ.get('WEFLOW_EXTRAS_DB') or nt_db
     if not message_db:
-        emit({'success': False,
+        emit({'success': False,'code': 'NOT_CONFIGURED', 
                           'error': '未配置 ntDbPath（先 weflow-cli init）'},
                          ensure_ascii=True)
         return 1
     if not Path(message_db).exists():
-        emit({'success': False,
+        emit({'success': False,'code': 'DATABASE_NOT_FOUND', 
                           'error': '数据库不存在：%s' % message_db},
                          ensure_ascii=True)
         return 1

@@ -33,7 +33,7 @@ export function registerMessagesCommands(program: Command): void {
         process.exit(1)
       }
       if (!configService.isConfigured()) {
-        if (opts.json) { console.log(JSON.stringify({ success: false, error: '未完成初始化' })); process.exit(1) }
+        if (opts.json) { console.log(JSON.stringify({ success: false, code: 'NOT_INITIALIZED', error: '未完成初始化' })); process.exit(1) }
         console.log(chalk.red('\n❌ 还没配置'))
         console.log(chalk.gray('  运行: weflow-cli init\n'))
         process.exit(1)

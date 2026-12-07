@@ -19,7 +19,7 @@ const DEFS = read('src/services/assistantToolDefs.ts')
 const SKILLS = read('src/services/assistantToolSkills.ts')
 
 /** 搬出第一簇之后的行数基线：**只许变小**（继续拆就下调它） */
-const TOOLS_LINE_BASELINE = 2054
+const TOOLS_LINE_BASELINE = 2027
 
 test('文本/HTML 簇的定义在新文件里，不在 god-file 里', () => {
   for (const name of ['isSafeUrl', 'stripTags', 'extractFromChallengePage', 'extractText',

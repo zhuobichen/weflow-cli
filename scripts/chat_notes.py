@@ -531,7 +531,7 @@ def main():
     args = parser.parse_args()
 
     if args.days < 1:
-        emit({'success': False, 'error': '--days 要 ≥ 1'}, ensure_ascii=True)
+        emit({'success': False, 'code': 'INVALID_ARGUMENT', 'error': '--days 要 ≥ 1'}, ensure_ascii=True)
         return 1
 
     collected, failure = collect(args.out, args.days, args.limit,
@@ -539,7 +539,7 @@ def main():
                                  source=args.source)
     if collected is None:
         if args.json:
-            emit({'success': False, 'error': failure}, ensure_ascii=True)
+            emit({'success': False, 'code': 'CHAT_NOTES_FAILED', 'error': failure}, ensure_ascii=True)
         return 1
     cards = collected['cards']
     skipped = collected.get('skipped') or []
@@ -575,7 +575,7 @@ def main():
 
     if not cards:
         if args.json:
-            emit({'success': False, 'error': '最近 %d 天没有够得上产卡的会话' % args.days,
+            emit({'success': False, 'code': 'NO_MATERIAL', 'error': '最近 %d 天没有够得上产卡的会话' % args.days,
                               'skipped': len(skipped)}, ensure_ascii=True)
         else:
             print('最近 %d 天没有够得上产卡的会话（%d 个太薄）' % (args.days, len(skipped)),

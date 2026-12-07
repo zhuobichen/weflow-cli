@@ -511,13 +511,13 @@ def run(payload, count, config, gate_commitment=False):
     """判断 → 闸门 → 起草 → 排序。**两条输入路径共用这一段。**"""
     name, lines = payload['name'], payload['lines']
     if not lines:
-        return {'success': False, 'error': '没有对话内容可用'}
+        return {'success': False, 'code': 'NO_CONTENT', 'error': '没有对话内容可用'}
     premise = premise_note(payload.get('lastFromMe'))
 
     # **DeepSeek 是必须的**（候选只有它能写）；判断那一步（Jev）是**可降级**的。
     api_key = get_api_key(config)
     if not api_key:
-        return {'success': False, 'error': '没有配置 deepseekApiKey，起草这一步跑不了'
+        return {'success': False, 'code': 'MODEL_NOT_CONFIGURED', 'error': '没有配置 deepseekApiKey，起草这一步跑不了'
                                            '（weflow-cli config set deepseekApiKey "..."）'}
 
     # 判断（Jev）：能问就问，问不出来**也照样起草**——但那道闸门与排序就没有了，
@@ -550,10 +550,10 @@ def run(payload, count, config, gate_commitment=False):
     try:
         raw = call_deepseek(prompt, api_key, max_tokens=800, timeout=90)
     except Exception as error:
-        return {'success': False, 'error': '起草失败：%s' % error}
+        return {'success': False, 'code': 'DRAFT_FAILED', 'error': '起草失败：%s' % error}
     candidates = parse_candidates(raw, count)
     if not candidates:
-        return {'success': False, 'error': '模型没给出可用的候选（原始输出不是 JSON 数组也不是逐行文本）'}
+        return {'success': False, 'code': 'MODEL_OUTPUT_INVALID', 'error': '模型没给出可用的候选（原始输出不是 JSON 数组也不是逐行文本）'}
 
     if judgment is None:
         # 降级：没有判断就没有排序，也没有闸门。**如实带出去**（`judged: False` + 原因），

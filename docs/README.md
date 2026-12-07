@@ -35,6 +35,7 @@
 | 给它加一个功能 | [EXTENDING](./EXTENDING.md) |
 | 跑测试、了解环境纪律 | [TESTING](./TESTING.md) |
 | 发布一个版本 | [RELEASING](./RELEASING.md) · [NPM-PUBLISH](./NPM-PUBLISH.md) |
+| **给别人接入 / 升级** | [DOWNSTREAM](./DOWNSTREAM.md) · [EMBEDDING](./EMBEDDING.md) · [UPGRADING](./UPGRADING.md) |
 | 安全与隐私边界 | [SECURITY](../SECURITY.md) |
 
 ## 说明

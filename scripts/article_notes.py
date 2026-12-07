@@ -311,10 +311,10 @@ def main():
     args = parser.parse_args()
 
     if args.limit < 1:
-        emit({'success': False, 'error': '--limit 要 ≥ 1'}, ensure_ascii=True)
+        emit({'success': False, 'code': 'INVALID_ARGUMENT', 'error': '--limit 要 ≥ 1'}, ensure_ascii=True)
         return 1
     if args.workers < 1:
-        print(json.dumps({'success': False, 'error': '--workers 要 ≥ 1'}) if args.json
+        print(json.dumps({'success': False, 'code': 'INVALID_ARGUMENT', 'error': '--workers 要 ≥ 1'}) if args.json
               else '--workers 要 ≥ 1')
         return 1
 
@@ -338,7 +338,7 @@ def main():
                              topics=topics)
     if not articles:
         message = '在 %s 下没找到 .md 笔记' % args.source
-        print(json.dumps({'success': False, 'error': message}) if args.json else message,
+        print(json.dumps({'success': False, 'code': 'ARTICLE_NOTES_FAILED', 'error': message}) if args.json else message,
               file=sys.stdout if args.json else sys.stderr)
         return 1
 

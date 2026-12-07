@@ -104,6 +104,8 @@ import {
 import { detectWechatClient, reportedDataDirs, samePath } from '../src/services/wechatClient.js'
 import { WECHAT_VERIFIED, compareWechatVersions, describeCompatVerdict, describeUnknownVersionReason } from '../src/services/wechatCompat.js'
 import { platformCapabilities } from '../src/services/platformSupport.js'
+// 下游契约的单一事实源：退出码 / schema 名 / 运行时要求（docs/DOWNSTREAM.md 与此同源）
+import { CONTRACTS, EXIT_CODES, REQUIRES } from '../src/services/cliContract.js'
 import { AGENT_VERSION } from '../src/services/agentVersion.js'
 
 // 交互提示被取消（Ctrl+C / stdin 不是终端）时给一句话而不是整段堆栈，见 cliShared.isPromptCancel
@@ -264,6 +266,11 @@ program
           verifiedVersion: WECHAT_VERIFIED.version,
           verifiedAt: WECHAT_VERIFIED.verifiedAt,
         },
+        // 下面三块是给**下游**的：装之前看 requires，写分支看 exitCodes，解析输出看 contracts。
+        // 数据源是 src/services/cliContract.ts；docs/DOWNSTREAM.md 里的表由测试钉住同源。
+        requires: REQUIRES,
+        contracts: CONTRACTS,
+        exitCodes: EXIT_CODES,
       },
       // **本机平台**能做什么：清单里只写"本包能做什么"是不够的——macOS 上 `dbkey`
       // 根本不存在、图片解密还没标定，Agent 照着清单调只会撞墙。三类状态分开：
@@ -2364,7 +2371,7 @@ snsCmd
     }
 
     if (opts.json) {
-      console.log(JSON.stringify({ success: true, timeline: result.timeline }, null, 2))
+      console.log(JSON.stringify({ schema: result.schema, success: true, timeline: result.timeline }, null, 2))
       return
     }
     console.log(chalk.cyan(`朋友圈时间线 (${result.timeline.length} 条):\n`))
@@ -2500,7 +2507,7 @@ snsCmd
     }
     const feeds = result.feeds || []
     if (opts.json) {
-      console.log(JSON.stringify({ success: true, feeds }, null, 2))
+      console.log(JSON.stringify({ schema: result.schema, success: true, feeds }, null, 2))
       return
     }
     if (feeds.length === 0) {
@@ -2540,14 +2547,19 @@ snsCmd
     const { execFile: execFileSns } = await import('child_process')
     const { promisify: promisifySns } = await import('util')
     const argv = [join(resolvePackageRoot(), 'scripts', 'sns_media.py'),
-                  '--db', snsPath, '--key', snsKey, '--salt', snsSalt,
                   '--tid', String(opts.tid)]
     if (opts.out) argv.push('--out', String(opts.out))
     argv.push('--json')
     try {
       const { stdout } = await promisifySns(execFileSns)(getPythonCommand(), argv, {
         timeout: 300_000, maxBuffer: 16 * 1024 * 1024,
-        env: createPythonProcessEnv({ WEFLOW_OWN_WXID: configService.get('wxid') || '' }),
+        // 密钥走环境变量：argv 会出现在进程列表里（隐私测试盯着这条）
+        env: createPythonProcessEnv({
+          WEFLOW_OWN_WXID: configService.get('wxid') || '',
+          WEFLOW_DB_PATH: snsPath,
+          WEFLOW_NT_KEY: snsKey,
+          WEFLOW_NT_SALT: snsSalt,
+        }),
       })
       const line = String(stdout).trim().split(String.fromCharCode(10)).filter((x) => x.trim()).pop() || '{}'
       const r = JSON.parse(line)

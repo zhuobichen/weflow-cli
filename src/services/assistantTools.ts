@@ -3,6 +3,7 @@
  * 所有工具在本机执行; 结果经 PrivacyGate 脱敏后才进入 LLM 上下文。
  */
 import { chatService } from './chatService.js'
+import { handleSnsTool } from './assistantToolSns.js'
 import { resolveOutputRoot } from '../utils/outputRoot.js'
 import { configService } from './configService.js'
 import type {
@@ -936,35 +937,7 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
       case 'get_sns': {
         HANDLED_TOOL_NAMES.add('get_sns')
         await ensureDb()
-        if (String(args.mode || 'timeline') === 'users') {
-          // 谁常发朋友圈：本地把最近的时间线按发帖人聚合。**不新增出境**——数据本来就在这一条工具里。
-          const r = await chatService.getSnsTimeline({ limit: 200 })
-          if (!r.success || !r.timeline?.length) {
-            return r.error ? `(朋友圈查询失败: ${r.error})` : '(朋友圈暂无缓存数据)'
-          }
-          const byAuthor = new Map<string, number>()
-          for (const post of r.timeline) {
-            const who = String(post.nickname || post.username || '未知')
-            byAuthor.set(who, (byAuthor.get(who) ?? 0) + 1)
-          }
-          const ranked = [...byAuthor.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10)
-          const nl = String.fromCharCode(10)
-          return `最近 ${r.timeline.length} 条朋友圈里，发得最多的：`
-            + ranked.map(([who, n]) => `${nl}· ${who}：${n} 条`).join('')
-        }
-        if (String(args.mode || 'timeline') === 'stats') {
-          const r = await chatService.getSnsExportStats()
-          if (!r.success) return `(朋友圈统计失败: ${r.error})`
-          const d = r.data!
-          return `朋友圈统计: 总动态 ${d.totalPosts} 条, 发布过动态的好友 ${d.totalFriends} 人${d.myPosts != null ? `, 用户自己发过 ${d.myPosts} 条` : ''}`
-        }
-        const limit = boundedToolInteger(args.limit, 10, 20, 'limit')
-        const r = await chatService.getSnsTimeline({ limit })
-        if (!r.success || !r.timeline?.length) return r.error ? `(朋友圈查询失败: ${r.error})` : '(朋友圈暂无缓存数据)'
-        return `最新 ${r.timeline.length} 条朋友圈:\n` + r.timeline.slice(0, limit).map((p: any) => {
-          const content = (p.content || '').replace(/\s+/g, ' ').slice(0, 100)
-          return `· [${fmtTime(p.create_time)}] ${p.nickname || p.username}: ${content}${p.media_count ? ` [${p.media_count}图]` : ''}`
-        }).join('\n')
+        return handleSnsTool(args)
       }
       case 'get_weread': {
         HANDLED_TOOL_NAMES.add('get_weread')

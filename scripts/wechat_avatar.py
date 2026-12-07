@@ -103,14 +103,14 @@ def main():
     else:
         db = None
     if not db or not db.exists():
-        emit({'success': False, 'error': '找不到 head_image.db（先 weflow-cli init）'}, ensure_ascii=True)
+        emit({'success': False, 'code': 'DATABASE_NOT_FOUND', 'error': '找不到 head_image.db（先 weflow-cli init）'}, ensure_ascii=True)
         return 1
     passphrase = decrypt_lock(config.get('favPassphrase') or config.get('decryptKey') or '')
     try:
         conn = connect(db, decrypt_lock(config.get('ntKey') or ''),
                        config.get('ntSalt') or '', passphrase)
     except Exception as e:
-        emit({'success': False, 'error': 'head_image.db 打不开：%s' % str(e)[:80]}, ensure_ascii=True)
+        emit({'success': False, 'code': 'DB_OPEN_FAILED', 'error': 'head_image.db 打不开：%s' % str(e)[:80]}, ensure_ascii=True)
         return 1
 
     try:
@@ -148,7 +148,7 @@ def main():
             return 0
 
         if not args.talker:
-            emit({'success': False, 'error': '缺 --talker（或 WEFLOW_TALKER）' }, ensure_ascii=True)
+            emit({'success': False, 'code': 'INVALID_ARGUMENT', 'error': '缺 --talker（或 WEFLOW_TALKER）' }, ensure_ascii=True)
             return 1
         name_map = {}
         contact_db = nt_decrypt.find_contact_db_path(str(message_db)) if message_db else None
@@ -159,7 +159,7 @@ def main():
         username = resolve_username(conn, args.talker, name_map)
         rows = avatar_rows(conn, username)
         if not rows:
-            emit({'success': False, 'error': '「%s」在库里但头像字节为空' % username},
+            emit({'success': False, 'code': 'EMPTY_AVATAR', 'error': '「%s」在库里但头像字节为空' % username},
                              ensure_ascii=False)
             return 1
         out = Path(args.out or ('output/avatars/' + username + ext_of(rows[0][1])))

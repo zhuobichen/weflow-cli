@@ -187,6 +187,8 @@ macOS 详见 [docs/MACOS.md](./docs/MACOS.md)，Linux 详见 [docs/LINUX.md](./d
 | AI 助手（记忆、工具、面板、场景、技能） | [docs/AGENT.md](./docs/AGENT.md) |
 | MCP 集成（36 个工具、权限边界） | [docs/MCP.md](./docs/MCP.md) |
 | macOS / Linux 平台说明 | [docs/MACOS.md](./docs/MACOS.md) · [docs/LINUX.md](./docs/LINUX.md) |
+| **在下游项目里接入**（契约 / 退出码 / 三种接法） | [docs/DOWNSTREAM.md](./docs/DOWNSTREAM.md) |
+| 升级（跨版本会不会改坏我） | [docs/UPGRADING.md](./docs/UPGRADING.md) |
 
 **深入 / 维护者参考**
 

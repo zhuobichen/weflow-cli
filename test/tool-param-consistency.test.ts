@@ -35,7 +35,9 @@ function groupBodies(): Map<string, string> {
   for (const file of readdirSync(dir)) {
     if (!/^assistantTool.+\.ts$/.test(file) || file === 'assistantTools.ts') continue
     const src = readFileSync(join(dir, file), 'utf8')
-    for (const m of src.matchAll(/export function (\w+)\(args: Record<string, any>\): string \{/g)) {
+    // 分域处理器既可能是同步 `(): string`，也可能是异步 `(): Promise<string>`（如 sns 要读库）
+    for (const m of src.matchAll(
+      /export (?:async )?function (\w+)\(args: Record<string, (?:any|unknown)>\): (?:string|Promise<string>) \{/g)) {
       const start = (m.index as number) + m[0].length
       let depth = 1
       let j = start
