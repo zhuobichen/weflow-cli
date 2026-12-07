@@ -4,10 +4,13 @@ README 首页字标（wordmark）等视觉资产。**用脚本生成，不手改
 
 | 文件 | 说明 |
 | --- | --- |
-| `wordmark.svg` | 浅色模式字标（`#111` 纯黑，楷体轮廓已转 `<path>`） |
-| `wordmark-dark.svg` | 深色模式字标（`#F2F2F2` 近白；README 用 `<picture>` + `prefers-color-scheme` 切换） |
+| `hero.svg` / `hero-dark.svg` | **README 首页用这张**：吉祥物 + 字标合成一张（吉祥物内嵌 base64，180px；字标按墨迹垂直居中） |
+| `wordmark.svg` / `wordmark-dark.svg` | 只有字标（不带吉祥物），适合放文档页眉或面板 |
 
 当前用的是 **`--pick e`（纯黑）**。另有 `d`（品牌绿）可切换。
+
+**为什么合成一张**：GitHub 会给 `<table>` 的每个 `<td>` 画边框（`border="0"` 压不住它的 CSS），
+而 flex/grid 又被过滤掉；把两张图合成一张，既没有边框、也不依赖表格，垂直居中一次算好。
 
 ## 生成
 

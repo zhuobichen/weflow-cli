@@ -173,6 +173,92 @@ def build(style: dict, dark: bool = False):
     return svg, path_d, width, height
 
 
+def _mascot_data_uri(size: int = 260) -> str:
+    """把 logo.png 缩到 `size` 见方、转 base64，嵌进 SVG。
+
+    为什么不直接 `<image href="./logo.png">`：SVG 被当成 `<img>` 引时，外链会被浏览器拦掉，
+    所以只能内嵌；缩到 260 也就 ~40KB，比 README 里那张原图（1.4MB）小得多。
+    """
+    import base64
+    import io as _io
+    from PIL import Image
+
+    img = Image.open(ROOT / 'logo.png').convert('RGBA')
+    img.thumbnail((size, size), Image.LANCZOS)
+    buf = _io.BytesIO()
+    img.save(buf, 'PNG', optimize=True)
+    return 'data:image/png;base64,' + base64.b64encode(buf.getvalue()).decode()
+
+
+def _ink_bounds(font, text: str, tracking: float):
+    """整行文字的**墨迹**边界（字体单位）→ (yMin, yMax)。
+
+    不做这一步就只能拍脑袋写基线偏移；中文/西文字形的上下留白不一样，眼睛调出来的
+    "居中"往往是字看起来偏低（标点在基线以下）。用 BoundsPen 量真边界再对中。
+    """
+    from fontTools.pens.boundsPen import BoundsPen
+
+    glyphs = font.getGlyphSet()
+    cmap = font.getBestCmap()
+    hmtx = font['hmtx']
+    x = 0.0
+    ymin, ymax = 1e9, -1e9
+    for ch in text:
+        gname = cmap.get(ord(ch))
+        if not gname:
+            continue
+        pen = BoundsPen(glyphs)
+        glyphs[gname].draw(pen)
+        if pen.bounds:
+            x0, y0, x1, y1 = pen.bounds
+            ymin, ymax = min(ymin, y0), max(ymax, y1)
+        x += hmtx[gname][0] + tracking
+    return ymin, ymax
+
+
+def build_hero(style: dict, mascot_px: int = 180, text_h: int = 132):
+    """吉祥物在左、字标在右，**按墨迹垂直居中**，输出一张 `<svg>`。"""
+    ensure_font(style)
+    font = load_font(style['font'], style['wght'])
+    upm = font['head'].unitsPerEm
+    tracking = style['tracking'] * upm / text_h
+    path_d, adv_units = glyph_paths(font, WORD, tracking)
+    scale = text_h / upm
+    text_w = adv_units * scale
+    ymin, ymax = _ink_bounds(font, WORD, tracking)
+    ink_h = (ymax - ymin) * scale
+
+    gap = 20
+    pad = 8
+    h = max(mascot_px, ink_h) + pad * 2
+    w = mascot_px + gap + text_w + pad * 2
+    mascot_y = (h - mascot_px) / 2
+    # 基线位置：让墨迹中心落在画布中线
+    baseline = h / 2 + (ymin + ymax) / 2 * scale
+    return f'''<svg xmlns="http://www.w3.org/2000/svg" width="{w:.0f}" height="{h:.0f}"
+     viewBox="0 0 {w:.0f} {h:.0f}" role="img" aria-label="weflow-cli">
+  <title>weflow-cli</title>
+  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="{style['grad'][0]}"/><stop offset="1" stop-color="{style['grad'][1]}"/>
+  </linearGradient></defs>
+  <image x="{pad}" y="{mascot_y:.1f}" width="{mascot_px}" height="{mascot_px}" href="{_mascot_data_uri()}"/>
+  <g transform="translate({pad + mascot_px + gap:.2f},{baseline:.2f}) scale({scale:.6f},{-scale:.6f})" fill="url(#g)">
+    {path_d}
+  </g>
+</svg>
+'''
+
+
+def build_hero_dark(style: dict, mascot_px: int = 180, text_h: int = 132):
+    """深色模式：只换字标颜色（吉祥物是彩色插图，两种模式一样）。
+
+    尺寸参数必须与 `build_hero` 的默认值一致 —— 之前写成 168 vs 180，导致深色版的画布
+    比浅色版小一圈（834×196 vs 822×184），两张图切主题时会跳。
+    """
+    light = build_hero(style, mascot_px, text_h)
+    return light.replace(style['grad'][0], style['dark_grad'][0]).replace(style['grad'][1], style['dark_grad'][1])
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument('--pick', choices=sorted(STYLES), help='只产出这一版并写入 docs/assets/')
@@ -187,7 +273,9 @@ def main() -> int:
         dark, _, _, _ = build(style, dark=True)
         (target / 'wordmark.svg').write_text(light, encoding='utf-8')
         (target / 'wordmark-dark.svg').write_text(dark, encoding='utf-8')
-        print('写出 docs/assets/wordmark.svg + wordmark-dark.svg（风格 %s）' % args.pick)
+        (target / 'hero.svg').write_text(build_hero(style), encoding='utf-8')
+        (target / 'hero-dark.svg').write_text(build_hero_dark(style), encoding='utf-8')
+        print('写出 docs/assets/wordmark{,-dark}.svg + hero{,-dark}.svg（风格 %s）' % args.pick)
         return 0
 
     out = ROOT / args.out

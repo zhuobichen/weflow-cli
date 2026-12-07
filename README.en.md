@@ -1,18 +1,11 @@
 <div align="center">
 
-  <table align="center" border="0" cellpadding="0" cellspacing="0">
-    <tr>
-      <td align="center" valign="middle">
-        <img src="./logo.png" width="96" alt="weflow-cli mascot">
-      </td>
-      <td align="center" valign="middle">
-        <picture>
-          <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/wordmark-dark.svg">
-          <img src="./docs/assets/wordmark.svg" width="320" alt="weflow-cli">
-        </picture>
-      </td>
-    </tr>
-  </table>
+  <p>
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/hero-dark.svg">
+      <img src="./docs/assets/hero.svg" width="620" alt="weflow-cli">
+    </picture>
+  </p>
 
   <p><a href="./README.md">简体中文</a> · <b>English</b></p>
 
