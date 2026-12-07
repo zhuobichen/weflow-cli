@@ -52,6 +52,10 @@ npm test
 py scripts/check_readme_commands.py          # 文档/脚本调用/capabilities 里写的命令必须真的存在
 ```
 
+> 单条 `--help` 上限 60 秒。出现 `[TIMEOUT]` 是"这条没验成"，**不是"文档写错了"**，别照着它改文档。
+> （2026-12-07 修：此前用 `capture_output=True`，Windows 上孙进程继承管道会让 `communicate()`
+> 永远等 reader 线程，`timeout=` 也救不了，发布流水线卡了 10 分钟；现在输出写临时文件、`stdin` 关掉。）
+
 最后那条盯的是**用户先发现的那一类漂移**：`1.5.0` 与主线拉开 128 个提交时，用户照着 README 敲
 `init --path` 得到 `unknown option`。它逐级问 CLI 的 `--help`（不复刻命令表），扫**三个手写的命令面**：
 **用户文档**的围栏代码块（两份 README + 仓库根那几份 + `docs/*.md`，排除按性质记录过去的

@@ -40,6 +40,7 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 
 # 输出里会有中文与命令原文；手跑/重定向时 stdout 走本机编码（GBK）会 UnicodeEncodeError。
 # 这是 `test/script_stdout_encoding_test.py` 盯着的规矩，见 `docs/EXTENDING.md` Recipe E。
@@ -147,7 +148,23 @@ def declared_flags(source):
 
 
 def audit_line(body, help_of):
-    """→ (命令路径, [问题])。问题里 kind 是 'unknown-command' 或 'unknown-flag'。"""
+    """→ (命令路径, [问题])。kind 是 unknown-command / unknown-flag / cli-help-timeout。"""
+    try:
+        return _audit_line(body, help_of)
+    except CliHelpTimeout as exc:
+        # 超时是**这一条没被验证**，不是"通过"。报出来，别让脚本卡死或静默跳过。
+        tokens = shlex.split(body, posix=False)[1:]
+        path = []
+        for tok in tokens:
+            clean = tok.strip('`,')
+            if not TOKEN_OK.match(clean):
+                break
+            path.append(clean)
+        return path, [('cli-help-timeout', '%s —— %s' % (' '.join(path) or '(顶层)', exc))]
+
+
+def _audit_line(body, help_of):
+    """audit_line 的本体（超时在包装层处理）。"""
     tokens = shlex.split(body, posix=False)[1:]      # posix=False：Windows 路径里的 \ 不被吃掉
     path, problems = [], []
     for tok in tokens:
@@ -171,13 +188,46 @@ def audit_line(body, help_of):
 
 # ---------------------------------------------------------------- 真实 CLI / 正对照
 
-def cli_help(path, cli=None):
-    """问真实 CLI。取不到就返回 None —— 由调用方报错，不许当成"没问题"。"""
-    cli = cli or os.path.join(ROOT, 'cli.cjs')
+# 单条 `--help` 的上限。正常一条 1–2 秒；给 60 秒是"别把慢当挂"，而超时本身要变成一条
+# **可读的结论**，不能安静地让整个检查卡死（见 `_run_cli` 的注释）。
+CLI_TIMEOUT = int(os.environ.get('WEFLOW_CHECK_TIMEOUT') or 60)
+
+
+class CliHelpTimeout(RuntimeError):
+    """某条 CLI 调用超时。调用方把它变成 finding，而不是当成"没有这个问题"。"""
+
+
+def _run_cli(args, timeout=CLI_TIMEOUT, merge=True):
+    """跑一次真实 CLI → 解码后的输出（`merge=True` 时 stdout+stderr 合并）。
+
+    **为什么不 `capture_output=True`**：本机 2026-12-07 发版时这个脚本卡在
+    `communicate()` 上整整 10 分钟没动静。原因是 Windows 下子进程再派生的孙进程会继承
+    管道写端，孙进程不退出，`subprocess.run` 里等 reader 线程的 `communicate()` 就永远
+    不返回——`timeout=` 也救不了（它先 kill 父进程，再 join 那几个 reader 线程）。
+    输出写**临时文件**就没有 reader 线程，`timeout` 才能真正生效；`stdin` 也显式关掉，
+    免得某条命令停下来等输入。
+
+    `merge=False` 用于**要当 JSON 解析**的输出：`stderr` 上的提示（Node 的
+    ExperimentalWarning、更新提醒）混进来会让 `json.loads` 直接失败。2026-12-07 改成写文件时
+    正是踩了这一下——`capabilities --json` 本身是好的，是合并把警告塞进了 JSON。
+    """
+    cli = os.path.join(ROOT, 'cli.cjs')
     if not os.path.exists(cli):
         raise SystemExit('找不到 %s —— 先跑 `npm run build`（cli.cjs 依赖 dist/）' % cli)
-    proc = subprocess.run(['node', cli, *path, '--help'], capture_output=True, cwd=ROOT)
-    return (proc.stdout + proc.stderr).decode('utf-8', 'replace')
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        try:
+            subprocess.run(['node', cli, *args], stdout=out,
+                           stderr=subprocess.STDOUT if merge else err,
+                           stdin=subprocess.DEVNULL, cwd=ROOT, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            raise CliHelpTimeout('`weflow-cli %s` 超过 %d 秒没有返回' % (' '.join(args), timeout))
+        out.seek(0)
+        return out.read().decode('utf-8', 'replace')
+
+
+def cli_help(path, cli=None):
+    """问真实 CLI。取不到（超时）就抛 `CliHelpTimeout` —— 由调用方报错，不许当成"没问题"。"""
+    return _run_cli([*path, '--help'])
 
 
 def default_files():
@@ -251,11 +301,10 @@ def capability_commands(cli=None):
     照着跑，所以它们和 `cli` 一样会被手写漂移。这个对象的其余部分要么是布尔/契约名，要么
     （`safety.mcpSurface`）是从真实注册表派生的 —— 派生那半不用这儿管。
     """
-    cli = cli or os.path.join(ROOT, 'cli.cjs')
-    if not os.path.exists(cli):
-        raise SystemExit('找不到 %s —— 先跑 `npm run build`' % cli)
-    proc = subprocess.run(['node', cli, 'capabilities', '--json'], capture_output=True, cwd=ROOT)
-    text = (proc.stdout or b'').decode('utf-8', 'replace')
+    try:
+        text = _run_cli(['capabilities', '--json'], merge=False)
+    except CliHelpTimeout as exc:
+        raise SystemExit('`capabilities --json` 没有返回：%s（这一半没有被检查）' % exc)
     try:
         data = json.loads(text)
     except ValueError:
@@ -400,6 +449,10 @@ def main():
     else:
         for f in findings:
             source = ('%s（%s）' % (f['file'], f['where'])) if f.get('where') else ('%s:%d' % (f['file'], f['line']))
+            if f['kind'] == 'cli-help-timeout':
+                # 超时不是"文档写错了"，是"这一条没验成"——措辞要能区分，否则会被当成内容问题去改文档
+                print('[TIMEOUT] %s  %s\n          %s' % (source, f['command'], f['detail']))
+                continue
             where_it_lives = ('文档里写了它' if f['kind'] == 'unknown-script-flag' else '写的地方有它')
             missing_side = ('那个脚本没声明' if f['kind'] == 'unknown-script-flag' else 'CLI 里没有')
             print('[FAIL] %s  %s\n       %s —— %s%s' % (source, f['command'], f['detail'], where_it_lives, missing_side))
