@@ -168,3 +168,42 @@ export function nowLine(now = new Date()): string {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}（星期${week}）`
        + `${pad(now.getHours())}:${pad(now.getMinutes())}`
 }
+
+/** `since`/`until` 的解析结果：要么是时间窗，要么是一句"看不懂"的原话。 */
+export type TimeWindow =
+  | { ok: true; from: number | undefined; to: number | undefined }
+  | { ok: false; message: string }
+
+/**
+ * 解析一对 `since`/`until`，给工具层直接用。
+ *
+ * **两类"看不懂"要分开**（2026-12-08 审核纠正过一次）：
+ * - 模糊词（`VAGUE_RECENT`：最近/近期/这几天…）：**当没给**，`resolveSince` 本来就会回
+ *   `undefined`，这里必须放行 —— 那是 2026-11-20 事故后定下的行为（用户说"最近"，助手
+ *   却回"请给个具体时间范围"）。把它们拦成"时间看不懂"就是那次事故的复发。
+ * - 真正看不懂的（`随便`、`上周三` 这类会走进 `parseLocalDateOrIso` 抛错的）：报错，
+ *   并把收到的原样回显，让模型知道是哪句话没懂。
+ *
+ * 放在这个文件而不是 `assistantToolArgs.ts`：后者按 D-178 只做**类型抹平**、不做业务校验；
+ * 时间窗的语义（哪些词算"没给"）本来就住在这里。
+ */
+export function resolveTimeWindow(
+  since: unknown,
+  until: unknown,
+  nowMs = Date.now(),
+): TimeWindow {
+  let from: number | undefined
+  let to: number | undefined
+  try {
+    from = resolveSince(since, nowMs)
+    to = resolveUntil(until)
+  } catch {
+    return {
+      ok: false,
+      message: '(时间看不懂：since/until 可以写 2026-09-16 或 3d / 2w / 12h；收到的是'
+        + ` since=${JSON.stringify(since)} until=${JSON.stringify(until)})`,
+    }
+  }
+  // from/to 为 undefined 一律当"没给窗口"——模糊词走的就是这条，**不许报错**
+  return { ok: true, from, to }
+}

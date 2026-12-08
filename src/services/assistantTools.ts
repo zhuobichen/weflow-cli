@@ -23,8 +23,7 @@ import { basename, dirname, join } from 'path'
 import { resolvePackageRoot } from '../utils/packageRoot.js'
 import type { Contact } from '../types.js'
 import { clipWithMarker } from '../utils/text.js'
-import { resolveSince, resolveUntil } from '../utils/dateRange.js'
-import { resolveTimeWindow } from './assistantToolArgs.js'
+import { resolveSince, resolveUntil, resolveTimeWindow } from '../utils/dateRange.js'
 import { isAllowedWeChatArticleUrl, safeDate } from '../utils/mcpSecurity.js'
 import { checkFileAccess, readFileSafe, levelLabel, type PrivilegeLevel } from './assistantPrivilege.js'
 // 文本/HTML 簇已搬到 assistantToolText（方向 5）；原来 export 的四个继续从这里再导出，
@@ -616,8 +615,7 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
         // 显式把 since/until 读出来再交出去：`tool-param-consistency` 按"字面读取"判断
         // 声明的参数有没有被用，藏进 helper 里的读取它看不见（注释里也别写 args 加点，
         // 那个正则会把注释当成一次读取）。
-        const win = resolveTimeWindow({ since: args.since, until: args.until },
-          { since: resolveSince, until: resolveUntil })
+        const win = resolveTimeWindow(args.since, args.until)
         if (!win.ok) return win.message
         const from = win.from
         const to = win.to

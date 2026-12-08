@@ -20,7 +20,7 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 
 ## Unreleased
 
-- **实机测试抓到的两处「接受但不生效」（2026-12-08）。** ① `weflow-cli agent ""` 原来会把空串当「没给参数」而进交互模式，管道下静默退出；现在明确 `BAD_ARGUMENT`。② `get_messages` 的 `since=最近` 这类**给了但解析不出来**的时间参数，原来被当成「没给」而退化成「最近 N 条」，现在回一句「时间看不懂：… 收到的 since="最近"」（EXP-013 同类；真没给/给空串仍走老行为）。
+- **实机测试抓到的两处修复（2026-12-08）。** ① `weflow-cli agent ""` 原来会把空串当「没给参数」而进交互模式，管道下静默退出；现在明确 `BAD_ARGUMENT`。② 时间窗解析收口到 `dateRange.resolveTimeWindow`：**模糊词（最近/近期/这几天…）继续当「没给窗口」**（2026-11-20 事故后定的行为，不许拦），只有真正看不懂的写法（`随便`、`上周三`）才回「时间看不懂」；这条边界有测试钉住（此前 `since=最近` 的实机现象是**正确**行为，不是缺陷）。
 
 ## Unreleased
 
