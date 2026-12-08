@@ -24,6 +24,7 @@ import { resolvePackageRoot } from '../utils/packageRoot.js'
 import type { Contact } from '../types.js'
 import { clipWithMarker } from '../utils/text.js'
 import { resolveSince, resolveUntil, resolveTimeWindow } from '../utils/dateRange.js'
+import { sessionBreakdown } from './assistantToolStats.js'
 import { isAllowedWeChatArticleUrl, safeDate } from '../utils/mcpSecurity.js'
 import { checkFileAccess, readFileSafe, levelLabel, type PrivilegeLevel } from './assistantPrivilege.js'
 // 文本/HTML 簇已搬到 assistantToolText（方向 5）；原来 export 的四个继续从这里再导出，
@@ -41,10 +42,10 @@ export { TOOL_DEFS } from './assistantToolDefs.js'
 import { checkSkillsTool, listSkillsTool, readSkillTool } from './assistantToolSkills.js'
 export type { ToolDef } from './assistantToolDefs.js'
 import {
-  VAULT_LINE_LABELS, conceptBrief, conceptNeighbors, conceptSubgraph, findConceptPage, lineLabelOf, pageBody, relatedNames, safeConceptFile, sourceLinks, stripFrontmatter, toolLine, vaultDirs, vaultLineId, vaultLineLabel, vaultRoot,
+  VAULT_LINE_LABELS, conceptBrief, conceptNeighbors, conceptSubgraph, findConceptPage, lineLabelOf, pageBody, relatedNames, safeConceptFile, sourceLinks, stripFrontmatter, toolLine, vaultDirs, vaultLineId, vaultLineLabel, vaultRoot, wikiIndexPath,
 } from './assistantToolWiki.js'
 export {
-  VAULT_LINE_LABELS, conceptBrief, conceptNeighbors, conceptSubgraph, lineLabelOf, pageBody, safeConceptFile, sourceLinks, toolLine, vaultLineId, vaultLineLabel,
+  VAULT_LINE_LABELS, conceptBrief, conceptNeighbors, conceptSubgraph, lineLabelOf, pageBody, safeConceptFile, sourceLinks, toolLine, vaultLineId, vaultLineLabel, wikiIndexPath,
 } from './assistantToolWiki.js'
 
 const PKG_ROOT = resolvePackageRoot(import.meta.url)
@@ -68,15 +69,6 @@ const MSG_BODY_CHARS = 160
 // 知识页住在哪几个目录。**两个是有意的**：文章知识库与聊天知识库分开（用户 2026-09-27
 // 要求），所以读的一方要把**两个都读**——只读一个，分出去的那一半就静默地搜不到。
 // 与 Python 的 `_utils.CONCEPT_DIRS` 是同一份清单，有测试钉住两者一致（跨语言没法共用常量）。
-/**
- * 总览索引在哪：**在概念目录的上一层**——`Wiki/Concepts/` 的兄弟是 `Wiki/00-Overview.md`。
- *
- * 抽成函数是为了能直接测：这段路径写错过一次（写成 `join(dir, '00-Overview.md')`，于是一直读不到），
- * 而当时那条测试只能断言「有内容或没有」这种形状——真实机器上有索引、CI 上没有，两条路都绿。
- */
-export function wikiIndexPath(conceptDir: string): string {
-  return join(conceptDir, '..', '00-Overview.md')
-}
 
 
 
@@ -612,13 +604,11 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
         // 时间窗：不给就是"最近 N 条"（老行为一个字没改）。给了就用范围读——
         // **这正是"上周三他说了什么"以前够不着的原因**：只按条数取，越久远的日子越取不到，
         // 模型要么说查不到，要么把最近的消息当成那天的。
-        // 显式把 since/until 读出来再交出去：`tool-param-consistency` 按"字面读取"判断
-        // 声明的参数有没有被用，藏进 helper 里的读取它看不见（注释里也别写 args 加点，
-        // 那个正则会把注释当成一次读取）。
+        // since/until 在这里**字面读一次**再交给 helper：`tool-param-consistency` 按字面读取
+        // 判断声明过的参数有没有被用，藏进 helper 里的它看不见（注释里也别写 args 加点）。
         const win = resolveTimeWindow(args.since, args.until)
         if (!win.ok) return win.message
-        const from = win.from
-        const to = win.to
+        const { from, to } = win
         const windowed = from !== undefined || to !== undefined
         const windowLabel = windowed
           ? `${from ? new Date(from * 1000).toLocaleDateString('zh-CN') : '最早'}`
@@ -1603,7 +1593,19 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
         await ensureDb()
         const sessions = await chatService.listSessions(undefined, 1000)
         const fav = await chatService.getFavorites({ limit: 1 })
-        const lines = [`会话数: ${sessions.length}`, `收藏总数: ${fav.success ? fav.total : '未知'}`]
+        // 群聊/单聊拆分见 assistantToolStats（"我有几个群"是高频问法，总数回答不了它）
+        const counts = sessionBreakdown(sessions)
+        // 通讯录条数：**别拿会话数回答"几个联系人"**（2026-12-08 审核：会话 ≠ 联系人）。
+        // 如实标口径：微信通讯录本身含群聊与公众号，这一层没有把它们摘出来，
+        // 所以写"通讯录"而不是"联系人"——实机 667 条里绝大多数是公众号/群，不是人。
+        const CONTACTS_CAP = 5000
+        const contacts = await chatService.listContacts(undefined, CONTACTS_CAP)
+        const lines = [
+          `会话数: ${counts.total}（群聊 ${counts.groups} / 单聊 ${counts.privates}）`,
+          `通讯录: ${contacts.length} 条（含群聊与公众号）`
+            + (contacts.length >= CONTACTS_CAP ? '，已达上限可能更多' : ''),
+          `收藏总数: ${fav.success ? fav.total : '未知'}`,
+        ]
         // 知识库那一半：MCP 的手写 get_stats 一直有、助手这边缺。同一个工具名在两个界面
         // 报的东西不一样，是最容易让人误判成数据丢了的那种不一致。
         const dates = existsSync(bizDailyDir())

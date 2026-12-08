@@ -303,3 +303,16 @@ export function conceptNeighbors(pageName: string, wikiDirs: string[] = vaultDir
   }
   return { linked, missing }
 }
+
+/**
+ * 总览索引在哪：**在概念目录的上一层**——`Wiki/Concepts/` 的兄弟是 `Wiki/00-Overview.md`。
+ *
+ * 抽成函数是为了能直接测：这段路径写错过一次（写成 `join(dir, '00-Overview.md')`，于是一直读不到），
+ * 而当时那条测试只能断言「有内容或没有」这种形状——真实机器上有索引、CI 上没有，两条路都绿。
+ *
+ * 2026-12-08 从 `assistantTools` 搬到这里：那边有"只许变小"的行数守卫，
+ * 而这函数本身就是"知识页住在哪"的一部分，与同文件的 `vaultDirs` / `concept*` 内聚。
+ */
+export function wikiIndexPath(conceptDir: string): string {
+  return join(conceptDir, '..', '00-Overview.md')
+}

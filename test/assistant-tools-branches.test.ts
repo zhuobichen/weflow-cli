@@ -501,8 +501,14 @@ test('get_stats 汇总本地数据，并同时报出知识库那一半', async (
   svc.listSessions = async () => ([{ username: 'a' }, { username: 'b' }])
   svc.getFavorites = async () => ({ success: true, total: 9 })
   // 前四行由夹具决定，所以逐字断言（旧版只断言两行——日报那半读的是真实机器）
+  // 会话数那一行**带群聊/单聊拆分**（夹具里两个都不是群 → 群聊 0 / 单聊 2）。
+  // 拆分的理由见 `get_stats` 实现处：`list_sessions` 一次只给 60 条，"我有几个群"
+  // 只能在这个截断列表里数，于是模型答出的是下限（2026-12-08 实机）。
   assert.match(await run('get_stats', {}),
-    /^会话数: 2\n收藏总数: 9\n日报文章: 3 篇，覆盖 2 天（2026-01-01 ~ 2026-01-02）\n主题分布: AI2、新闻1/m)
+    /^会话数: 2（群聊 0 \/ 单聊 2）\n通讯录: 0 条（含群聊与公众号）\n收藏总数: 9\n日报文章: 3 篇，覆盖 2 天（2026-01-01 ~ 2026-01-02）\n主题分布: AI2、新闻1/m)
+  // 联系人数**单独一行**：会话 ≠ 联系人（没聊过的人也在通讯录里），拿会话数回答会被带偏
+  svc.listContacts = async () => ([{ remark: '甲' }, { remark: '乙' }, { remark: '丙' }])
+  assert.match(await run('get_stats', {}), /^会话数: 2（群聊 0 \/ 单聊 2）\n通讯录: 3 条/m)
   // 概念页那半读知识库目录（注入点同上）。夹具里两条线各建了索引，所以这里逐字断言——
   // 原来是"只断言形状"（`概念页: .+` 或"没有日报数据"），而 CI 上两样都不成立，直接报红
   assert.match(await run('get_stats', {}), /概念页: 文章线 2、聊天线 1/,
@@ -510,6 +516,14 @@ test('get_stats 汇总本地数据，并同时报出知识库那一半', async (
 
   svc.getFavorites = async () => ({ success: false })
   assert.match(await run('get_stats', {}), /收藏总数: 未知/)
+
+  // 群聊识别要两条判据都认：有的调用点带 `type: 1`，有的只给 `@chatroom` 用户名
+  svc.listSessions = async () => ([
+    { username: 'a@chatroom', type: 1 },
+    { username: 'b@chatroom' },
+    { username: 'c', type: 0 },
+  ])
+  assert.match(await run('get_stats', {}), /会话数: 3（群聊 2 \/ 单聊 1）/)
 })
 
 // ------------------------------------------------------------ 失败不许外抛

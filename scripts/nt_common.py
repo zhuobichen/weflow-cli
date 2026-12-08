@@ -155,6 +155,33 @@ def table_columns(cursor, table):
 ZSTD_MAGIC = bytes([0x28, 0xB5, 0x2F, 0xFD])
 
 
+# 解压上限：zstd 帧头会声明 content size，`decompress(data)` 按它分配内存 ——
+# 一条损坏/恶意的 BLOB（消息正文来自别人）可以声明巨大尺寸把进程撑爆。
+# 4 MB 远大于任何真实消息正文（最长实测是引用整篇公众号文章的 1.2 万字），
+# 超过就按"解不出来"处理，交给调用方的回退路径。
+MAX_DECODED_BYTES = 4 * 1024 * 1024
+
+
+def decompress_bounded(data):
+    """解 zstd 帧，**带上限**。超过 `MAX_DECODED_BYTES` 抛 `ZstdError`（由调用方回退）。
+
+    为什么要单独一个函数：`decode_content` 被 10 个脚本共用（get_messages /
+    search_messages / msg_index / annual_report / extract_todos / promises /
+    on_this_day / semantic_search / mcp_bridge / nt_decrypt），
+    在这里加一次上限，全部受益；散在各调用点等于没加。
+    """
+    import zstandard
+    data = bytes(data)
+    # `max_output_size` 有个坑（实测）：**帧头声明了 content size 时它被忽略**
+    # （zstandard 文档原文：Ignored if the frame declares its content size）。
+    # 而"声明巨大尺寸"正是炸弹的形态，所以先读帧头声明的尺寸自己挡一道；
+    # 只有未声明尺寸（`-1`，流式写的帧）才靠 max_output_size 兜。
+    declared = zstandard.frame_content_size(data)
+    if declared is not None and declared > MAX_DECODED_BYTES:
+        raise ValueError('zstd frame declares %d bytes (limit %d)' % (declared, MAX_DECODED_BYTES))
+    return zstandard.ZstdDecompressor().decompress(data, max_output_size=MAX_DECODED_BYTES)
+
+
 def decode_content(value):
     """`message_content` → 文本。**所有读消息的脚本都该走这里。**
 
@@ -176,7 +203,7 @@ def decode_content(value):
     if data[:4] == ZSTD_MAGIC:
         try:
             import zstandard
-            return zstandard.ZstdDecompressor().decompress(data).decode('utf-8', 'ignore')
+            return decompress_bounded(data).decode('utf-8', 'ignore')
         except Exception:
             # 声称是 zstd 但内容坏了：回退成按字节解码，不抛也不丢整条消息。
             return data.decode('utf-8', 'ignore')

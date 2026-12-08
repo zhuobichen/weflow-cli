@@ -74,6 +74,21 @@ weflow-cli agent --dry-run                        # 只看记忆桶/引擎/通�
 **wxid 与本机路径不在脱敏范围内** —— 它们会随 `get_messages(contact=…)` 这类参数出现在你自己的终端里
 （与微信里那条「轨迹」同口径）。这是本机 stderr，不出网；但别把 `--trace` 的输出贴到公开场合。
 
+### 想复跑一次实机检查
+
+`scripts/agent_cli_probe.ts` 是那次长程测试的**可复现版本**（2026-12-08 抓到的"孤立代理字符导致整轮 400"
+就是从这条路径查出来的）。它会真调模型、花配额，所以**不进 CI**：
+
+```bash
+npm run build
+npx tsx scripts/agent_cli_probe.ts                    # 6 条默认题：工具/记忆/闲聊/多工具/最新一条
+npx tsx scripts/agent_cli_probe.ts --questions q.txt  # 一行一条，自己出题
+npx tsx scripts/agent_cli_probe.ts --long             # 20 轮：第 1 轮埋事实，最后回查（验压缩后的记忆）
+npx tsx scripts/agent_cli_probe.ts --json             # 每行一个对象，便于比对两次改动
+```
+
+失败会以非零退出码结束，并只在最后一行列出哪几条没 replied。
+
 ## 工具清单
 
 工具按"这台机器跑得了什么"动态裁剪——缺依赖的工具不摆进工具表，避免模型去试、拿一串报错回来。

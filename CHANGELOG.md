@@ -20,6 +20,14 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 
 ## Unreleased
 
+- **「我有几个联系人」不再被答成会话数。** `get_stats` 多报一行**通讯录条数**，并如实写明口径（微信通讯录里也有群聊与公众号）——答不出来就说答不出来，比拿会话数冒充联系人数强。
+
+- **「我有多少个会话/几个群」现在给准确数字。** 这两句以前被派给 `list_sessions`（一次最多 60 条），于是助手只会答「至少 60 个，实际可能更多」——它没算错，是拿到了一份截断的列表。现在这类**计数**问法改派 `get_stats`（读 1000 条算总数），并顺带给出**群聊/单聊拆分**：实机复验「一共 150 个会话，其中群聊 67 个、单聊 83 个」「67 个群」，都是 1 轮 1 工具答完。
+
+- **给「拷脚本」这条下游路补上清单（2026-12-08 下游复查）。** 三个下游（WeChatAgent-MI、WhaleStart 等）把 `components/weflow-cli/scripts/` 拷进自己仓库，但只拷了 2 个文件的旧快照；现在的 `nt_decrypt.py` 还依赖 `_cli`/`_utils`/`database_cache`/`key_cache`，只拷两个会 ImportError。`capabilities --json` 新增 `compatibility.embedding.vendoredScripts`（6 个文件），`docs/EMBEDDING.md` 写清清单与代价，`test/vendored_scripts_test.py` 对着真实 import 闭包钉住它。
+
+- **加固：zstd 解压加上限（一处改，10 个脚本受益）。** `decode_content` 原先没有 `max_output_size`，而压缩正文来自别人的消息；更关键的是 `max_output_size` 在帧头**声明了** content size 时会被忽略（实测 5 MB 声明照解）——所以先读帧头声明的尺寸挡一道，未声明尺寸的流式帧再由 `max_output_size` 兜。超过 4 MB 按「解不出来」走原有回退，不把整段展开进内存。
+
 - **修掉会话摘要在部分群里显示「[内容无法显示]」。** 150 个会话里曾稳定有 12 个（全是群）摘要读不出来，
   而同一会话用 `weflow-cli messages` 能正常读——根因是摘要那条路径没走公共的 `_decode_content`，
   4.x 里 zstd 压缩的正文被当成二进制。现在两条路径共用同一个解码器；实机复验 12 → 0，
@@ -33,8 +41,6 @@ All notable user-facing changes are recorded here. This project follows [Semanti
   修后同一问题正常答完（4 工具 / 3 轮 / 8.5s）。
 
 - **实机测试抓到的两处修复（2026-12-08）。** ① `weflow-cli agent ""` 原来会把空串当「没给参数」而进交互模式，管道下静默退出；现在明确 `BAD_ARGUMENT`。② 时间窗解析收口到 `dateRange.resolveTimeWindow`：**模糊词（最近/近期/这几天…）继续当「没给窗口」**（2026-11-20 事故后定的行为，不许拦），只有真正看不懂的写法（`随便`、`上周三`）才回「时间看不懂」；这条边界有测试钉住（此前 `since=最近` 的实机现象是**正确**行为，不是缺陷）。
-
-## Unreleased
 
 - **新增 `weflow-cli agent`：在终端里跟助手对话。** 与微信**共享记忆与场景**（同一记忆桶时才是同一个大脑），但**配额与串行队列按进程独立**（`dailyCount` 是实例内存字段，CLI 每次新进程从 0 起算；信封用 `quota.scope='process'` 与 `shared.quota=false` 如实标出）；**不需要登录微信**，也不再只有面板一条本机入口。支持一次性提问、交互模式、`--json`（`weflow-agent/v1`，按 `status` 分支，**每个失败状态都带 `code`**）、`--trace`（摘要打到 stderr；工具参数按 PII 规则脱敏，但 **wxid 与本机路径不在脱敏范围内**）、`--dry-run`（只看记忆桶/引擎/通道，不提问）；信封另带 `channelConfigured`（`channelActive` 在 CLI 里恒 false，因为本进程不起长轮询）。实现只是一层壳：入口是 `AssistantService.ask()`，与面板同一条路，没有第二套路由。
 
@@ -104,10 +110,6 @@ All notable user-facing changes are recorded here. This project follows [Semanti
   「今天已经发过一封…要重发加 `--force`」。2026-12-07 那天为了修问题重跑四五次，收件箱堆了
   四封、其中一封的分类还是坏的——这条就是为它加的。`--incremental` 与中午/夜间两趟靠 `label`
   区分，不受该标记影响。
-
-## Unreleased
-
-- **给「拷脚本」这条下游路补上清单（2026-12-08 下游复查）。** 三个下游（WeChatAgent-MI、WhaleStart 等）把 `components/weflow-cli/scripts/` 拷进自己仓库，但只拷了 2 个文件的旧快照；现在的 `nt_decrypt.py` 还依赖 `_cli`/`_utils`/`database_cache`/`key_cache`，只拷两个会 ImportError。`capabilities --json` 新增 `compatibility.embedding.vendoredScripts`（6 个文件），`docs/EMBEDDING.md` 写清清单与代价，`test/vendored_scripts_test.py` 对着真实 import 闭包钉住它。
 
 ## 1.28.1
 

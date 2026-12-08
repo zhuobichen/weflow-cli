@@ -145,3 +145,14 @@ test('日报规则：过去时间窗不许走词法（日报只覆盖最近几�
   // 而"最近/今天"这类仍然该走日报
   assert.equal(routeByIntent('今天公众号推了什么文章')?.capability.tool, 'get_daily_report')
 })
+
+test('数量类派 get_stats，不派 list_sessions（后者 60 条上限会把"多少个"答成下限）', () => {
+  // 2026-12-08 实机：问"我一共有多少个会话"，模型走 list_sessions(60) 后答"至少 60 个"。
+  // 工具没算错，是派错了——get_stats 用 listSessions(1000) 拿总数，并给群聊/单聊拆分。
+  for (const q of ['我一共有多少个会话？', '我有几个群？', '我到底有多少个聊天？']) {
+    const hit = routeByIntent(q)
+    assert.equal(hit?.capability.tool, 'get_stats', `「${q}」应当派 get_stats`)
+  }
+  // 反例：问"群里聊了什么"不是数量类，不许被抢走（否则会回一句统计，答非所问）
+  assert.notEqual(routeByIntent('老表亲戚群里聊了什么')?.capability.tool, 'get_stats')
+})
