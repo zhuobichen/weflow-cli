@@ -24,6 +24,7 @@ process.env.USERPROFILE = HOME
 const { AssistantService } = await import('../src/services/assistantService.js')
 const { chatService } = await import('../src/services/chatService.js')
 const { configService } = await import('../src/services/configService.js')
+const { NO_CAPABILITY } = await import('../src/services/assistantRouter.js')
 
 const AUDIT_FILE = join(HOME, '.weflow-cli', 'assistant_audit.log')
 const SESSIONS = '· 甲: 最近还好吗\n· 乙: 明天见'
@@ -183,6 +184,28 @@ test('路由错：模型仍能在循环里再要一个工具，不会被错结�
 })
 
 // ------------------------------------------------------------------ 路由不确定
+
+test('判断层要查但快路径没能力：插一句路由提示，且记 ROUTE_PREHINT（perf 3→2 的守卫）', async () => {
+  // 判断层：needs_local_data=0.9（过线）、capability 选 none —— 这正是「某群最近在聊什么」那一类：
+  // 要查本机数据，但要带联系人的能力不在快路径表里。
+  const { decide } = deciderPicking(0.9, NO_CAPABILITY, 0.9)
+
+  const script = [
+    { choices: [{ message: { content: '', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'list_sessions', arguments: '{}' } }] } }] },
+    { choices: [{ message: { content: '答案是这两个会话' } }] },
+  ]
+
+  const on = await ask('某群最近在聊什么', { mode: 'on', decide, script })
+  const off = await ask('某群最近在聊什么', { mode: 'off', decide, script })
+
+  const hintIn = (h: Harness) => h.rounds[0]
+    ?.find((m: any) => m.role === 'system' && /路由提示/.test(String(m.content)))
+
+  assert.ok(hintIn(on), 'on 档第一轮就该看到「先调工具」的路由提示（省掉被守卫顶回的那一轮）')
+  assert.equal(hintIn(off), undefined, 'off 档不许插任何东西（默认行为一个字不改）')
+  assert.match(on.audit(), /ROUTE_PREHINT/, '插了提示就要留审计')
+  assert.ok(!/路由提示/.test(String(hintIn(off)?.content ?? '')), '对照：off 档没有这条')
+})
 
 test('置信度不足：不派发任何工具，回退成与基线一致的两轮', async () => {
   const { decide } = deciderPicking(0.9, 'list_sessions', 0.2)
