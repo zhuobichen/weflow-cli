@@ -170,7 +170,14 @@ export async function decideRoute(message: string, options: RouterOptions = {}):
   const picked = String(capabilityAnswer.choice ?? '')
   const confidence = asProbability(capabilityAnswer.confidence) ?? 0
   if (picked === NO_CAPABILITY || !picked) {
-    return fallback(`判断层认为不需要工具 (${picked || '空'})`, needsTool, confidence, model)
+    // **能走到这里说明 needsTool 已经过线**（不够的话上面那个分支先返回了）。所以判断层其实
+    // 说的是"要查本机数据"，只是没在**快路径能力表**里挑中 —— 原来的文案写成"不需要工具"是错的，
+    // 2026-12-08 用户当场质疑后核实：`needs_local_data=0.58`、`capability.choice=none (0.89)`，
+    // 也就是"要查，但 get_messages 这类带参数的能力不在快路径表里"。
+    return fallback(
+      `判断层要查本机数据（needs_tool=${needsTool.toFixed(2)}），但没在快路径能力表里挑中`
+      + `（choice=${picked || '空'} ${confidence.toFixed(2)}），回退到工具循环`,
+      needsTool, confidence, model)
   }
   const capability = capabilities.find(item => item.name === picked)
   if (!capability) {

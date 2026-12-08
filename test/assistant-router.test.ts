@@ -89,9 +89,15 @@ test('边界：概率刚好等于阈值就算过线，低于一点就回退', as
   assert.equal(fail.capability, null)
 })
 
-test('判断层选 none 时不路由', async () => {
+test('判断层选 none 时不路由，但 reason 不能说成"不需要工具"', async () => {
   const decision = await decide(answer(0.9, NO_CAPABILITY, 0.9))
   assert.equal(decision.capability, null)
+  // 走到这个分支时 needs_tool 已经过线（0.9），它说的是"要查，但快路径表里没有这种查法"。
+  // 2026-12-08 实测：问「某群最近在聊什么」→ needs_local_data=0.58、choice=none 0.89，
+  // 原文案「判断层认为不需要工具」会把人引向"判断层不给工具"，与实际相反。
+  assert.match(decision.reason, /要查本机数据/)
+  assert.match(decision.reason, /快路径能力表/)
+  assert.doesNotMatch(decision.reason, /不需要工具/)
 })
 
 test('置信度不足时回退，而不是挑一个最像的', async () => {
