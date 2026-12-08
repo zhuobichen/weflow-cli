@@ -8,6 +8,7 @@
  *     └─ 隐私关卡: 工具结果脱敏后才出境到云端 LLM (本地引擎则完全不出境)
  */
 import { WechatMessageService } from './wechatMessageService.js'
+import { sanitizeForModel, countLoneSurrogates } from '../utils/sanitizeForModel.js'
 import { decideRoute, routeHint, MIN_NEEDS_TOOL, type FastRouteMode, type RouteCapability } from './assistantRouter.js'
 import { decideMultiTools } from './assistantJevMulti.js'
 import { routeByIntent, routeWithArgs, routeParts, isFollowUp, type IntentHit }
@@ -323,7 +324,32 @@ export class AssistantService {
     const allowImages = privacyGate.mode() !== 'strict' || privacyGate.isLocalInference()
     const { messages: expanded, imagesSent, imagesDropped } = toApiMessages(messages, allowImages)
     // `images` 不是 API 的字段，展平后要去掉；其余字段原样透传。
-    const payload = expanded.map(({ images, ...rest }) => rest)
+    // **送模型前统一消毒**：孤立代理字符会让服务端 JSON 解析器整条 400（2026-12-08 实测，
+    // 群名带 emoji 的消息正文里有 1 个），一次失败就把这一轮全部工具结果丢掉。
+    // 在唯一的出口做，而不是散在每个工具里：工具可以新增，出口只有一个。
+    let scrubbed = 0
+    const payload = expanded.map(({ images, ...rest }) => {
+      const message: any = { ...rest }
+      if (typeof message.content === 'string') {
+        scrubbed += countLoneSurrogates(message.content)
+        message.content = sanitizeForModel(message.content)
+      }
+      // 助手回带工具调用时，`arguments` 里可能有用户文本（例如联系人名），同样要过一遍：
+      // 脏字符藏在 arguments 里一样能让整条请求 400。
+      if (Array.isArray(message.tool_calls)) {
+        message.tool_calls = message.tool_calls.map((call: any) => {
+          const args = call?.function?.arguments
+          if (typeof args !== 'string') return call
+          scrubbed += countLoneSurrogates(args)
+          return { ...call, function: { ...call.function, arguments: sanitizeForModel(args) } }
+        })
+      }
+      return message
+    })
+    if (scrubbed) {
+      privacyGate.audit('LLM_TEXT_SCRUBBED', scrubbed, 'lone-surrogate')
+      appendLog(`[出境消毒] 替换了 ${scrubbed} 个孤立代理字符（否则整条请求会被拒）`)
+    }
 
     // 温度：**默认 0.4**（助手说话要有变化），但允许环境变量覆盖（D-174）。
     // 评测把它固定成 0：那时量的是 harness，不是采样噪声；而线上默认值一个字没改。

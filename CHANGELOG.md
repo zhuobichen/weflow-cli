@@ -20,6 +20,12 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 
 ## Unreleased
 
+- **修掉「一段脏文本毁掉整轮多工具调用」。** 微信消息里会出现**孤立代理字符**（不成对的 UTF-16），
+  `JSON.stringify` 会把它写成 `\udXXX`，服务端解析请求体直接 400 —— 实机长程测试里一轮调了 4 个工具，
+  回来一条消息带 1 个孤立代理（群名带 emoji 的那个群），整轮 4 份数据全丢，用户只看到「大脑暂时离线」。
+  现在在唯一出口（`callLLM` 组装 payload 时）换成 `U+FFFD` 并记 `LLM_TEXT_SCRUBBED` 审计；
+  修后同一问题正常答完（4 工具 / 3 轮 / 8.5s）。
+
 - **实机测试抓到的两处修复（2026-12-08）。** ① `weflow-cli agent ""` 原来会把空串当「没给参数」而进交互模式，管道下静默退出；现在明确 `BAD_ARGUMENT`。② 时间窗解析收口到 `dateRange.resolveTimeWindow`：**模糊词（最近/近期/这几天…）继续当「没给窗口」**（2026-11-20 事故后定的行为，不许拦），只有真正看不懂的写法（`随便`、`上周三`）才回「时间看不懂」；这条边界有测试钉住（此前 `since=最近` 的实机现象是**正确**行为，不是缺陷）。
 
 ## Unreleased
