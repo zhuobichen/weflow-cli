@@ -102,36 +102,12 @@ def get_source_category(categories: dict[str, str], username: str, display_name:
     """Match a category by official-account ID first, then display name."""
     return categories.get(username.casefold()) or categories.get(display_name.casefold()) or ''
 def _guess_topic(article: dict) -> str:
-    """Keyword-based topic guess when AI classification fails."""
-    title = article.get('title', '')
-    account = article.get('account_name', '')
-    text = (title + ' ' + account).lower()
+    """Keyword-based topic guess when AI classification fails.
 
-    # Strong AI signals
-    ai_keywords = ['ai', 'agent', 'llm', 'gpt', 'claude', 'codex', 'cursor',
-                   '大模型', '编程', '开源', 'skill', 'prompt', 'deepseek',
-                   'copilot', 'vibe coding', 'rag', 'embedding', 'token']
-    if any(kw in text for kw in ai_keywords):
-        return 'AI'
-
-    # Investment signals
-    invest_keywords = ['股票', '基金', '融资', 'ipo', '上市', '财报', 'a股', '港股']
-    if any(kw in text for kw in invest_keywords):
-        return '投资'
-
-    # Academic signals
-    academic_keywords = ['nature', 'science', 'cell', 'est', '论文', '研究', '实验室',
-                        'doi', 'et al', 'abstract', 'method', 'result', 'conclusion']
-    if any(kw in text for kw in academic_keywords):
-        return '学术'
-
-    # Literature signals
-    lit_keywords = ['小说', '散文', '诗词', '美食', '旅游', '随笔', '历史', '读书']
-    if any(kw in text for kw in lit_keywords):
-        return '文学'
-
-    # Default: news
-    return '新闻'
+    保留"猜不出来就当新闻"的老行为（这条路径在 LLM 解析分支里用）；需要区分
+    "判断不出来"的场景请用 `_keyword_topic`（返回空字符串）。两者的关键词表是同一份。
+    """
+    return _keyword_topic(article) or '新闻'
 
 
 def _tags_for_write(article, topic):
@@ -518,7 +494,89 @@ def _serializable_article(article, date_str):
     return entry
 
 
-def _normalize_topics(articles):
+def _keyword_topic(article: dict) -> str:
+    """纯关键词判主题；**判不出来返回空字符串**（不像 `_guess_topic` 那样猜"新闻"）。
+
+    为什么要这个"不猜"的版本：兜底链需要一个能说"我也不知道"的环节。
+    `_guess_topic` 把"没命中任何关键词"折成"新闻"，在兜底链里用它会**伪装成有判断**，
+    于是"整批没判断"这件事就再也不会被报出来。
+
+    2026-12-08 加：原来的关键词表里没有「政治」，而政治是我们分类法里真实存在的一类
+    （那天 92 篇），所以补上；否则政治稿要么被误判成新闻，要么落到兜底类。
+    """
+    title = article.get('title', '')
+    account = article.get('account_name', '') or ''
+    text = (title + ' ' + account).lower()
+
+    rules = (
+        ('AI', ('ai', 'agent', 'llm', 'gpt', 'claude', 'codex', 'cursor', 'copilot',
+                '大模型', '编程', '开源', 'skill', 'prompt', 'deepseek', 'vibe coding',
+                'rag', 'embedding', 'token', '智能体')),
+        ('投资', ('股票', '基金', '融资', 'ipo', '上市', '财报', 'a股', '港股', '涨停',
+                  '市值', '估值', '并购', '减持')),
+        ('学术', ('nature', 'science', 'cell', '论文', '研究', '实验室', 'doi', 'et al',
+                  'abstract', 'method', 'result', 'conclusion', '期刊', '综述', '课题组',
+                  '院士', '博士')),
+        ('文学', ('小说', '散文', '诗词', '诗歌', '美食', '旅游', '随笔', '读书', '书评',
+                  '电影', '音乐')),
+        ('政治', ('总书记', '党中央', '国务院', '政治局', '人大', '政协', '纪委', '巡视',
+                  '省委', '市委', '政务', '政策', '法规', '习近平', '李强')),
+    )
+    for topic, keywords in rules:
+        if any(kw in text for kw in keywords):
+            return topic
+    return ''
+
+
+# 来源先验兜底的门槛：样本 ≥5 且单一主题占比 ≥60% 才敢用它定主题。
+# 比 `stable_source_topic` 的默认门槛松：那个是"稳定到能跳过判断"，这里只是
+# "判断拿不到时，用它比用兜底类更接近事实"——错了下一篇纠正，不会污染先验表。
+FALLBACK_PRIOR_MIN_SAMPLES = 5
+FALLBACK_PRIOR_SHARE = 0.6
+
+
+def _fallback_topic(article: dict, priors: dict | None = None):
+    """拿不到判断结果时的**分层兜底**，返回 `(主题, 用了哪一层)`。
+
+    为什么分四层而不是一个默认值（2026-12-08 的教训）：那天 Jev 全失败，所有篇目
+    被 `DEFAULT_TOPIC='学术'` 一锅端，学术目录里塞满"烟花厂爆炸""高速起火"——
+    数据没丢，但读者看到的是**错的分类**，比"没分类"更糟。
+
+    顺序与理由：
+    1. `source_category`（人工配的固定类别）——人明确说过，最可信；
+    2. 来源先验——从历史里长出来的，比通用关键词更贴自己的订阅构成；
+    3. 关键词——先验没覆盖到的新来源；
+    4. `DEFAULT_TOPIC`——三层都判不了才落到这里，并且**要说出来**。
+    """
+    category = str(article.get('source_category') or '').strip()
+    if category in TOPICS:
+        return category, 'category'
+
+    source = str(article.get('source') or article.get('account') or '').strip()
+    counts = (priors or {}).get(source)
+    if counts:
+        total = 0
+        clean = {}
+        for topic, count in counts.items():
+            try:
+                value = int(count)
+            except (TypeError, ValueError):
+                continue
+            if value > 0 and topic in TOPICS:
+                clean[topic] = value
+                total += value
+        if total >= FALLBACK_PRIOR_MIN_SAMPLES:
+            topic, top = max(clean.items(), key=lambda kv: kv[1])
+            if topic in TOPICS and top / total >= FALLBACK_PRIOR_SHARE:
+                return topic, 'prior'
+
+    guessed = _keyword_topic(article)
+    if guessed:
+        return guessed, 'keyword'
+    return DEFAULT_TOPIC, 'default'
+
+
+def _normalize_topics(articles, priors=None):
     """把每篇的主题定稿到 `TOPICS` 之内，**就地**改，返回兜底的篇数。
 
     在写入之前只跑这一次，分组、md frontmatter、json 三条路都读它的结果。
@@ -537,14 +595,21 @@ def _normalize_topics(articles):
     整批兜底（`--no-ai` 就是）不该看起来像一次正常分类。
     """
     fallbacks = 0
+    breakdown = {'category': 0, 'prior': 0, 'keyword': 0, 'default': 0}
     for a in articles:
         if a.get('topic') not in TOPICS:
-            a['topic'] = DEFAULT_TOPIC
-            fallbacks += 1
+            topic, how = _fallback_topic(a, priors)
+            a['topic'] = topic
+            breakdown[how] = breakdown.get(how, 0) + 1
+            if how == 'default':
+                fallbacks += 1
+    if any(breakdown.values()):
+        print(f'  兜底归类: 来源先验 {breakdown["prior"]} · 关键词 {breakdown["keyword"]}'
+              f' · 人工类别 {breakdown["category"]} · 真不知道 {breakdown["default"]}')
     return fallbacks
 
 
-def _group_by_topic(articles):
+def _group_by_topic(articles, priors=None):
     """归一化主题并按主题分桶，返回 `(分组, 兜底篇数)`。
 
     **分组键就是 md 写进 frontmatter 的那个主题**（见 Phase 3 的 `fm['topic']`），
@@ -555,7 +620,12 @@ def _group_by_topic(articles):
     键就落在归一化之前的旧值上），而这类颠倒不会报错。合成一个入口之后，
     "分组用的主题"和"落盘用的主题"在结构上不可能不是同一个。
     """
-    fallbacks = _normalize_topics(articles)
+    if priors is None:
+        try:
+            priors = load_source_topics()
+        except Exception:
+            priors = {}
+    fallbacks = _normalize_topics(articles, priors=priors)
     groups = {t: [] for t in TOPICS}
     for a in articles:
         # 直取不兜底：归一化刚保证过成员资格，这里再兜一次就等于又有第二个默认值。
@@ -2005,10 +2075,10 @@ def main():
     # --- 主题在这里定稿：**分组、md frontmatter、json 三条路都只读这一次的结果** ---
     topic_groups, fallback_count = _group_by_topic(articles)
     if fallback_count:
-        # 说出来，别让它看起来像一次正常分类：`--no-ai`、没配 key、或者来源配置里
-        # 写了个不在分类法里的词，都会整批落到兜底类。
-        print(f'  [WARN] {fallback_count}/{len(articles)} 篇没有可用主题，'
-              f'已归入兜底类「{DEFAULT_TOPIC}」（不是判断结果）')
+        # 只有"来源先验 + 关键词都判不了"才会到这里。分层兜底之后这个数应当很小；
+        # 一旦它变大，说明判断整体失效（`--no-ai`、没配 key、上游挂了），要能一眼看见。
+        print(f'  [WARN] {fallback_count}/{len(articles)} 篇三层兜底都判不了，'
+              f'已归入「{DEFAULT_TOPIC}」（不是判断结果）')
 
     # --- 写入结构化 JSON：一次提取，多次复用（供 AI 报告等下游使用） ---
     # **合并写**：同一天跑两次（午报 + 日终）时，这一批只有新到达的文章，
