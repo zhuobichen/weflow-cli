@@ -55,6 +55,7 @@ export const CONTRACTS = {
   // 场景状态文件（`scene list --json` 读它、`scene <…> --yes` 写它）；不是一条独立命令的输出
   scenes: { schema: 'weflow-scenes/v1', path: 'scene list --json（状态文件格式）' },
   // HTML 导出的资产清单（写在 `<输出>/.assets/manifest.json` 旁边），没有单独的 --manifest 旗标
+  agent: { schema: 'weflow-agent/v1', path: 'agent "…" --json' },
   snsTimeline: { schema: 'weflow-sns-timeline/v1', path: 'sns timeline --json' },
   snsComments: { schema: 'weflow-sns-comments/v1', path: 'sns comments --json' },
   snsMedia: { schema: 'weflow-sns-media/v1', path: 'sns media --tid <id> --json' },

@@ -62,6 +62,7 @@ weflow-cli sync status --json      # weflow-sync/v1
 | 任务结果 | `weflow-job/v1` | `sync run --json` / `evidence --json` |
 | 游标探针 | `weflow-cursor-probe/v1` | `sync cursor-probe --json` |
 | 场景状态 | `weflow-scenes/v1` | `scene list --json`（读的是状态文件） |
+| 助手对话（终端） | `weflow-agent/v1` | `agent "…" --json` |
 | 朋友圈时间线 | `weflow-sns-timeline/v1` | `sns timeline --json` |
 | 朋友圈评论/点赞 | `weflow-sns-comments/v1` | `sns comments --json` |
 | 朋友圈媒体落地 | `weflow-sns-media/v1` | `sns media --tid <id> --json` |

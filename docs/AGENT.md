@@ -32,6 +32,27 @@ Agent 是守护进程（`weflow-cli assistant start`）里的一个循环。同�
 - **强制调用红线**：仅在 Jev 开启并建议时生效——建议了工具、模型却零调用就想作答 → 丢弃答复、回炉一次，并以 `tool_choice` 精确指定 Jev 概率最高的工具（D-202/211/212）。Jev 关时这些红线不触发，由词法路由兜底。
 - **工具消息连续性**：同一消息里的多个 `tool_calls` 按 OpenAI 兼容协议连续执行——附加消息（失败提醒、图片）先攒着，等这批 `tool` 消息全部 push 完再追加，否则长链条会触发 400（D-192）。
 
+## 终端入口（`weflow-cli agent`）
+
+助手平时在微信里跟你说话；想在终端里问同一件事，用 `agent`：
+
+```bash
+weflow-cli agent "上个月我答应过谁什么"          # 一次性
+weflow-cli agent                                  # 进交互模式（`exit` 退出）
+weflow-cli agent "..." --json --trace             # 结构化输出 + 看这一轮怎么走的
+weflow-cli agent --dry-run                        # 只看记忆桶/引擎/通道，不提问
+```
+
+**它跟微信里是同一个助手**：同一条串行队列、同一份记忆（`bucket` 相同时）、同一套场景与配额。
+默认记忆桶按"微信白名单里唯一的那个人"解析，所以 `--dry-run` 会把它打印出来；`--user` 可显式改。
+
+设计上只加了一层壳，**没有第二套路由**：入口是 `AssistantService.ask()`，与面板走同一条路。
+它也不起微信长轮询、不起面板端点，所以**没登录微信时仍然可用**（只读本地库）。
+
+输出契约：`--json` 给 `weflow-agent/v1`（`status` 是 `replied` / `quota-exceeded` / `denied` /
+`ignored` / `not-running` / `error`，下游按 `status` 分支）；`--trace` 只打摘要到 stderr，
+**不带 `userId` 与本机路径**。
+
 ## 工具清单
 
 工具按"这台机器跑得了什么"动态裁剪——缺依赖的工具不摆进工具表，避免模型去试、拿一串报错回来。

@@ -1832,6 +1832,29 @@ export class AssistantService {
     await this.svc.startPolling()
   }
 
+  /**
+   * **命令行入口**（`weflow-cli agent`）：只为问答准备状态。
+   *
+   * 与 `start()` 的差别是"不起东西"：不连微信长轮询、不起本机面板端点、不挂 HTTP 服务。
+   * 共用的是同一条串行队列、同一份记忆、同一套场景与配额 —— 所以 CLI 里问的和微信里问的
+   * 是**同一个助手**（前提是 `bucket` 解析结果相同，见 `resolvePanelUserId`）。
+   */
+  prepareCliEntry(onLog?: (line: string) => void): {
+    bucket: string; bucketNote: string; channelActive: boolean
+  } {
+    this.running = true
+    this.logSink = onLog
+    // 记忆/场景读坏时要说出来：CLI 里同样不能让人面对一份"空记忆"而不知道为什么
+    if (this.memory.problem) onLog?.(`⚠ 记忆: ${this.memory.problem}`)
+    if (assistantScenes.problem) onLog?.(`⚠ 场景: ${assistantScenes.problem}`)
+    const bucket = resolvePanelUserId({
+      whitelist: configService.get('assistantWhitelist'),
+      configured: configService.get('assistantPanelUser'),
+    })
+    this.memoryBucket = bucket.userId
+    return { bucket: bucket.userId, bucketNote: bucket.note, channelActive: this.isChannelActive() }
+  }
+
   /** 本机入口用：投一条消息进同一条队列，返回这一轮的结果 */
   ask(sessionId: string, text: string, onLog?: (line: string) => void,
       sceneId?: string): Promise<TurnOutcome> {

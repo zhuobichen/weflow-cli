@@ -38,6 +38,7 @@ import { registerExportCommands } from './commands/export.js'
 import { registerWhitelistCommands } from './commands/whitelist.js'
 import { registerSceneCommands } from './commands/scene.js'
 import { registerMessagesCommands } from './commands/messages.js'
+import { registerAgentCommands } from './commands/agent.js'
 import { registerSendCommands } from './commands/send.js'
 import { registerMediaExportCommands } from './commands/media_export.js'
 import { registerEmojiCommands } from './commands/emoji.js'
@@ -1559,6 +1560,8 @@ registerSyncCommands(program)
 registerContactsCommands(program)
 registerExtrasCommands(program)
 registerMessagesCommands(program)
+
+registerAgentCommands(program)
 
 registerEmojiCommands(program)
 registerExportCommands(program)
