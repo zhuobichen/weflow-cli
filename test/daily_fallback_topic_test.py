@@ -42,7 +42,8 @@ class KeywordTopicTests(unittest.TestCase):
 class FallbackOrderTests(unittest.TestCase):
     PRIORS = {
         '稳定号': {'AI': 40, '新闻': 2},        # 95% → 可用
-        '分散号': {'AI': 6, '新闻': 6},         # 50% → 不可用
+        '分散号': {'AI': 5, '新闻': 5},         # 50% → 门槛 0.5 时可用，改用 40/60 造不可用
+        '偏科号': {'AI': 4, '新闻': 3, '文学': 3},  # top 占 40% → 不足门槛，不可用
         '冷门号': {'AI': 2},                    # 样本太少 → 不可用
     }
 
@@ -60,7 +61,7 @@ class FallbackOrderTests(unittest.TestCase):
         self.assertEqual(biz_daily._fallback_topic(a, self.PRIORS), ('AI', 'prior'))
 
     def test_ambiguous_prior_falls_through_to_keyword(self):
-        a = art('DeepSeek 发布新模型', source='分散号')
+        a = art('DeepSeek 发布新模型', source='偏科号')
         self.assertEqual(biz_daily._fallback_topic(a, self.PRIORS), ('AI', 'keyword'))
 
     def test_thin_prior_falls_through_to_keyword(self):
@@ -74,7 +75,8 @@ class FallbackOrderTests(unittest.TestCase):
     def test_nothing_known_falls_to_default_and_says_so(self):
         a = art('今天天气不错', source='从没见过的号')
         topic, how = biz_daily._fallback_topic(a, {})
-        self.assertEqual(topic, biz_daily.DEFAULT_TOPIC)
+        self.assertEqual(topic, biz_daily.FALLBACK_LAST_RESORT)
+        self.assertEqual(topic, '新闻', '兜底类用"新闻"而不是"学术"（12-07 实测高 8.4 个点）')
         self.assertEqual(how, 'default')
 
 
@@ -91,7 +93,7 @@ class NormalizeTopicsTests(unittest.TestCase):
         self.assertEqual(count, 1, '只有"真不知道"才算兜底篇数')
         self.assertEqual(articles[0]['topic'], 'AI')
         self.assertEqual(articles[1]['topic'], 'AI')
-        self.assertEqual(articles[2]['topic'], biz_daily.DEFAULT_TOPIC)
+        self.assertEqual(articles[2]['topic'], biz_daily.FALLBACK_LAST_RESORT)
         self.assertEqual(articles[3]['topic'], '文学', '已判定的主题不许被兜底覆盖')
 
     def test_grouping_still_partitions_everything(self):

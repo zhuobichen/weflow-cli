@@ -528,11 +528,23 @@ def _keyword_topic(article: dict) -> str:
     return ''
 
 
-# 来源先验兜底的门槛：样本 ≥5 且单一主题占比 ≥60% 才敢用它定主题。
+# 来源先验兜底的门槛：样本 ≥5 且单一主题占比 ≥50% 才敢用它定主题。
 # 比 `stable_source_topic` 的默认门槛松：那个是"稳定到能跳过判断"，这里只是
 # "判断拿不到时，用它比用兜底类更接近事实"——错了下一篇纠正，不会污染先验表。
+#
+# 2026-12-08 在 12-07 的 1004 篇上实测（把既有主题抹掉，看兜底能还原多少）：
+#   share 0.6 → 还原率 79.8%，default 185 篇
+#   share 0.5 → 还原率 79.9%，default 103 篇   ← 取这个
+#   share 0.4 → 还原率 78.6%，default  30 篇
+# 0.5 与 0.4 的准确率差 1.3 个百分点，但"真不知道"少 82 篇——少一分沉默的错。
 FALLBACK_PRIOR_MIN_SAMPLES = 5
-FALLBACK_PRIOR_SHARE = 0.6
+FALLBACK_PRIOR_SHARE = 0.5
+
+# 四层都判不了时归到哪一类。**不用 `DEFAULT_TOPIC`（学术）**：
+# 同一次实测里，"真不知道"的 185 篇真实主题是 新闻 103 / 政治 22 / 文学 21 /
+# 学术 19 / 投资 12 / AI 8——归"新闻"的整体还原率 79.8%，归"学术"只有 71.4%。
+# 公众号订阅号的推送本身就以新闻为主，这是数据说的，不是偏好。
+FALLBACK_LAST_RESORT = '新闻'
 
 
 def _fallback_topic(article: dict, priors: dict | None = None):
@@ -546,7 +558,7 @@ def _fallback_topic(article: dict, priors: dict | None = None):
     1. `source_category`（人工配的固定类别）——人明确说过，最可信；
     2. 来源先验——从历史里长出来的，比通用关键词更贴自己的订阅构成；
     3. 关键词——先验没覆盖到的新来源；
-    4. `DEFAULT_TOPIC`——三层都判不了才落到这里，并且**要说出来**。
+    4. `FALLBACK_LAST_RESORT`——三层都判不了才落到这里，并且**要说出来**。
     """
     category = str(article.get('source_category') or '').strip()
     if category in TOPICS:
@@ -565,7 +577,7 @@ def _fallback_topic(article: dict, priors: dict | None = None):
             if value > 0 and topic in TOPICS:
                 clean[topic] = value
                 total += value
-        if total >= FALLBACK_PRIOR_MIN_SAMPLES:
+        if total >= FALLBACK_PRIOR_MIN_SAMPLES and clean:
             topic, top = max(clean.items(), key=lambda kv: kv[1])
             if topic in TOPICS and top / total >= FALLBACK_PRIOR_SHARE:
                 return topic, 'prior'
@@ -573,7 +585,7 @@ def _fallback_topic(article: dict, priors: dict | None = None):
     guessed = _keyword_topic(article)
     if guessed:
         return guessed, 'keyword'
-    return DEFAULT_TOPIC, 'default'
+    return FALLBACK_LAST_RESORT, 'default'
 
 
 def _normalize_topics(articles, priors=None):
@@ -2078,7 +2090,7 @@ def main():
         # 只有"来源先验 + 关键词都判不了"才会到这里。分层兜底之后这个数应当很小；
         # 一旦它变大，说明判断整体失效（`--no-ai`、没配 key、上游挂了），要能一眼看见。
         print(f'  [WARN] {fallback_count}/{len(articles)} 篇三层兜底都判不了，'
-              f'已归入「{DEFAULT_TOPIC}」（不是判断结果）')
+              f'已归入「{FALLBACK_LAST_RESORT}」（不是判断结果）')
 
     # --- 写入结构化 JSON：一次提取，多次复用（供 AI 报告等下游使用） ---
     # **合并写**：同一天跑两次（午报 + 日终）时，这一批只有新到达的文章，

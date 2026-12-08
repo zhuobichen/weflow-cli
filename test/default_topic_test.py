@@ -30,6 +30,11 @@ sys.path.insert(0, str(SCRIPTS))
 
 from _utils import TOPICS, DEFAULT_TOPIC  # noqa: E402
 
+# 2026-12-08：兜底链改成「人工类别 → 来源先验 → 关键词 → 最后兜底」，
+# 最后一层是 `biz_daily.FALLBACK_LAST_RESORT`（新闻），不再是 `DEFAULT_TOPIC`（学术）。
+# 下面这些用例守的是"每篇必须落在合法类目、只有一处定义"，具体取值随之更新。
+LAST_RESORT = biz.FALLBACK_LAST_RESORT if 'biz' in globals() else '新闻'
+
 spec = importlib.util.spec_from_file_location('biz_daily_defaulttopic', SCRIPTS / 'biz_daily.py')
 biz = importlib.util.module_from_spec(spec)
 with patch.dict(sys.modules, {'sqlcipher3': types.SimpleNamespace(dbapi2=sqlite3)}):
@@ -61,14 +66,14 @@ class NormalizeTests(unittest.TestCase):
     def test_a_missing_topic_key_falls_back(self):
         # `daily --no-ai` 就是这个形状：文章 dict 里从来没有 topic 键。
         articles, count = self.norm(_MISSING, _MISSING)
-        self.assertEqual([a['topic'] for a in articles], [DEFAULT_TOPIC] * 2)
+        self.assertEqual([a['topic'] for a in articles], [LAST_RESORT] * 2)
         self.assertEqual(count, 2)
 
     def test_an_empty_string_falls_back(self):
         # 空字符串不是"没这个键"，`.get(k, default)` 兜不住它——两条路的分叉正是
         # 一边用 .get 的默认值、另一边用 `or`，所以空串必须单独测。
         articles, count = self.norm('', '')
-        self.assertEqual([a['topic'] for a in articles], [DEFAULT_TOPIC] * 2)
+        self.assertEqual([a['topic'] for a in articles], [LAST_RESORT] * 2)
         self.assertEqual(count, 2)
 
     def test_a_topic_outside_the_taxonomy_falls_back(self):
@@ -79,7 +84,7 @@ class NormalizeTests(unittest.TestCase):
         """
         articles, count = self.norm('生活', '投资', 'AI地')
         self.assertEqual([a['topic'] for a in articles],
-                         [DEFAULT_TOPIC, '投资', DEFAULT_TOPIC])
+                         [LAST_RESORT, '投资', LAST_RESORT])
         self.assertEqual(count, 2)
 
     def test_valid_topics_are_left_alone(self):
@@ -91,13 +96,13 @@ class NormalizeTests(unittest.TestCase):
         """就地改是契约：调用点拿的是同一个列表对象，返回新列表会让下游读到旧值。"""
         articles = [{'topic': ''}]
         biz._normalize_topics(articles)
-        self.assertEqual(articles[0]['topic'], DEFAULT_TOPIC)
+        self.assertEqual(articles[0]['topic'], biz.FALLBACK_LAST_RESORT)
 
     def test_it_is_idempotent(self):
         articles = [{'topic': '生活'}]
         biz._normalize_topics(articles)
         self.assertEqual(biz._normalize_topics(articles), 0)
-        self.assertEqual(articles[0]['topic'], DEFAULT_TOPIC)
+        self.assertEqual(articles[0]['topic'], biz.FALLBACK_LAST_RESORT)
 
 
 class GroupingTests(unittest.TestCase):
@@ -128,7 +133,7 @@ class GroupingTests(unittest.TestCase):
 
     def test_articles_without_a_topic_land_in_the_fallback_bucket(self):
         groups, count = biz._group_by_topic(self.build(_MISSING, _MISSING, 'AI'))
-        self.assertEqual([a['title'] for a in groups[DEFAULT_TOPIC]], ['t0', 't1'])
+        self.assertEqual([a['title'] for a in groups[biz.FALLBACK_LAST_RESORT]], ['t0', 't1'])
         self.assertEqual([a['title'] for a in groups['AI']], ['t2'])
 
     def test_it_reports_how_many_fell_back(self):
