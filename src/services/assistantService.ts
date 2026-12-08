@@ -1840,7 +1840,7 @@ export class AssistantService {
    * 是**同一个助手**（前提是 `bucket` 解析结果相同，见 `resolvePanelUserId`）。
    */
   prepareCliEntry(onLog?: (line: string) => void): {
-    bucket: string; bucketNote: string; channelActive: boolean
+    bucket: string; bucketNote: string; channelActive: boolean; channelConfigured: boolean
   } {
     this.running = true
     this.logSink = onLog
@@ -1861,7 +1861,14 @@ export class AssistantService {
       configured: configService.get('assistantPanelUser'),
     })
     this.memoryBucket = bucket.userId
-    return { bucket: bucket.userId, bucketNote: bucket.note, channelActive: this.isChannelActive() }
+    // `channelActive` 在这个进程里**必然 false**：CLI 不起微信长轮询（那是 daemon 的事）。
+    // 所以再给一个 `channelConfigured`（配了 token 没），否则用户会以为"微信没登录"。
+    return {
+      bucket: bucket.userId,
+      bucketNote: bucket.note,
+      channelActive: this.isChannelActive(),
+      channelConfigured: Boolean(configService.get('wechatOcToken')),
+    }
   }
 
   /** 本机入口用：投一条消息进同一条队列，返回这一轮的结果 */

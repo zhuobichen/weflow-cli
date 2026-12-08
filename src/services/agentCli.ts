@@ -27,8 +27,13 @@ export interface AgentTurnMeta {
    * 2026-12-08 审核正是拿这条打脸的：原稿写"与微信共用配额"是错误承诺。
    */
   quota: { used: number; limit: number; scope: 'process' }
-  /** 微信通道现在是否可用（CLI 不依赖它，但下游要能判断） */
+  /**
+   * 本进程有没有接上微信通道 —— CLI 恒 `false`（它不起长轮询，那是 `assistant start` 的事）。
+   * 想判断"用户登没登录微信"请看 `channelConfigured`。
+   */
   channelActive: boolean
+  /** 配了微信消息通道的 token 没有（与 `assistant status` 的 `messageChannelLoggedIn` 同源） */
+  channelConfigured: boolean
   /** 工具调用次数与轮数（成功时才填） */
   toolCalls?: number
   rounds?: number
@@ -48,6 +53,7 @@ export interface AgentEnvelope {
   elapsedMs: number
   quota: { used: number; limit: number; scope: 'process' }
   channelActive: boolean
+  channelConfigured: boolean
   toolCalls?: number
   rounds?: number
   shared: { memory: boolean; scenes: boolean; quota: false; queue: false }
@@ -91,6 +97,7 @@ export function buildAgentEnvelope(outcome: TurnOutcome, meta: AgentTurnMeta): A
     elapsedMs: meta.elapsedMs,
     quota: meta.quota,
     channelActive: meta.channelActive,
+    channelConfigured: meta.channelConfigured,
     toolCalls: meta.toolCalls,
     rounds: meta.rounds,
     shared: meta.shared,

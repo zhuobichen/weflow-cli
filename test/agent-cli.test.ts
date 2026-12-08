@@ -15,7 +15,8 @@ import { AGENT_SCHEMA, FAILURE_CODES, buildAgentEnvelope, describeAgentOutcome }
 
 const META = {
   bucket: 'wxid_test', bucketNote: '测试桶', scene: null,
-  elapsedMs: 12, quota: { used: 1, limit: 100, scope: 'process' as const }, channelActive: false,
+  elapsedMs: 12, quota: { used: 1, limit: 100, scope: 'process' as const },
+  channelActive: false, channelConfigured: true,
   shared: { memory: true, scenes: true, quota: false as const, queue: false as const },
 }
 
@@ -101,5 +102,6 @@ test('agent --dry-run --json 不提问也能给出桶/引擎/通道', () => {
   assert.equal(payload.schema, AGENT_SCHEMA)
   assert.equal(payload.dryRun, true)
   assert.ok(payload.bucket, '记忆桶必须解析出来')
+  assert.equal(typeof payload.channelConfigured, 'boolean', '要能判断"登没登录微信"（channelActive 恒 false）')
   assert.ok(['cloud', 'local', 'none'].includes(payload.engine))
 })

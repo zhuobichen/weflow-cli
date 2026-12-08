@@ -50,6 +50,7 @@ export function registerAgentCommands(program: Command): void {
           engineReady,
           engine: engine.local ? 'local' : (engine.key ? 'cloud' : 'none'),
           channelActive: entry.channelActive,
+          channelConfigured: entry.channelConfigured,
           configured: configService.isConfigured(),
           shared: { memory: true, scenes: true, quota: false, queue: false },
         }
@@ -60,7 +61,7 @@ export function registerAgentCommands(program: Command): void {
           console.log(chalk.gray(`  说明: ${bucketNote}`))
           console.log(`  场景: ${scene ?? '(默认)'}`)
           console.log(`  引擎: ${info.engine}${engineReady ? '' : chalk.red(' —— 未配置，先 config set deepseekApiKey')}`)
-          console.log(`  微信通道: ${entry.channelActive ? '可用' : '未登录（不影响 CLI）'}`)
+          console.log(`  微信通道: ${entry.channelConfigured ? '已配置 token（本进程不连它）' : '未登录（不影响 CLI）'}`)
           console.log(chalk.gray('  共享: 记忆与场景（磁盘文件）；配额与串行队列是本进程内的，每次 CLI 调用独立'))
         }
         if (!opts.json && !engineReady) process.exit(2)
@@ -109,6 +110,7 @@ export function registerAgentCommands(program: Command): void {
           // 配额是**本进程**的：CLI 每次调用都是新进程，不与微信守护进程共用计数器
           quota: { ...quota, scope: 'process' },
           channelActive: entry.channelActive,
+          channelConfigured: entry.channelConfigured,
           toolCalls: trace?.toolCalls,
           rounds: trace?.rounds,
           shared: { memory: true, scenes: true, quota: false, queue: false },

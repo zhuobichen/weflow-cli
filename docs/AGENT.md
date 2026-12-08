@@ -55,6 +55,10 @@ weflow-cli agent --dry-run                        # 只看记忆桶/引擎/通�
 所以"反复调 CLI 不受微信侧额度约束"是真的；信封里的 `quota.used` 是**本进程**用量，
 `quota.scope='process'` 与 `shared.quota=false` 把这件事写给下游看。
 
+另一个容易误读的字段：`channelActive` 在 CLI 里**恒为 `false`** —— 它问的是"本进程有没有接上微信通道"，
+而 CLI 根本不启动长轮询（那是 `assistant start` 的事）。要看"用户登没登录微信"，读 `channelConfigured`
+（与 `assistant status` 的 `messageChannelLoggedIn` 同源）。
+
 默认记忆桶按"微信白名单里唯一的那个人"解析，所以 `--dry-run` 会把它打印出来；`--user` 可显式改。
 
 设计上只加了一层壳，**没有第二套路由**：入口是 `AssistantService.ask()`，与面板走同一条路。

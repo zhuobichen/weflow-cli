@@ -20,7 +20,7 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 
 ## Unreleased
 
-- **新增 `weflow-cli agent`：在终端里跟助手对话。** 与微信**共享记忆与场景**（同一记忆桶时才是同一个大脑），但**配额与串行队列按进程独立**（`dailyCount` 是实例内存字段，CLI 每次新进程从 0 起算；信封用 `quota.scope='process'` 与 `shared.quota=false` 如实标出）；**不需要登录微信**，也不再只有面板一条本机入口。支持一次性提问、交互模式、`--json`（`weflow-agent/v1`，按 `status` 分支，**每个失败状态都带 `code`**）、`--trace`（摘要打到 stderr；工具参数按 PII 规则脱敏，但 **wxid 与本机路径不在脱敏范围内**）、`--dry-run`（只看记忆桶/引擎/通道，不提问）。实现只是一层壳：入口是 `AssistantService.ask()`，与面板同一条路，没有第二套路由。
+- **新增 `weflow-cli agent`：在终端里跟助手对话。** 与微信**共享记忆与场景**（同一记忆桶时才是同一个大脑），但**配额与串行队列按进程独立**（`dailyCount` 是实例内存字段，CLI 每次新进程从 0 起算；信封用 `quota.scope='process'` 与 `shared.quota=false` 如实标出）；**不需要登录微信**，也不再只有面板一条本机入口。支持一次性提问、交互模式、`--json`（`weflow-agent/v1`，按 `status` 分支，**每个失败状态都带 `code`**）、`--trace`（摘要打到 stderr；工具参数按 PII 规则脱敏，但 **wxid 与本机路径不在脱敏范围内**）、`--dry-run`（只看记忆桶/引擎/通道，不提问）；信封另带 `channelConfigured`（`channelActive` 在 CLI 里恒 false，因为本进程不起长轮询）。实现只是一层壳：入口是 `AssistantService.ask()`，与面板同一条路，没有第二套路由。
 
 ## 1.28.4
 
