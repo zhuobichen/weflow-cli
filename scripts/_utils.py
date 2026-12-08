@@ -187,7 +187,10 @@ class AIEngine:
         self.api_key = api_key
         self.base_url = base_url.rstrip('/')
         self.model = model
-        self.timeout = timeout
+        # **必须是正数**：`urlopen(timeout=None)` 等于没有超时，上游"接受连接但不回字节"
+        # 时会把调用方永久挂住（2026-12-08 实测：py-spy 上同一栈停留 >10 分钟，
+        # 整批日报因此卡死三次）。传 0/None 的一律落到默认值。
+        self.timeout = timeout if timeout and float(timeout) > 0 else 60
 
     def chat(self, prompt: str, max_tokens=2000) -> str:
         payload = json.dumps({

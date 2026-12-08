@@ -23,7 +23,7 @@ import re
 import time
 import urllib.request
 import base64
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor, as_completed, TimeoutError as FuturesTimeout
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
@@ -639,6 +639,48 @@ def classifier_plan(no_ai, classifier, deepseek_key, engine, needs_llm=True):
     return 'jev' if classifier in ('auto', 'jev') else 'llm'
 
 
+# 一批 AI 调用（分类 / 摘要）**总共**最多等多久（秒）。
+#
+# 为什么要一个总预算，而不只是 socket 超时：2026-12-08 实测，上游有连接"接受后一个字节
+# 都不回"，`urlopen(..., timeout=120)` 没兜住（py-spy 上同一个栈停留超过 10 分钟），
+# 而 `as_completed` / `pool.map` 没有超时参数时主线程会一直等；那天 1002 篇的日报
+# 因此卡了三次、每次都要人工介入。有了总预算，最坏情况是"超时的那批按失败处理"，
+# 日报照原兜底逻辑出得来，而不是整批挂住。
+AI_BATCH_BUDGET_S = float(os.environ.get('WEFLOW_AI_BATCH_BUDGET_S') or 900)
+
+
+def _run_bounded(fn, indices, workers, budget_s=None, label='AI'):
+    """并发跑 `fn(index)`，**总时长有上限**；超时的下标按"没拿到结果"返回 None。
+
+    返回 `{index: 结果或异常}`。与 `pool.map` 的区别只有一条：到点就走。
+    卡在网络上的 worker 线程本身会被弃置（Python 没有办法强杀线程），
+    但主线程不再被它拖住——这正是 2026-12-08 那次卡死缺的东西。
+    """
+    budget = AI_BATCH_BUDGET_S if budget_s is None else budget_s
+    results = {i: None for i in indices}
+    if not indices:
+        return results
+    started = time.time()
+    deadline = started + max(1.0, float(budget))
+    pool = ThreadPoolExecutor(max_workers=max(1, int(workers)))
+    try:
+        futures = {pool.submit(fn, i): i for i in indices}
+        try:
+            for future in as_completed(futures, timeout=max(0.5, deadline - time.time())):
+                index = futures[future]
+                try:
+                    results[index] = future.result(timeout=0)
+                except Exception as exc:      # noqa: BLE001 单篇炸了不拖整批
+                    results[index] = exc
+        except FuturesTimeout:
+            _left = sum(1 for v in results.values() if v is None)
+            print(f'  [WARN] {label} 超过总预算 {budget:.0f}s，剩余的 {_left} 篇按失败处理'
+                  f'（已等 {time.time() - started:.0f}s；想放宽就设 WEFLOW_AI_BATCH_BUDGET_S）')
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    return results
+
+
 def _classify_articles_parallel(articles, client, topics, workers=JEV_WORKERS):
     """把能分类的篇目一次性并发问完，返回 {下标: decision}。
 
@@ -663,13 +705,18 @@ def _classify_articles_parallel(articles, client, topics, workers=JEV_WORKERS):
     # 同一条失败折叠成一次输出（见 `_classify_with_jev`）：一天上百篇同一个原因失败时，
     # 逐篇刷同一行等于没说；但没见过的异常/消息仍然照打。
     noise = {'seen': set(), 'repeat': 0}
-    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-        futures = {
-            pool.submit(_classify_with_jev, client, title, body, topics, noise): index
-            for index, title, body in todo
-        }
-        for future in as_completed(futures):
-            decisions[futures[future]] = future.result()
+    by_index = {index: (title, body) for index, title, body in todo}
+
+    def ask(index):
+        title, body = by_index[index]
+        return _classify_with_jev(client, title, body, topics, noise)
+
+    # 有界等待：上游挂住时到点就走，没回来的篇目当"没判断"处理（调用方本就有兜底）。
+    raw = _run_bounded(ask, list(by_index), workers, label='分类')
+    for index, value in raw.items():
+        # **失败的篇目也要占着自己的键**（值 None）：主循环靠 key 判断"这一篇没问到"
+        # 才退回老路，丢键会让它把别人的判断当成自己的。
+        decisions[index] = None if (value is None or isinstance(value, Exception)) else value
 
     ok = sum(1 for value in decisions.values() if value)
     # 先报个数：并发之后逐篇日志没有意义了，但这三件事必须看得见。
@@ -821,9 +868,15 @@ def _summarise_articles_parallel(articles, engine, api_key, workers=SUMMARY_WORK
             time.sleep(0.3)
 
     started = time.time()
-    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-        for index, response, error in pool.map(one, jobs):
-            results[index] = (response, error)
+    # 有界等待：summary 是最容易被上游挂住的一段（2026-12-08 就是卡在这里）。
+    # 到点没回来的篇目记成"没拿到响应"，走调用方原有的兜底分支。
+    raw = _run_bounded(one, jobs, workers, label='摘要')
+    for index in jobs:
+        value = raw.get(index)
+        if isinstance(value, tuple) and len(value) == 3:
+            results[index] = (value[1], value[2])
+        else:
+            results[index] = (None, value)
 
     ok = sum(1 for response, _error in results if response is not None)
     # 与分类那段同一个形状：并发之后逐篇日志不再说明什么，但三件事必须看得见——

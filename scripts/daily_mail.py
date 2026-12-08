@@ -23,6 +23,7 @@ import re
 import smtplib
 import sys
 import tempfile
+import time
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from email.header import Header
 from email.mime.multipart import MIMEMultipart
@@ -562,6 +563,28 @@ def send(user, auth, to, subject, text_body, html_body):
         raise SystemExit(f'被拒收：{refused}')
 
 
+def mail_sent_marker(date: str, label: str = '') -> pathlib.Path:
+    """当天「已经成功发过信」的标记文件路径。
+
+    按 `label` 分开：`daily_task` 一天有两趟（中午 `--label noon` + 夜间无 label），
+    两封是**设计如此**，不能被同一条幂等标记堵掉。没有 label 的那趟用 `.mail_sent.json`。
+    """
+    suffix = f'-{label}' if label else ''
+    return _daily_root() / date / f'.mail_sent{suffix}.json'
+
+
+def read_mail_sent(date: str, label: str = '') -> dict:
+    """读过标记；没有/坏掉都返回空 dict（坏标记不能让发信被永久堵住）。"""
+    path = mail_sent_marker(date, label)
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+    except Exception:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 def main():
     ap = argparse.ArgumentParser(description='把某天的日报按主题整理成邮件并发送')
     ap.add_argument('--date', required=True, help='YYYY-MM-DD')
@@ -571,6 +594,8 @@ def main():
     ap.add_argument('--incremental', action='store_true',
                     help='只发送该日期尚未成功发送的文章；发送成功后记录内容指纹')
     ap.add_argument('--no-digest', action='store_true', help='不生成每主题的 AI 综述（省钱、更快）')
+    ap.add_argument('--force', action='store_true',
+                    help='即使今天已经成功发过，也再发一封（默认跳过，见 .mail_sent.json）')
     ap.add_argument('--dry-run', action='store_true', help='只渲染，不发送或更新已发送状态；配合 --incremental 时预览真实增量')
     args = ap.parse_args()
 
@@ -635,6 +660,20 @@ def main():
         ) + html_body
     user, auth = smtp_settings()
     to = args.to or str(cfg.get('dailyMailTo') or '') or user
+
+    # **同一天只发一次**（2026-12-08 教训）：那天为了修问题重跑了四五次，每次都会发信，
+    # 收件箱里堆了四封（其中一封的分类还是坏的）。成功发出后落一个标记，之后重跑默认跳过；
+    # 真要重发加 `--force`。标记放在当天产物目录里，跟这一天绑在一起。
+    sent_marker = mail_sent_marker(args.date, (args.label or '').strip())
+    # `--incremental` 是**故意一天发多趟**的（只发这趟新到的），所以它不受幂等标记约束；
+    # 一天两趟（noon + night）也是同理，靠 label 分开而不是靠标记堵。
+    if not args.force and not args.dry_run and not args.incremental:
+        prev = read_mail_sent(args.date, (args.label or '').strip())
+        if prev:
+            when = prev.get('sent_at') or '（时间未知）'
+            print(f'今天已经发过一封（{when}），跳过；要重发加 --force')
+            return
+
     print(f'收件人: {to}  主题: {subject}  正文字符: {len(text_body)}')
     if args.dry_run:
         out = _daily_root().parent / f'daily-mail-{args.date}.html'
@@ -645,6 +684,16 @@ def main():
                  incremental=args.incremental, state_path=state_path,
                  sent=sent, articles=mailed_articles)
     print(f'已发送到 {to}')
+    try:
+        sent_marker.parent.mkdir(parents=True, exist_ok=True)
+        sent_marker.write_text(json.dumps({
+            'sent_at': time.strftime('%Y-%m-%d %H:%M:%S'),
+            'to': to,
+            'subject': subject,
+            'articles': total,
+        }, ensure_ascii=False, indent=2), encoding='utf-8')
+    except OSError as exc:
+        print(f'  [WARN] 发信幂等标记没写下来（不影响已发出的邮件）：{exc}')
 
 
 if __name__ == '__main__':

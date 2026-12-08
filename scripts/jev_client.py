@@ -338,7 +338,9 @@ class JevClient:
             raise JevError('缺少 TypeSafe API key')
         self.api_key = api_key
         self.model = model
-        self.timeout = timeout
+        # **必须是正数**：`urlopen(timeout=None)` 等于没有超时，上游"接受连接但不回字节"
+        # 时分类阶段会永久挂住（2026-12-08 实测，py-spy 栈停在 _read_status）。
+        self.timeout = timeout if timeout and float(timeout) > 0 else 120
         # 最近一次响应里**实际服务的模型**（如 `jev-1.13.0`），不是请求的别名。
         self.last_model = None
 
