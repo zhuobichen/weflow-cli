@@ -14,8 +14,8 @@
  * 单一真相源：`capabilities --json` 从这里读，用户与脚本都能查询当前安装的版本。
  */
 export const AGENT_VERSION = {
-  version: '1.0.14',
-  released: '2026-12-04',
-  note: '修 search_chats 在"没建过会话卡片索引"的机器上必然失败（缺索引就自己建），'
-    + '并让脚本的结构化错误优先于"脚本退出码 N"（issue #20）。',
+  version: '1.0.15',
+  released: '2026-12-08',
+  note: '会话摘要改用与 get_messages 相同的解码路径（zstd 压缩正文不再被判成二进制）：'
+    + '此前 150 个会话里有 12 个（全是群）摘要显示「[内容无法显示]」，模型据此以为没有数据而放弃。',
 } as const

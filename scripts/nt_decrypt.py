@@ -1399,12 +1399,16 @@ def _summarise(row):
     if msg_type == 1:
         # 文本：`message_content` 与 `source` 里**哪个更像人话就用哪个**。
         # 只认 `message_content` 会踩到"这一列其实是二进制"的消息（见 `_looks_broken`）。
+        # **必须走 `_decode_content`**（与 `get_messages` 同一条解码路径）：
+        # 4.x 里普通文本的 `message_content` 也可能是 **zstd 压缩的 BLOB**（issue #12）。
+        # 这里原来自己写 `bytes.decode('utf-8', 'ignore')`，压缩正文会被解成乱码，
+        # 再被 `_looks_broken` 判成"二进制"→ 摘要显示 `[内容无法显示]`，
+        # 而同一个会话用 `messages` 却读得好好的（实测 150 个会话里 12 个中招，全是群）。
         candidates = []
         for value in (content_text, source_text):
-            if isinstance(value, bytes):
-                value = value.decode('utf-8', errors='ignore')
-            if isinstance(value, str) and value.strip():
-                candidates.append(value)
+            text = _decode_content(value)
+            if isinstance(text, str) and text.strip():
+                candidates.append(text)
         if not candidates:
             return last_time, ""
         best = min(candidates, key=lambda s: s.count('\ufffd') / max(1, len(s)))
