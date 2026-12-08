@@ -127,7 +127,7 @@ Grouped by what you want to do — jump to your own goal:
 | What you want to do | Command |
 | --- | --- |
 | Ask in plain language, every claim carries its source | `weflow-cli ask "what did I promise last month"` |
-| Talk to the assistant in your terminal (same memory as WeChat) | `weflow-cli agent "…"` · `agent --json --trace` |
+| Talk to the assistant in your terminal (shares memory with WeChat when the bucket matches) | `weflow-cli agent "…"` · `agent --json --trace` |
 | Plug into Claude Code and other MCP clients | `weflow-cli mcp-config` |
 
 `ask` is the natural-language shell over the rest: route → gather evidence → judge → compose → verify. **When it cannot decide, it says so** instead of filling the gap. In the default profile only your question leaves the machine (to pick a route); judging and composing happen locally, and `--profile offline` keeps even the question in.

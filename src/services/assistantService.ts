@@ -1844,9 +1844,18 @@ export class AssistantService {
   } {
     this.running = true
     this.logSink = onLog
-    // 记忆/场景读坏时要说出来：CLI 里同样不能让人面对一份"空记忆"而不知道为什么
-    if (this.memory.problem) onLog?.(`⚠ 记忆: ${this.memory.problem}`)
-    if (assistantScenes.problem) onLog?.(`⚠ 场景: ${assistantScenes.problem}`)
+    // 记忆/场景读坏时要说出来，并**记进审计轨迹**（`start()` 有这一步；CLI 入口也必须有，
+    // 否则"加载失败"只出现在一次性的终端输出里，事后查不到）
+    if (this.memory.problem) {
+      appendLog(`[记忆] ${this.memory.problem}`)
+      privacyGate.audit('MEMORY_LOAD_ISSUE', 0, this.memory.problem.slice(0, 80))
+      onLog?.(`⚠ 记忆: ${this.memory.problem}`)
+    }
+    if (assistantScenes.problem) {
+      appendLog(`[场景] ${assistantScenes.problem}`)
+      privacyGate.audit('SCENES_LOAD_ISSUE', 0, assistantScenes.problem.slice(0, 80))
+      onLog?.(`⚠ 场景: ${assistantScenes.problem}`)
+    }
     const bucket = resolvePanelUserId({
       whitelist: configService.get('assistantWhitelist'),
       configured: configService.get('assistantPanelUser'),

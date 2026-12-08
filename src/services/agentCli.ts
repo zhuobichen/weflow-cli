@@ -18,13 +18,22 @@ export interface AgentTurnMeta {
   scene: string | null
   /** 这一轮花了多久 */
   elapsedMs: number
-  /** 今日配额余量（内存态，重启归零） */
-  quota: { used: number; limit: number }
+  /**
+   * 本进程内的配额用量。
+   *
+   * **口径必须说清**：`dailyCount` 是 `AssistantService` 的实例字段（纯内存、不落盘），
+   * 而 `agent` 每次都是一条新进程、一个新实例 —— 所以它**不与微信守护进程共用计数器**，
+   * 每次 CLI 调用都从 0 起算。真正跨进程共享的只有记忆与场景（经磁盘文件）。
+   * 2026-12-08 审核正是拿这条打脸的：原稿写"与微信共用配额"是错误承诺。
+   */
+  quota: { used: number; limit: number; scope: 'process' }
   /** 微信通道现在是否可用（CLI 不依赖它，但下游要能判断） */
   channelActive: boolean
   /** 工具调用次数与轮数（成功时才填） */
   toolCalls?: number
   rounds?: number
+  /** 哪些状态是跨进程共享的。**配额与串行队列不是**（见 `quota` 的注释） */
+  shared: { memory: boolean; scenes: boolean; quota: false; queue: false }
 }
 
 export interface AgentEnvelope {
@@ -37,10 +46,28 @@ export interface AgentEnvelope {
   bucketNote: string
   scene: string | null
   elapsedMs: number
-  quota: { used: number; limit: number }
+  quota: { used: number; limit: number; scope: 'process' }
   channelActive: boolean
   toolCalls?: number
   rounds?: number
+  shared: { memory: boolean; scenes: boolean; quota: false; queue: false }
+  /** 失败时的稳定分支键（与 `status` 一一对应；`replied` 没有 code） */
+  code?: string
+}
+
+/**
+ * 失败状态 → `code`。
+ *
+ * 契约要求"失败信封必须有 `code`"（docs/DOWNSTREAM.md §4）—— 这条在 2026-12-08 审核里被抓到：
+ * `agentCli` 用计算式 `success: outcome.status === 'replied'`，字面扫描的守卫扫不到它，
+ * 于是五个失败分支都只有 `error` 没有 `code`。现在按 status 一一映射，并由单测钉住。
+ */
+export const FAILURE_CODES: Record<Exclude<TurnOutcome['status'], 'replied'>, string> = {
+  'quota-exceeded': 'QUOTA_EXCEEDED',
+  'denied': 'ACCESS_DENIED',
+  'ignored': 'IGNORED',
+  'not-running': 'NOT_RUNNING',
+  'error': 'TURN_FAILED',
 }
 
 /**
@@ -66,20 +93,25 @@ export function buildAgentEnvelope(outcome: TurnOutcome, meta: AgentTurnMeta): A
     channelActive: meta.channelActive,
     toolCalls: meta.toolCalls,
     rounds: meta.rounds,
+    shared: meta.shared,
   }
   switch (outcome.status) {
     case 'replied':
       return { ...base, reply: outcome.text }
     case 'quota-exceeded':
-      return { ...base, reply: outcome.text, error: '今日额度已用完（CLI 与微信共用同一个计数器）' }
+      return {
+        ...base, code: FAILURE_CODES['quota-exceeded'],
+        reply: outcome.text,
+        error: '本进程内额度已用完（CLI 每次调用是独立进程，不与微信守护进程共用计数器）',
+      }
     case 'denied':
-      return { ...base, error: `被访问控制拒绝：${outcome.reason}` }
+      return { ...base, code: FAILURE_CODES.denied, error: `被访问控制拒绝：${outcome.reason}` }
     case 'ignored':
-      return { ...base, error: `这一条被忽略：${outcome.reason}` }
+      return { ...base, code: FAILURE_CODES.ignored, error: `这一条被忽略：${outcome.reason}` }
     case 'not-running':
-      return { ...base, error: '助手没有进入运行态（prepareCliEntry 没被调用？）' }
+      return { ...base, code: FAILURE_CODES['not-running'], error: '助手没有进入运行态（prepareCliEntry 没被调用？）' }
     case 'error':
-      return { ...base, error: outcome.message }
+      return { ...base, code: FAILURE_CODES.error, error: outcome.message }
   }
 }
 

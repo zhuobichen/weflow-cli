@@ -20,7 +20,7 @@ import { resolveEngineConfig } from '../../src/services/assistantEngine.js'
 export function registerAgentCommands(program: Command): void {
   program
     .command('agent [message]')
-    .description('在终端里跟助手对话（与微信里同一个记忆桶/场景/配额）；不给 message 进交互模式')
+    .description('在终端里跟助手对话（记忆/场景与微信共享，同桶时才是同一个大脑；配额与队列按进程独立）；不给 message 进交互模式')
     .option('--json', '输出 JSON 格式（weflow-agent/v1）')
     .option('--trace', '把这一轮怎么走的打到 stderr（判断层 → 工具 → 答复）')
     .option('--scene <id>', '本次使用指定场景（不传则用会话默认场景）')
@@ -51,6 +51,7 @@ export function registerAgentCommands(program: Command): void {
           engine: engine.local ? 'local' : (engine.key ? 'cloud' : 'none'),
           channelActive: entry.channelActive,
           configured: configService.isConfigured(),
+          shared: { memory: true, scenes: true, quota: false, queue: false },
         }
         if (opts.json) console.log(JSON.stringify(info, null, 2))
         else {
@@ -60,6 +61,7 @@ export function registerAgentCommands(program: Command): void {
           console.log(`  场景: ${scene ?? '(默认)'}`)
           console.log(`  引擎: ${info.engine}${engineReady ? '' : chalk.red(' —— 未配置，先 config set deepseekApiKey')}`)
           console.log(`  微信通道: ${entry.channelActive ? '可用' : '未登录（不影响 CLI）'}`)
+          console.log(chalk.gray('  共享: 记忆与场景（磁盘文件）；配额与串行队列是本进程内的，每次 CLI 调用独立'))
         }
         if (!opts.json && !engineReady) process.exit(2)
         return
@@ -101,15 +103,19 @@ export function registerAgentCommands(program: Command): void {
         const outcome = await service.ask(bucket, text, (line) => logs.push(line), scene ?? undefined)
         const elapsedMs = Date.now() - started
         const trace = service.recentTrace(bucket)
+        const quota = service.quotaState()
         const envelope = buildAgentEnvelope(outcome, {
           bucket, bucketNote, scene, elapsedMs,
-          quota: service.quotaState(),
+          // 配额是**本进程**的：CLI 每次调用都是新进程，不与微信守护进程共用计数器
+          quota: { ...quota, scope: 'process' },
           channelActive: entry.channelActive,
           toolCalls: trace?.toolCalls,
           rounds: trace?.rounds,
+          shared: { memory: true, scenes: true, quota: false, queue: false },
         })
         if (opts.json) {
-          console.log(JSON.stringify(envelope, null, 2))
+          // 交互模式下一行一个 JSON（NDJSON）：多轮拼接的美化 JSON 下游解析不了
+          console.log(JSON.stringify(envelope))
         } else {
           console.log(describeAgentOutcome(outcome))
         }
@@ -130,6 +136,8 @@ export function registerAgentCommands(program: Command): void {
         console.log(chalk.gray('  输入问题回车发送；`exit` 退出（Ctrl+D 同）\n'))
       }
       const rl = readline.createInterface({ input: process.stdin, output: process.stdout, prompt: '> ' })
+      // Ctrl+C 干净退出：不捕获的话 TTY 下也能退，但某些管道/终端组合会留一个悬空的 readline
+      rl.on('SIGINT', () => { rl.close(); process.exit(0) })
       if (!opts.json) rl.prompt()
       for await (const line of rl) {
         const text = String(line).trim()

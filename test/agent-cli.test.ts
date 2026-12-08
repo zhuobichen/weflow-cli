@@ -11,11 +11,12 @@ import { spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { AGENT_SCHEMA, buildAgentEnvelope, describeAgentOutcome } from '../src/services/agentCli.js'
+import { AGENT_SCHEMA, FAILURE_CODES, buildAgentEnvelope, describeAgentOutcome } from '../src/services/agentCli.js'
 
 const META = {
   bucket: 'wxid_test', bucketNote: '测试桶', scene: null,
-  elapsedMs: 12, quota: { used: 1, limit: 100 }, channelActive: false,
+  elapsedMs: 12, quota: { used: 1, limit: 100, scope: 'process' as const }, channelActive: false,
+  shared: { memory: true, scenes: true, quota: false as const, queue: false as const },
 }
 
 test('replied → success=true，reply 原样带出', () => {
@@ -32,7 +33,29 @@ test('quota-exceeded 不是 success，但也不当异常吞掉（reply 保留额
   assert.equal(env.success, false)
   assert.equal(env.status, 'quota-exceeded')
   assert.equal(env.reply, '今日额度已用完')
-  assert.match(String(env.error), /额度/)
+  assert.equal(env.code, 'QUOTA_EXCEEDED')
+  assert.match(String(env.error), /本进程/)
+})
+
+test('每个失败 status 都带 code（契约要求，审核 P1）', () => {
+  const cases = [
+    { status: 'quota-exceeded', text: 'x' }, { status: 'denied', reason: 'r' },
+    { status: 'ignored', reason: 'r' }, { status: 'not-running' },
+    { status: 'error', message: 'm' },
+  ] as const
+  for (const outcome of cases) {
+    const env = buildAgentEnvelope(outcome, META)
+    assert.equal(env.code, FAILURE_CODES[outcome.status],
+      `${outcome.status} 的 code 不对或缺失（下游按 code 分支）`)
+  }
+  assert.equal(buildAgentEnvelope({ status: 'replied', text: 'ok' }, META).code, undefined,
+    'replied 不该有 code')
+})
+
+test('信封如实标注哪些状态是跨进程共享的：配额与队列不是（审核 P1）', () => {
+  const env = buildAgentEnvelope({ status: 'replied', text: 'ok' }, META)
+  assert.deepEqual(env.shared, { memory: true, scenes: true, quota: false, queue: false })
+  assert.equal(env.quota.scope, 'process')
 })
 
 test('denied / ignored / not-running / error 各自带得走的原因', () => {

@@ -127,7 +127,7 @@ weflow-cli sessions
 | 你想做的事 | 命令 |
 | --- | --- |
 | 用自然语言问，每条结论挂原话 | `weflow-cli ask "上个月我答应过谁什么"` |
-| 在终端里跟助手对话（与微信同一个记忆） | `weflow-cli agent "…"` · `agent --json --trace` |
+| 在终端里跟助手对话（记忆与微信共享，同桶时） | `weflow-cli agent "…"` · `agent --json --trace` |
 | 接进 Claude Code 等 MCP 客户端 | `weflow-cli mcp-config` |
 
 `ask` 是这些命令的问答外壳：路由 → 取证据 → 判定 → 组句 → 校验。**判不了就写「看不清」**，没实现的路由直接说没实现，不凑答案。默认档位只有你的问题会出网（用于选路由），判定与组句都在本机；`--profile offline` 连问题也不出去。

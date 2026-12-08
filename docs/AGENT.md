@@ -43,15 +43,32 @@ weflow-cli agent "..." --json --trace             # 结构化输出 + 看这一�
 weflow-cli agent --dry-run                        # 只看记忆桶/引擎/通道，不提问
 ```
 
-**它跟微信里是同一个助手**：同一条串行队列、同一份记忆（`bucket` 相同时）、同一套场景与配额。
+**共享边界要说清**（2026-12-08 审核纠正过一处失实）：
+
+| 东西 | 是否跨进程共享 | 为什么 |
+| --- | --- | --- |
+| 记忆（`bucket` 相同时） | ✅ 共享 | 落在磁盘文件里 |
+| 场景 | ✅ 共享 | 同上 |
+| 每日配额计数 | ❌ **不共享** | `dailyCount` 是服务实例的内存字段；CLI 每次是新进程，从 0 起算 |
+| 串行队列 | ❌ **不共享** | 同上（只在单个进程内保证不并发交错） |
+
+所以"反复调 CLI 不受微信侧额度约束"是真的；信封里的 `quota.used` 是**本进程**用量，
+`quota.scope='process'` 与 `shared.quota=false` 把这件事写给下游看。
+
 默认记忆桶按"微信白名单里唯一的那个人"解析，所以 `--dry-run` 会把它打印出来；`--user` 可显式改。
 
 设计上只加了一层壳，**没有第二套路由**：入口是 `AssistantService.ask()`，与面板走同一条路。
 它也不起微信长轮询、不起面板端点，所以**没登录微信时仍然可用**（只读本地库）。
 
-输出契约：`--json` 给 `weflow-agent/v1`（`status` 是 `replied` / `quota-exceeded` / `denied` /
-`ignored` / `not-running` / `error`，下游按 `status` 分支）；`--trace` 只打摘要到 stderr，
-**不带 `userId` 与本机路径**。
+输出契约：`--json` 给 `weflow-agent/v1`。`status` 是 `replied` / `quota-exceeded` / `denied` /
+`ignored` / `not-running` / `error`，下游按 `status` 分支；**每个失败状态都带 `code`**
+（`QUOTA_EXCEEDED` / `ACCESS_DENIED` / `IGNORED` / `NOT_RUNNING` / `TURN_FAILED`）。
+交互模式下 `--json` 是**一行一个对象（NDJSON）**；批量脚本请用带 message 的一次性模式。
+
+`--trace` 打到 **stderr**：头部只有 `rounds/tools/stop/elapsedMs`，不含 `userId`。
+但**工具参数**按隐私档位的 PII 规则脱敏（电话/证件/卡号/邮箱/密钥/URL），
+**wxid 与本机路径不在脱敏范围内** —— 它们会随 `get_messages(contact=…)` 这类参数出现在你自己的终端里
+（与微信里那条「轨迹」同口径）。这是本机 stderr，不出网；但别把 `--trace` 的输出贴到公开场合。
 
 ## 工具清单
 
