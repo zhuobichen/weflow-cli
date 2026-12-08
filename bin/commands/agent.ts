@@ -125,8 +125,21 @@ export function registerAgentCommands(program: Command): void {
         return outcome
       }
 
-      if (message) {
-        const outcome = await askOnce(String(message))
+      // 给了参数就按一次性处理 —— **包括空串**：`agent ""` 想表达"我问了句空的"，
+      // 而不是"没给参数，进交互模式"（那会静默等 stdin，看起来像卡住）。
+      const asked = message === undefined ? undefined : String(message).trim()
+      if (asked !== undefined && asked === '') {
+        const payload = {
+          schema: AGENT_SCHEMA, success: false, code: 'BAD_ARGUMENT', status: 'error',
+          error: '问题不能为空：给一句话，或直接运行 `weflow-cli agent` 进交互模式',
+          bucket, bucketNote, scene,
+        }
+        if (opts.json) console.log(JSON.stringify(payload))
+        else console.log(chalk.red(`✗ ${payload.error}`))
+        process.exit(1)
+      }
+      if (asked) {
+        const outcome = await askOnce(asked)
         if (!opts.json && outcome.status === 'replied') return
         process.exit(outcome.status === 'replied' ? 0 : 1)
       }

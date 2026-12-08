@@ -20,6 +20,10 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 
 ## Unreleased
 
+- **实机测试抓到的两处「接受但不生效」（2026-12-08）。** ① `weflow-cli agent ""` 原来会把空串当「没给参数」而进交互模式，管道下静默退出；现在明确 `BAD_ARGUMENT`。② `get_messages` 的 `since=最近` 这类**给了但解析不出来**的时间参数，原来被当成「没给」而退化成「最近 N 条」，现在回一句「时间看不懂：… 收到的 since="最近"」（EXP-013 同类；真没给/给空串仍走老行为）。
+
+## Unreleased
+
 - **新增 `weflow-cli agent`：在终端里跟助手对话。** 与微信**共享记忆与场景**（同一记忆桶时才是同一个大脑），但**配额与串行队列按进程独立**（`dailyCount` 是实例内存字段，CLI 每次新进程从 0 起算；信封用 `quota.scope='process'` 与 `shared.quota=false` 如实标出）；**不需要登录微信**，也不再只有面板一条本机入口。支持一次性提问、交互模式、`--json`（`weflow-agent/v1`，按 `status` 分支，**每个失败状态都带 `code`**）、`--trace`（摘要打到 stderr；工具参数按 PII 规则脱敏，但 **wxid 与本机路径不在脱敏范围内**）、`--dry-run`（只看记忆桶/引擎/通道，不提问）；信封另带 `channelConfigured`（`channelActive` 在 CLI 里恒 false，因为本进程不起长轮询）。实现只是一层壳：入口是 `AssistantService.ask()`，与面板同一条路，没有第二套路由。
 
 - **路由回退时提前告诉模型「这条要查数据」。** 判断层判出「要查本机数据」、但快路径能力表里没有对应能力时

@@ -133,3 +133,52 @@ export function coerceToolArgs(toolName: string, args: Record<string, any>): Rec
 export function resetToolArgsIndexForTest(): void {
   schemaIndex = null
 }
+
+/** `since`/`until` 的解析结果：要么是时间窗，要么是一句"看不懂"的原话。 */
+export type TimeWindow =
+  | { ok: true; from: number | undefined; to: number | undefined }
+  | { ok: false; message: string }
+
+/**
+ * 解析 `get_messages` 的时间参数。
+ *
+ * **给了但解析不出来不能当没给**（EXP-013「接受但不生效」）：实测模型会传 `since=最近`，
+ * `resolveSince` 对它是 `undefined`，若静默放过就退化成"最近 N 条"——用户问"最近的聊天"
+ * 拿到最近 20 条，界面上看不出任何异常。宁可让它看见一句"时间看不懂"。
+ *
+ * 放在这一层而不是 `assistantTools` 的 `case` 里：后者有"只许变小"的行数守卫。
+ */
+export function resolveTimeWindow(
+  args: Record<string, unknown>,
+  resolve: { since: (v: unknown) => number | undefined; until: (v: unknown) => number | undefined },
+): TimeWindow {
+  const givenSince = args.since !== undefined && String(args.since).trim() !== ''
+  const givenUntil = args.until !== undefined && String(args.until).trim() !== ''
+  let from: number | undefined
+  let to: number | undefined
+  try {
+    from = resolve.since(args.since)
+    to = resolve.until(args.until)
+  } catch {
+    return {
+      ok: false,
+      message: '(时间看不懂：since/until 可以写 2026-09-16 或 3d / 2w / 12h；收到的是'
+        + ` since=${JSON.stringify(args.since)} until=${JSON.stringify(args.until)})`,
+    }
+  }
+  if (givenSince && from === undefined) {
+    return {
+      ok: false,
+      message: '(时间看不懂：since/until 可以写 2026-09-16 或 3d / 2w / 12h；'
+        + `收到的 since=${JSON.stringify(args.since)}）`,
+    }
+  }
+  if (givenUntil && to === undefined) {
+    return {
+      ok: false,
+      message: '(时间看不懂：since/until 可以写 2026-09-16 或 3d / 2w / 12h；'
+        + `收到的 until=${JSON.stringify(args.until)}）`,
+    }
+  }
+  return { ok: true, from, to }
+}
