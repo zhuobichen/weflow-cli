@@ -11,7 +11,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 const {
-  decideRoute, buildRouteRequest, FAST_ROUTE_CAPABILITIES, NO_CAPABILITY,
+  decideRoute, buildRouteRequest, routeHint, FAST_ROUTE_CAPABILITIES, NO_CAPABILITY,
   MIN_CONFIDENCE, MIN_NEEDS_TOOL,
 } = await import('../src/services/assistantRouter.js')
 
@@ -175,4 +175,25 @@ test('每个能力的参数都是封闭集或空', () => {
       assert.equal(typeof value, 'string')
     }
   }
+})
+
+test('routeHint：只说"要查"和"先调工具"，不复述问题、不给答案', () => {
+  const hint = routeHint(0.62)
+  assert.match(hint, /需要查本机数据/)
+  assert.match(hint, /needs_tool=0\.62/)
+  assert.match(hint, /先调用合适的工具/)
+  // 提示只由概率生成（签名只有 number），不接收用户文本 —— 这是它不会污染上下文的根据
+  assert.doesNotMatch(hint, /老表亲戚群/, '提示里不该出现具体问题内容（会污染上下文）')
+  assert.ok(hint.length < 200, '提示要短：它是路由旁白，不是新指令')
+})
+
+test('RouteDecision.kind 说清"为什么回退"（程序分支用，不是给人读的那句）', async () => {
+  const noCap = await decide(answer(0.9, NO_CAPABILITY, 0.9))
+  assert.equal(noCap.kind, 'no-capability', '判断层要查但快路径没这能力')
+  const lowConf = await decide(answer(0.9, 'weread_shelf', 0.1))
+  assert.equal(lowConf.kind, 'low-confidence')
+  const noNeed = await decide(answer(0.1, NO_CAPABILITY, 0.1))
+  assert.equal(noNeed.kind, 'no-need')
+  const routed = await decide(answer(0.9, 'get_stats', 0.95))
+  assert.equal(routed.kind, 'routed')
 })

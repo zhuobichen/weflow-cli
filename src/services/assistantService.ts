@@ -8,7 +8,7 @@
  *     └─ 隐私关卡: 工具结果脱敏后才出境到云端 LLM (本地引擎则完全不出境)
  */
 import { WechatMessageService } from './wechatMessageService.js'
-import { decideRoute, MIN_NEEDS_TOOL, type FastRouteMode, type RouteCapability } from './assistantRouter.js'
+import { decideRoute, routeHint, MIN_NEEDS_TOOL, type FastRouteMode, type RouteCapability } from './assistantRouter.js'
 import { decideMultiTools } from './assistantJevMulti.js'
 import { routeByIntent, routeWithArgs, routeParts, isFollowUp, type IntentHit }
   from './assistantIntent.js'
@@ -557,6 +557,8 @@ export class AssistantService {
   private firstRunHintShown = false
   /** 最近一次路由认为「这条消息需要查本机数据」的概率（0 = 没问过） */
   private lastNeedsLocalData = 0
+  /** 快路径回退但"要查数据"时留给模型的一句提示（runTurn 里取走并插进 messages，仅本轮） */
+  private routeHintText?: string
   /** 本轮 Jev 多工具保底判断建议的工具（D-191）。空 = 没建议或没开 */
   private turnJevSuggested: string[] = []
   /** Jev 概率最高的那个工具——回炉时用 tool_choice 精确指定它，避免模型在多工具里挑错（D-212） */
@@ -1121,6 +1123,13 @@ export class AssistantService {
    *  返回派发了几个工具（0 = 回退）。**任何不确定都回退**，而回退就是原样跑循环——不是
    *  「另一个更差的兜底」。`log` 模式下只算不派发，用来在真实流量上观察它本来会怎么走。
    */
+  /** 取走本轮的路由提示（读一次就清空，避免泄漏到下一轮） */
+  private takeRouteHint(): string | undefined {
+    const hint = this.routeHintText
+    this.routeHintText = undefined
+    return hint
+  }
+
   private async maybeFastRoute(userId: string, text: string, messages: ApiMessage[],
                                trace: TurnTrace): Promise<number> {
     const mode = this.fastRouteMode()
@@ -1137,6 +1146,14 @@ export class AssistantService {
 
     this.lastNeedsLocalData = decision.needsTool
     if (!decision.capability) {
+      // 判断层要查数据、但快路径没得派发（要带参数的能力不在表里）：**先给模型一句话**，
+      // 别让它第一轮凭印象答完再被守卫顶回去（那样多花一整轮 LLM）
+      // 只有"要查数据但快路径没这能力"才提前提示。**拿不准 / 判断层不可用必须与基线逐字一致**
+      // （`test/assistant-fastroute.test.ts` 钉着这条），所以按 `kind` 分支，不按概率猜。
+      // 'log' 是"只记、行为一个字不改"的灰度档，那一档也不插。
+      if (mode === 'on' && decision.kind === 'no-capability' && decision.needsTool >= MIN_NEEDS_TOOL) {
+        this.routeHintText = routeHint(decision.needsTool)
+      }
       appendLog(`[快路径] 回退: ${decision.reason}`)
       privacyGate.audit('FASTROUTE_SKIP', 0, decision.reason.slice(0, 120))
       trace.steps.push({ kind: 'route', detail: `判断层: ${decision.reason}` })
@@ -1205,6 +1222,7 @@ export class AssistantService {
     // 每轮清零：`lastNeedsLocalData` 由这一轮的判断层/词法路径各自写。**不清零就会漏到下一轮**
     // ——词法路径把它设成 1 之后，下一句纯闲聊（"今天天气不错"）会带着上一轮的信号被守卫顶一次。
     this.lastNeedsLocalData = 0
+    this.routeHintText = undefined
     this.turnJevSuggested = []
     this.turnJevTop = ''
     this.turnToolText = []
@@ -1366,6 +1384,12 @@ export class AssistantService {
     try {
       toolCalls += await this.maybeLexiconRoute(userId, t, messages, trace)
       toolCalls += await this.maybeFastRoute(userId, t, messages, trace)
+      const preHint = this.takeRouteHint()
+      if (preHint && toolCalls === 0) {
+        messages.push({ role: 'system', content: preHint })
+        trace.steps.push({ kind: 'note', detail: '路由提示：判断层要查本机数据，已预先告诉模型先调工具' })
+        privacyGate.audit('ROUTE_PREHINT', 0, preHint.slice(0, 60))
+      }
       const jevHint = await this.maybeJevDoubleCheck(userId, t, trace)
       if (jevHint) messages.push({ role: 'system', content: jevHint })
       const first = await this.runReactLoop(userId, messages, trace)

@@ -55,6 +55,21 @@ export const FAST_ROUTE_CAPABILITIES: RouteCapability[] = [
     when: '用户问已经完成的事' },
 ]
 
+/**
+ * 判断层说"要查本机数据"、但快路径表里没有对应能力时，给模型的一句**预先提示**。
+ *
+ * 为什么要有它：没有这句话时，模型常常第一轮直接答（凭印象），然后被 `needs-local-data`
+ * 守卫顶回去重跑一轮 —— 实测「某群最近在聊什么」是 rounds=3（答 → 顶回 → 调工具 → 答）。
+ * 事先说一句就能省掉那一整轮 LLM（约 1 秒），而且不改变"查得到才说"的语义：
+ * 它只是**先说清要查**，不告诉模型答案。
+ */
+export function routeHint(needsTool: number): string {
+  return `【路由提示】判断层认为这条消息需要查本机数据（needs_tool=${needsTool.toFixed(2)}），`
+    + '但快路径没有匹配的能力（通常因为要指定某个群/某个人/某个关键词）。'
+    + '请先调用合适的工具取真实数据再作答，参数从用户的问题里取；'
+    + '一个工具都没调就下结论，回答会被判为无依据。'
+}
+
 /** 两次概率都过线才算路由成功；改这两个数等于改行为，测试会盯着 */
 export const MIN_NEEDS_TOOL = 0.5
 export const MIN_CONFIDENCE = 0.6
@@ -87,6 +102,12 @@ export function buildRouteRequest(message: string, capabilities = FAST_ROUTE_CAP
 export interface RouteDecision {
   /** 定下来的能力；null 表示回退到正常循环 */
   capability: RouteCapability | null
+  /**
+   * 回退/路由的**种类**。`reason` 是给人看的一句话，`kind` 是给程序分支用的 ——
+   * 调用方要区分"判断层要查但没这能力"（可以提前提示模型先调工具）与
+   * "判断层拿不准/不可用"（必须与基线一模一样，不许插任何东西）。
+   */
+  kind: 'routed' | 'no-need' | 'no-capability' | 'low-confidence' | 'judge-unavailable'
   needsTool: number
   confidence: number
   /** 实际服务我们的判断模型版本（来自 decide.py 的返回），落进日志 */
@@ -143,27 +164,28 @@ export async function decideRoute(message: string, options: RouterOptions = {}):
   const minConfidence = options.minConfidence ?? MIN_CONFIDENCE
   const run = options.runDecide ?? runDecideViaPython
 
-  const fallback = (reason: string, needsTool = 0, confidence = 0, model = ''): RouteDecision =>
-    ({ capability: null, needsTool, confidence, model, reason })
+  const fallback = (reason: string, kind: RouteDecision['kind'], needsTool = 0,
+                    confidence = 0, model = ''): RouteDecision =>
+    ({ capability: null, kind, needsTool, confidence, model, reason })
 
   let response: any
   try {
     response = await run(buildRouteRequest(message, capabilities))
   } catch (error: any) {
-    return fallback(`判断层不可用: ${error?.message?.slice(0, 120) ?? error}`)
+    return fallback(`判断层不可用: ${error?.message?.slice(0, 120) ?? error}`, 'judge-unavailable')
   }
   if (!response || response.success === false) {
-    return fallback(`判断层返回失败: ${String(response?.error ?? '未知').slice(0, 120)}`)
+    return fallback(`判断层返回失败: ${String(response?.error ?? '未知').slice(0, 120)}`, 'judge-unavailable')
   }
 
   const answers = response.answers ?? {}
   const model = String(response.model ?? '')
   const needsTool = asProbability(answers.needs_local_data?.noul)
   if (needsTool === null) {
-    return fallback('判断层没给出「要不要查本机数据」的概率', 0, 0, model)
+    return fallback('判断层没给出「要不要查本机数据」的概率', 'judge-unavailable', 0, 0, model)
   }
   if (needsTool < minNeedsTool) {
-    return fallback(`不需要查本机数据 (${needsTool.toFixed(2)})`, needsTool, 0, model)
+    return fallback(`不需要查本机数据 (${needsTool.toFixed(2)})`, 'no-need', needsTool, 0, model)
   }
 
   const capabilityAnswer = answers.capability ?? {}
@@ -177,18 +199,21 @@ export async function decideRoute(message: string, options: RouterOptions = {}):
     return fallback(
       `判断层要查本机数据（needs_tool=${needsTool.toFixed(2)}），但没在快路径能力表里挑中`
       + `（choice=${picked || '空'} ${confidence.toFixed(2)}），回退到工具循环`,
-      needsTool, confidence, model)
+      'no-capability', needsTool, confidence, model)
   }
   const capability = capabilities.find(item => item.name === picked)
   if (!capability) {
     // 能力表是封闭的：出现陌生名字说明契约变了，回退而不是猜
-    return fallback(`判断层给了一个不在能力表里的名字: ${picked}`, needsTool, confidence, model)
+    return fallback(`判断层给了一个不在能力表里的名字: ${picked}`, 'judge-unavailable',
+      needsTool, confidence, model)
   }
   if (confidence < minConfidence) {
-    return fallback(`路由置信度不足 (${confidence.toFixed(2)} < ${minConfidence})`, needsTool, confidence, model)
+    return fallback(`路由置信度不足 (${confidence.toFixed(2)} < ${minConfidence})`, 'low-confidence',
+      needsTool, confidence, model)
   }
   return {
     capability,
+    kind: 'routed',
     needsTool,
     confidence,
     model,

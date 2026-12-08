@@ -22,6 +22,12 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 
 - **新增 `weflow-cli agent`：在终端里跟助手对话。** 与微信**共享记忆与场景**（同一记忆桶时才是同一个大脑），但**配额与串行队列按进程独立**（`dailyCount` 是实例内存字段，CLI 每次新进程从 0 起算；信封用 `quota.scope='process'` 与 `shared.quota=false` 如实标出）；**不需要登录微信**，也不再只有面板一条本机入口。支持一次性提问、交互模式、`--json`（`weflow-agent/v1`，按 `status` 分支，**每个失败状态都带 `code`**）、`--trace`（摘要打到 stderr；工具参数按 PII 规则脱敏，但 **wxid 与本机路径不在脱敏范围内**）、`--dry-run`（只看记忆桶/引擎/通道，不提问）；信封另带 `channelConfigured`（`channelActive` 在 CLI 里恒 false，因为本进程不起长轮询）。实现只是一层壳：入口是 `AssistantService.ask()`，与面板同一条路，没有第二套路由。
 
+- **路由回退时提前告诉模型「这条要查数据」。** 判断层判出「要查本机数据」、但快路径能力表里没有对应能力时
+  （通常因为要指定某个群/某个人/某个关键词），以前模型会先凭印象答一轮、再被 `needs-local-data` 守卫
+  顶回去重跑 —— 实测「某群最近在聊什么」是 `rounds=3`。现在在进循环前插一句路由提示（只由概率生成、
+  不含用户原文），实测降到 `rounds=2`，答案不变。提示按 `RouteDecision.kind === 'no-capability'` 触发：
+  「判断层拿不准 / 不可用」这两类回退仍与基线逐字一致，灰度档 `log` 也不插。
+
 ## 1.28.4
 
 > 验证过的微信：沿用上一版（本版只调兜底的两个门槛，不涉及微信数据读取）。
