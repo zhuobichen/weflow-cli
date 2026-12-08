@@ -117,14 +117,25 @@ exit 1 / 其它 → 失败；读信封的 code 决定重试、换参数、还是
 
 以下项目在代码里明确引用本项目（2026-12-07 调研，方法见 `output/review/DOWNSTREAM-20261207.md`）：
 
-| 项目 | 对接方式 |
-| --- | --- |
-| `sourcepro5/WeChatAgent` | 内置组件（`components/weflow-cli/`） |
-| `863401402/she-love-me` | 脚本调用导出（`scripts/convert_weflow_cli.py`） |
-| `DLBorjigin/zanmenliaotian-ai-exporter` | Skill 引用 |
-| `my12yyds/WeChatGirl` | 引用 |
-| `Gusion1017/WXBOT` | 引用 |
-| `zakir300408/wechat-bridge` | npm 依赖（钉 `1.21.15`） |
-| `yyh15157963259-bit/dsh-WeChat` | 引用 |
+| 项目 | ★ | 对接方式 | 备注 |
+| --- | --- | --- | --- |
+| `sourcepro5/WeChatAgent` | 2,358 | 内置组件（`components/weflow-cli/`） | 也依赖 npm 包 |
+| `863401402/she-love-me` | 1,073 | 脚本调用导出（`scripts/convert_weflow_cli.py`） | `weflow-message/v1` 的第一个消费者 |
+| `zakir300408/wechat-bridge` | 1 | npm 依赖（钉 `1.21.15`） | 建议升到 `^1.28.1` |
+| `TianbinLiu/WhaleStart` | 0 | **vendored 快照**（`project/components/weflow-cli/scripts/` 只有 2 个文件） | 快照停在 1.21 时代，见 [EMBEDDING](./EMBEDDING.md) 的"6 个文件" |
+| `xiaomanxing91/WeChatAgent-MI` | 2 | **vendored 快照**（`resources/project/components/weflow-cli/`） | 同上 |
+| `DLBorjigin/zanmenliaotian-ai-exporter` | 58 | Skill 引用 | — |
+| `my12yyds/WeChatGirl` | 18 | 引用 | — |
+| `Gusion1017/WXBOT` | 3 | 引用 | — |
+| `yyh15157963259-bit/dsh-WeChat` | 0 | 引用 | — |
+
+**目录/列表收录**（非代码对接）：`mcpharbor.app`、`conduid.com`、`trendshift.io`、
+`gabrielmoreira/awesome-ai-rabbit-holes`、`heyjunpenn/awesome-jev`、`Li-Evan/awesome-jev`、
+`VoltAgent/typesafe-jev-ecosystem`。
+
+> 2026-12-08 复查：新增 `TianbinLiu/WhaleStart`（vendored 快照）与 `xiaomanxing91/WeChatAgent-MI`
+> 两个代码级下游，以及 `Li-Evan/awesome-jev`、`VoltAgent/typesafe-jev-ecosystem` 两个目录收录。
+> 值得注意的模式：**"把 `components/weflow-cli/` 整体拷进自己仓库"正在扩散**（3 个项目这么干），
+> 而它们拷的是**旧快照** —— 这是当前最该处理的下游问题（见下节）。
 
 如果你的项目建在上面但没被列出来，欢迎开 issue（只需要项目名 + 一句对接方式）。

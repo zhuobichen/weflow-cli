@@ -105,7 +105,7 @@ import { detectWechatClient, reportedDataDirs, samePath } from '../src/services/
 import { WECHAT_VERIFIED, compareWechatVersions, describeCompatVerdict, describeUnknownVersionReason } from '../src/services/wechatCompat.js'
 import { platformCapabilities } from '../src/services/platformSupport.js'
 // 下游契约的单一事实源：退出码 / schema 名 / 运行时要求（docs/DOWNSTREAM.md 与此同源）
-import { CONTRACTS, EXIT_CODES, REQUIRES } from '../src/services/cliContract.js'
+import { CONTRACTS, EXIT_CODES, REQUIRES, VENDORED_SCRIPTS } from '../src/services/cliContract.js'
 import { AGENT_VERSION } from '../src/services/agentVersion.js'
 
 // 交互提示被取消（Ctrl+C / stdin 不是终端）时给一句话而不是整段堆栈，见 cliShared.isPromptCancel
@@ -271,6 +271,8 @@ program
         requires: REQUIRES,
         contracts: CONTRACTS,
         exitCodes: EXIT_CODES,
+        // 要把脚本拷进自己仓库时带走哪些文件（旧下游只拷了 2 个，早就不能用了）
+        embedding: { vendoredScripts: VENDORED_SCRIPTS, python: REQUIRES.python },
       },
       // **本机平台**能做什么：清单里只写"本包能做什么"是不够的——macOS 上 `dbkey`
       // 根本不存在、图片解密还没标定，Agent 照着清单调只会撞墙。三类状态分开：

@@ -42,6 +42,36 @@ def export_messages(talker: str, out: str):
    [UPGRADING.md](./UPGRADING.md)，并把脚本路径集中到一个适配层里，别散在代码各处；
 3. 你需要稳定的一等接口：开 issue 说明用途。我们会考虑把它升成命令（带 `schema`），而不是让你长期贴脚本。
 
+## 如果已经拷了脚本：更新时必须带走 6 个文件（不是 2 个）
+
+2026-12-08 调研发现 `WeChatAgent` / `WeChatAgent-MI` / `WhaleStart` 都在自己的
+`components/weflow-cli/scripts/` 里只放了 **`nt_decrypt.py` + `nt_common.py`** 的旧快照。
+那份快照能用，因为它来自 1.21 时代；**现在的 `nt_decrypt.py` 还依赖另外四个本地模块**，
+只拷两个会直接 `ImportError`：
+
+```
+scripts/nt_decrypt.py        # 入口
+scripts/nt_common.py         # 分片发现 / 密钥派生 / 列探测
+scripts/_cli.py              # 统一 JSON 信封（emit）
+scripts/_utils.py            # 配置读取等公共件
+scripts/database_cache.py    # 只读打开数据库的缓存层
+scripts/key_cache.py         # 密钥缓存
+```
+
+这份清单的机器可读版本在 `weflow-cli capabilities --json` 的
+`compatibility.embedding.vendoredScripts`；`test/vendored_scripts_test.py` 会对着
+`nt_decrypt.py` 的**真实 import 闭包**校验它 —— 我们加一条本地 import 而没同步清单时，测试会红。
+
+除这 6 个文件外还需要（**不在仓库里，随机器**）：
+
+- Python ≥ 3.10
+- `pip install -r requirements.txt`（`sqlcipher3` 必须；`zstandard` 用于压缩消息、`pymem` 只给内存扫描用）
+
+**代价说明（诚实版）**：拷快照意味着你**不会**自动拿到后续修复（例如 4.2.x 的密钥派生、
+引用回复截断、朋友圈解析）。旧快照在 4.2.x 上多半已经读不出库。所以推荐顺序仍是
+**子进程 + `--json`** > MCP > 拷脚本；真要拷，请在 `LICENSES.md` 里记下对应的 `weflow-cli` 版本号，
+并在升级时按上面 6 个文件整体替换。
+
 ## 三种嵌入形态对照
 
 | 形态 | 进程开销 | 稳定性 | 适合 |

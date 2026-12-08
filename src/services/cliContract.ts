@@ -1,4 +1,22 @@
 /**
+ * 把脚本拷进自己仓库（vendored snapshot）时需要带走的最小文件集。
+ *
+ * 2026-12-08 调研发现：`WeChatAgent` / `WeChatAgent-MI` / `WhaleStart` 三个下游都在
+ * `components/weflow-cli/scripts/` 里只拷了 `nt_decrypt.py` + `nt_common.py` 的**旧快照**——
+ * 那时依赖只有这两个文件；现在 `nt_decrypt.py` 还 import `_cli` / `_utils` / `database_cache` /
+ * `key_cache`，只拷两个会直接 ImportError。所以这份清单必须机器可读，并由测试对着真实
+ * import 闭包钉住（`test/vendored_scripts_test.py`）：我们哪天加一条本地 import，测试会红。
+ */
+export const VENDORED_SCRIPTS = [
+  'scripts/nt_decrypt.py',
+  'scripts/nt_common.py',
+  'scripts/_cli.py',
+  'scripts/_utils.py',
+  'scripts/database_cache.py',
+  'scripts/key_cache.py',
+] as const
+
+/**
  * 下游契约的**单一事实源**：退出码、JSON schema 名、运行时要求。
  *
  * 为什么单独一个模块：这些值是外部程序（MCP 客户端、子进程封装、CI）用来判分支的，

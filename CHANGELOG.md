@@ -38,6 +38,10 @@ All notable user-facing changes are recorded here. This project follows [Semanti
   四封、其中一封的分类还是坏的——这条就是为它加的。`--incremental` 与中午/夜间两趟靠 `label`
   区分，不受该标记影响。
 
+## Unreleased
+
+- **给「拷脚本」这条下游路补上清单（2026-12-08 下游复查）。** 三个下游（WeChatAgent-MI、WhaleStart 等）把 `components/weflow-cli/scripts/` 拷进自己仓库，但只拷了 2 个文件的旧快照；现在的 `nt_decrypt.py` 还依赖 `_cli`/`_utils`/`database_cache`/`key_cache`，只拷两个会 ImportError。`capabilities --json` 新增 `compatibility.embedding.vendoredScripts`（6 个文件），`docs/EMBEDDING.md` 写清清单与代价，`test/vendored_scripts_test.py` 对着真实 import 闭包钉住它。
+
 ## 1.28.1
 
 > 验证过的微信：**4.2.1.11**（`WECHAT_VERIFIED`，2026-12-03 实测）。本版以契约与错误信封为主，
