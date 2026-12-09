@@ -26,6 +26,31 @@
 # prints the pipeline's help into that day's log and exits without touching anything).
 $ErrorActionPreference = 'Stop'
 
+# 2026-12-10: the daily report now runs on the Linux server (cron at 23:40, WeChat stays
+# logged in there so the library is complete). This local wrapper is kept only for the day
+# someone wants to fall back to Windows, and is locked by a marker file:
+#
+#   lock    New-Item "$env:USERPROFILE\.weflow-daily-hold" -ItemType File
+#   unlock  Remove-Item "$env:USERPROFILE\.weflow-daily-hold"
+#
+# Why a guard in the script instead of just leaving the scheduled task Disabled: on
+# 2026-12-09 both schedulers were live. The Windows 23:30 pass read this machine's sparse
+# library (31 articles) while the Linux pass had the full day (931), so the inbox got two
+# mails, one small and one large. Re-enabling the task once is enough to bring it back.
+# ASCII only on purpose: Windows PowerShell 5.1 reads a BOM-less .ps1 as ANSI, so a
+# non-ASCII byte here would become a parse error (2026-12-10 hit exactly that).
+$holdFile = Join-Path $env:USERPROFILE '.weflow-daily-hold'
+if (Test-Path $holdFile) {
+    $message = '[{0}] daily report moved to the Linux server; skipping on this machine ({1})' -f `
+        (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $holdFile
+    $holdLog = Join-Path (Split-Path -Parent $PSScriptRoot) 'logs\daily-task.log'
+    $holdDir = Split-Path -Parent $holdLog
+    if (-not (Test-Path $holdDir)) { New-Item -ItemType Directory -Path $holdDir | Out-Null }
+    Add-Content -Path $holdLog -Value $message -Encoding UTF8
+    Write-Output $message
+    exit 0
+}
+
 $root = Split-Path -Parent $PSScriptRoot
 $logDir = Join-Path $root 'logs'
 if (-not (Test-Path $logDir)) { New-Item -ItemType Directory -Path $logDir | Out-Null }
