@@ -119,8 +119,14 @@ test('自闭合标签不算有内容', () => {
 })
 
 test('CDATA 里的标题读得到', () => {
-  const xml = '<msg><appmsg><title><![CDATA[微信转账]]></title><type>2000</type></appmsg></msg>'
-  assert.equal(formatAppMsg(parseAppMsgXml(xml)), '[AppMsg] 微信转账')
+  // 转账/红包：**展示金额**（与 Python 侧 non_text_display 同口径），标题「微信转账」没有信息量
+  const xml = '<msg><appmsg><title><![CDATA[微信转账]]></title>'
+    + '<des><![CDATA[收到转账114.80元]]></des><type>2000</type></appmsg></msg>'
+  assert.equal(formatAppMsg(parseAppMsgXml(xml)), '[转账] ￥114.80')
+  // 金额取不到（红包的金额不在消息体里）→ 只写标签，不编数字
+  const redpack = '<msg><appmsg><title><![CDATA[微信红包]]></title>'
+    + '<des><![CDATA[我给你发了一个红包，赶紧去拆!]]></des><type>2001</type></appmsg></msg>'
+  assert.equal(formatAppMsg(parseAppMsgXml(redpack)), '[红包]')
 })
 
 test('消息类型只认数字，别处的 <type> 不算', () => {

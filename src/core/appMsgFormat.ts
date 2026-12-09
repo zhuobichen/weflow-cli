@@ -123,6 +123,17 @@ function quoteDisplay(quoted: string): string {
   return '[被引用的消息]'
 }
 
+
+/** 转账/红包的金额：`<feedesc>￥67.70</feedesc>` 优先，其次 `<des>` 里的「67.70元」。 */
+export function payAmount(info: AppMsgInfo): string {
+  const source = `${info.title ?? ''}
+${info.description ?? ''}`
+  const feed = source.match(/[￥¥]\s*([0-9]+(?:\.[0-9]{1,2})?)/)
+  if (feed) return `￥${feed[1]}`
+  const des = source.match(/([0-9]+(?:\.[0-9]{1,2})?)\s*元/)
+  return des ? `￥${des[1]}` : ''
+}
+
 /** AppMsgInfo → 给人看的文本。取不到任何东西时回 `[链接/文件]`（原有兜底）。 */
 export function formatAppMsg(info: AppMsgInfo): string {
   const parts: string[] = []
@@ -143,6 +154,13 @@ export function formatAppMsg(info: AppMsgInfo): string {
       const quoted = clipWithMarker(quoteDisplay(info.quotedText ?? ''), QUOTE_CLIP)
       if (quoted) parts.push(title ? `[引用] ${title}${QUOTE_SEP}${quoted}` : `[引用] ${quoted}`)
       else if (title) parts.push(`[引用] ${title}`)
+      break
+    }
+    case '2000': // 转账
+    case '2001': { // 红包：金额**不在消息体里**时只写标签，不编数字
+      const amount = payAmount(info)
+      parts.push(amount ? `[${info.type === '2000' ? '转账' : '红包'}] ${amount}`
+        : `[${info.type === '2000' ? '转账' : '红包'}]`)
       break
     }
     default:

@@ -1524,6 +1524,25 @@ APPMSG_SUBTYPE = 49
 NON_TEXT_LABELS = {
     3: '图片', 34: '语音', 42: '名片', 43: '视频', 47: '表情', 48: '位置',
 }
+_FEEDESC_AMOUNT = re.compile(r'<feedesc>\s*(?:<!\[CDATA\[)?\s*[￥¥]?\s*([0-9]+(?:\.[0-9]{1,2})?)\s*(?:\]\]>)?\s*</feedesc>')
+_DES_AMOUNT = re.compile(r'([0-9]+(?:\.[0-9]{1,2})?)\s*元')
+
+
+def _pay_amount(text):
+    """转账/红包的金额：`<feedesc>￥67.70</feedesc>` 优先，其次 `<des>` 里的「67.70元」。
+
+    取不到回 '' —— 红包的金额**不在消息体里**（微信只写「发了个红包」），
+    这时标签只写 `[红包]`，不编一个数字。
+    """
+    match = _FEEDESC_AMOUNT.search(text or '')
+    if match:
+        return '￥' + match.group(1)
+    match = _DES_AMOUNT.search(text or '')
+    if match:
+        return '￥' + match.group(1)
+    return ''
+
+
 APPMSG_LABELS = {
     4: '链接', 5: '链接', 6: '文件', 19: '聊天记录', 33: '小程序', 57: '引用', 63: '直播',
     2000: '转账', 2001: '红包',
@@ -1655,6 +1674,11 @@ def non_text_display(local_type, raw):
             if quoted:
                 body = (title + QUOTE_SEP + quoted) if title else quoted
                 return '[%s] %s' % (label, body)
+        # 转账/红包：正文里那一行「微信转账」没有信息量，金额才是。有金额就展示金额，
+        # 没有（红包的金额不在消息体里）就只写标签，不编数字。
+        if apptype in (2000, 2001):
+            amount = _pay_amount(text)
+            return '[%s] %s' % (label, amount) if amount else '[%s]' % label
         return '[%s] %s' % (label, title) if title else '[%s]' % label
 
     label = NON_TEXT_LABELS.get(lt)

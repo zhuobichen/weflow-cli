@@ -454,6 +454,27 @@ Every failing status carries a `code` (`QUOTA_EXCEEDED` / `ACCESS_DENIED` / `IGN
 
 **入口**：`agent`, `agent --json`, `agent --trace`, `agent --dry-run`; `scripts/agent_cli_probe.ts` replays the batch and the 20-turn memory check (it calls the real model and spends quota, so it is not in CI).
 
+### 转账与红包（`extras money`，2026-12-09）
+
+Content types were the one place where this repo's breadth lagged the GUI exporters: transfers and red
+packets used to surface only as a `[转账]` label with no queryable summary. `weflow-cli extras money` adds
+that summary - count, amount in/out, who the money came from and went to, an optional `--days` window, and
+`--json` (`weflow-money/v1`).
+
+Two measurement rules are baked in because the first version was wrong without them:
+
+- **One transfer is two rows in the database.** The same `transferid` appears with `paysubtype=1` (the
+  transfer) and `paysubtype=3` (the receipt). Before de-duplicating by `transferid`, the incoming and outgoing
+  totals came out *exactly equal* - which is what made the bug obvious.
+- **A red packet's amount is not in the message.** WeChat stores only "我给你发了一个红包" and keeps the amount
+  in the wallet records, so those rows are counted as "amount unknown" and excluded from the totals rather
+  than entered as 0.
+
+The display form for both now carries the amount (`[转账] ￥67.70`), on the 4.x Python path and the 3.x
+TypeScript path alike, so exports and session previews show the money too.
+
+**入口**：`extras money`, `extras money --days 90 --json`
+
 ### Assistant tool surface
 
 The chat assistant now reaches the same ceiling the MCP surface has, minus the exclusions. Ten tools were added on 2026-09-29 (`list_contacts`, `get_review`, `get_concepts`, `fetch_article`, `search_public`, `format_article`, `list_themes`, `lint_wiki`, `check_skills`, `set_todo_status`), seven MCP-only hand-written tools were **moved** into the shared table (same names and arguments, one implementation; the hand-written table went 11 entries to 4), and four tools were **widened** instead of duplicated (`get_daily_report` gained the human-readable daily plus cross-date search, `get_todos` gained the item id and grouping, `get_weread` gained five modes, `get_stats` gained the knowledge-base half). What stays out is unchanged and named in D-058. Two residual risks are recorded there rather than left to be discovered: `search_public` sends a **model-authored query** to a third-party search page with no preview (the user chose this explicitly; `fetch_article` by contrast is allowlisted to `mp.weixin.qq.com` and re-validates every redirect hop), and `set_todo_status` can flip one existing todo between done/pending with no confirmation gate (bounded: no create, no delete - and excluded from MCP entirely).

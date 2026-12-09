@@ -130,7 +130,13 @@ class NonTextDisplayTests(unittest.TestCase):
 
     def test_cdata_title_is_read(self):
         payload = '<msg><appmsg><title><![CDATA[微信转账]]></title><des><![CDATA[收到转账114.80元]]></des></appmsg></msg>'
-        self.assertEqual(nt.non_text_display(2000 * 2 ** 32 + 49, payload), '[转账] 微信转账')
+        # 转账/红包：**展示金额**，不展示「微信转账」这种没有信息量的标题（2026-12-09）。
+        # 金额取 `<feedesc>` 优先、其次 `<des>` 里的「114.80元」。
+        self.assertEqual(nt.non_text_display(2000 * 2 ** 32 + 49, payload), '[转账] ￥114.80')
+        # 金额取不到（红包就是这种：金额不在消息体里）→ 只写标签，不编数字
+        redpack = '<msg><appmsg><title><![CDATA[微信红包]]></title>'
+        redpack += '<des><![CDATA[我给你发了一个红包，赶紧去拆!]]></des></appmsg></msg>'
+        self.assertEqual(nt.non_text_display(2001 * 2 ** 32 + 49, redpack), '[红包]')
 
     def test_an_unknown_app_type_says_so_instead_of_guessing_link(self):
         # 标签是给下游读的：支撑不起的结论不写（猜成"链接"会让下游当成链接去处理）。
