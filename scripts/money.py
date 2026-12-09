@@ -17,7 +17,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import re
@@ -27,8 +26,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from _cli import emit, fail  # noqa: E402
-from _utils import load_config, decrypt_lock  # noqa: E402
-import nt_decrypt as nd  # noqa: E402
+from _extras_scan import ExtrasScan, own_wxid_base  # noqa: E402
 
 SCHEMA = 'weflow-money/v1'
 
@@ -73,78 +71,32 @@ def parse_transfer(raw, local_type) -> dict:
     }
 
 
-def own_wxid_base(own: str) -> str:
-    """`wxid_xxx_4c8e` 这种带账号后缀的，比较时要用去掉后缀的主体（同 chat_stats 的做法）。"""
-    value = str(own or '')
-    if not value:
-        return ''
-    parts = value.rsplit('_', 1)
-    if len(parts) == 2 and len(parts[1]) == 4 and parts[1].isalnum():
-        return parts[0]
-    return value
-
-
 def collect(days=None):
-    config = load_config()
-    db = config.get('ntDbPath', '')
-    if not db:
-        return None, {'error': 'no-db'}
-    conns = nd.connect_message_shards(
-        db, decrypt_lock(config.get('ntKey', '')), config.get('ntSalt', ''),
-        decrypt_lock(config.get('favPassphrase') or config.get('decryptKey') or ''))
-    if not conns:
-        return None, {'error': 'no-conn'}
+    """扫 2000/2001 子类型 → 原始行（去重前）。
 
-    name_map = {}
-    contact_db = nd.find_contact_db_path(db)
-    if contact_db:
-        name_map = nd.load_contact_names(
-            contact_db, decrypt_lock(config.get('contactKey', '')), config.get('contactSalt', ''))
-
-    own = own_wxid_base(config.get('wxid', ''))
-    since = int(time.time()) - days * 86400 if days else None
-
+    扫描基础设施在 `_extras_scan`（与 `extras mini` 共用一份）：打开分片、会话名反查、
+    解码正文这些事只该有一个实现。
+    """
+    scan = ExtrasScan([2000, 2001], days=days)
+    if scan.error:
+        return None, {'error': scan.error}
     rows = []
-    tables_scanned = 0
-    tables_failed = 0
-    for conn in conns:
-        c = conn.cursor()
-        try:
-            c.execute('SELECT rowid, user_name FROM Name2Id')
-            senders = {int(rid): str(uname or '') for rid, uname in c.fetchall()}
-        except Exception:
-            senders = {}
-        for table in nd.msg_tables(conn):
-            digest = table[4:] if table.startswith('Msg_') else table
-            # 表名是 md5(username)，用 senders 反查会话名（同一份 Name2Id 里就有人与群）
-            talker = next((u for rid, u in senders.items()
-                           if hashlib.md5(u.encode()).hexdigest() == digest), '')
-            tables_scanned += 1
-            try:
-                c.execute(f'SELECT create_time, source, message_content, local_type, real_sender_id '
-                          f'FROM "{table}" WHERE (local_type >> 32) IN (2000, 2001)')
-                fetched = c.fetchall()
-            except Exception:
-                tables_failed += 1
-                continue
-            for create_time, _source, content, local_type, sender_id in fetched:
-                when = int(create_time or 0)
-                if since and when < since:
-                    continue
-                info = parse_transfer(nd._decode_content(content), int(local_type or 0))
-                sender = senders.get(int(sender_id or 0), '')
-                rows.append({
-                    'time': when,
-                    'kind': info['kind'],
-                    'amount': info['amount'],
-                    'note': info['note'],
-                    'subtype': info['subtype'],
-                    'transferId': info['transferId'],
-                    'direction': 'out' if (own and sender == own) else 'in',
-                    'peer': name_map.get(talker) or talker or '未知会话',
-                })
+    for item in scan.rows():
+        # parse_transfer 收的是**原始 local_type**（它自己右移取子类型）；
+        # 这里拿到的是已经移过的 kind，拼回去再传，免得两套口径。
+        info = parse_transfer(item['payload'], (int(item['kind']) << 32) | 0x31)
+        rows.append({
+            'time': item['time'],
+            'kind': info['kind'],
+            'amount': info['amount'],
+            'note': info['note'],
+            'subtype': info['subtype'],
+            'transferId': info['transferId'],
+            'direction': 'out' if item['is_self'] else 'in',
+            'peer': item['talkerName'],
+        })
     rows = _dedupe(rows)
-    return rows, {'tablesScanned': tables_scanned, 'tablesFailed': tables_failed}
+    return rows, scan.meta
 
 
 def _dedupe(rows: list) -> list:

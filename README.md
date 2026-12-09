@@ -100,6 +100,7 @@ weflow-cli sessions
 | 查某人某段时间说了什么 | `weflow-cli messages "联系人" -n 20` |
 | 找一句话在哪说的（可限时间/群聊） | `weflow-cli search-messages -q "关键词" --since 30d` |
 | 微信收藏检索 | `weflow-cli fav list -t article -k 关键词` |
+| 小程序分享汇总（谁在发、哪些最多；占位文案不当作名字） | `weflow-cli extras mini` · `--days 90 --json` |
 | 转账与红包汇总（收了多少、给了谁；红包金额不在消息体里，单列） | `weflow-cli extras money` · `--days 90 --json` |
 | 本地朋友圈动态 / 评论点赞 / 图片视频落地 | `weflow-cli sns timeline --with-comments` · `sns comments` · `sns media --tid <id> --out <目录>` |
 
@@ -139,7 +140,7 @@ weflow-cli sessions
 | --- | --- | --- | --- |
 | 形态 | 命令行 + MCP | 桌面 GUI | 桌面 GUI |
 | 聊天记录导出 | ✅ HTML/MD/JSON/TXT/Excel | ✅ 七种格式 | ✅ 多种格式 |
-| 转账/红包汇总 | ✅ `extras money` | ❌ | ❌ |
+| 转账/红包 · 小程序汇总 | ✅ `extras money` · `extras mini` | ❌ | ❌ |
 | 公众号日报（抓取＋AI 摘要＋邮件） | ✅ | ❌ | ❌ |
 | 个人知识库 / 语义检索 / 概念图谱 | ✅ | ❌ | ❌ |
 | MCP / 给 AI 编辑器的工具接口 | ✅ 36 个工具 | ❌ | ❌ |

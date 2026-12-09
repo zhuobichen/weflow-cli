@@ -20,6 +20,13 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 
 ## Unreleased
 
+- **新增 `weflow-cli extras mini`：小程序分享汇总。** 小程序（AppMsg 子类型 33）在导出里只显示成
+  `[小程序] 标题`，没有可查询的汇总；本机实测 1,604 条、涉及 839 个不同标题，是除文件与聊天记录
+  之外量最大的一类。现在能看「谁在发、哪些最多、最近几条」，`--days` 限窗、`--json` 给
+  `weflow-mini/v1`。两处口径：**占位文案不当名字**（「当前版本不支持展示该内容」是能力提示）、
+  **不去重**（同一张卡片转发两次是两次分享，去重会把热度榜做假）。
+  同时把分片扫描抽成 `_extras_scan`，`extras money` 与 `extras mini` 共用一份。
+
 - **新增 `weflow-cli extras money`：转账与红包汇总。** 补的是**可导出内容类型的广度**——
   此前转账/红包只有一行 `[转账]` 标签，没有可查询的汇总。现在能看「收了几笔、给了谁、一共多少」，
   转出/转入按发送者判定，`--days` 限定时间窗，`--json` 给 `weflow-money/v1`。

@@ -475,6 +475,18 @@ TypeScript path alike, so exports and session previews show the money too.
 
 **入口**：`extras money`, `extras money --days 90 --json`
 
+### 小程序（`extras mini`，2026-12-09）
+
+Mini-program shares (AppMsg subtype 33) were the largest uncovered content type on this machine: 1,604
+messages across 839 distinct titles, second only to files and chat-record cards. `extras mini` ranks who
+sends them and which ones top, with the same `--days` / `--json` contract as `money` (`weflow-mini/v1`).
+
+Two rules matter: a **placeholder is not a name** ("当前版本不支持展示该内容" is a capability notice, so it
+counts as untitled rather than competing in the ranking), and **nothing is de-duplicated** - the same card
+forwarded twice is two shares, and merging them would fake the popularity ranking.
+
+**入口**：`extras mini`, `extras mini --days 90 --json`
+
 ### Assistant tool surface
 
 The chat assistant now reaches the same ceiling the MCP surface has, minus the exclusions. Ten tools were added on 2026-09-29 (`list_contacts`, `get_review`, `get_concepts`, `fetch_article`, `search_public`, `format_article`, `list_themes`, `lint_wiki`, `check_skills`, `set_todo_status`), seven MCP-only hand-written tools were **moved** into the shared table (same names and arguments, one implementation; the hand-written table went 11 entries to 4), and four tools were **widened** instead of duplicated (`get_daily_report` gained the human-readable daily plus cross-date search, `get_todos` gained the item id and grouping, `get_weread` gained five modes, `get_stats` gained the knowledge-base half). What stays out is unchanged and named in D-058. Two residual risks are recorded there rather than left to be discovered: `search_public` sends a **model-authored query** to a third-party search page with no preview (the user chose this explicitly; `fetch_article` by contrast is allowlisted to `mp.weixin.qq.com` and re-validates every redirect hop), and `set_todo_status` can flip one existing todo between done/pending with no confirmation gate (bounded: no create, no delete - and excluded from MCP entirely).
