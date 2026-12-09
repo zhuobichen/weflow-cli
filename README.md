@@ -104,6 +104,7 @@ weflow-cli sessions
 | 文件分享汇总（最多的后缀、谁在发；聊天记录卡片单列） | `weflow-cli extras files` · `--days 90 --json` |
 | 小程序分享汇总（谁在发、哪些最多；占位文案不当作名字） | `weflow-cli extras mini` · `--days 90 --json` |
 | 转账与红包汇总（收了多少、给了谁；红包金额不在消息体里，单列） | `weflow-cli extras money` · `--days 90 --json` |
+| 朋友圈归档导出（index.html + posts.json + **posts.csv** + **posts.md**） | `weflow-cli sns export -o output/sns` |
 | 本地朋友圈动态 / 评论点赞 / 图片视频落地 | `weflow-cli sns timeline --with-comments` · `sns comments` · `sns media --tid <id> --out <目录>` |
 
 **关系洞察**（只读本地库，不联网、不调模型）

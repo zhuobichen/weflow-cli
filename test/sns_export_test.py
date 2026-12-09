@@ -74,7 +74,8 @@ class IndexTest(unittest.TestCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_escapes_and_lists_media(self):
-        posts = [{'author': '<作者>', 'timeText': '2026-01-01 00:00', 'text': '<b>正文</b>',
+        # 2026-12-09：页面改用昵称（wxid 不上页面），所以转义测试的输入换成昵称
+        posts = [{'author': 'wxid_demo', 'nickname': '<作者>', 'timeText': '2026-01-01 00:00', 'text': '<b>正文</b>',
                   'media': [{'url': 'https://x.invalid/a.jpg', 'thumb': ''}]}]
         se.write_index(self.tmp, posts, ['说明一条'], {'generatedAt': '2026-01-01'})
         html = (self.tmp / 'index.html').read_text(encoding='utf-8')
@@ -88,6 +89,64 @@ class IndexTest(unittest.TestCase):
         se.write_index(self.tmp, posts, [], {'generatedAt': 'x'})
         html = (self.tmp / 'index.html').read_text(encoding='utf-8')
         self.assertIn('class="post"', html)
+
+
+class NicknameAndCsvTest(unittest.TestCase):
+    """2026-12-09：昵称进产物、另出 posts.csv / posts.md。
+
+    两条纪律：
+    - **wxid 不摆在人读的产物里**：HTML/CSV/MD 优先昵称，拿不到写「（未知作者）」；
+    - CSV 用标准库 csv + utf-8-sig（带 BOM），否则 Excel 双击打开中文乱码。
+    """
+
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp(prefix='sns-csv-'))
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_parse_post_keeps_nickname(self):
+        xml = POST.replace('<username>wxid_demo</username>',
+                           '<username>wxid_demo</username><nickname>小王</nickname>')
+        post = se.parse_post(xml)
+        self.assertEqual(post['nickname'], '小王')
+
+    def test_index_prefers_nickname_over_wxid(self):
+        posts = [{'author': 'wxid_demo', 'nickname': '小王', 'timeText': '2026-01-01 00:00',
+                  'text': '', 'media': []}]
+        se.write_index(self.tmp, posts, [], {'generatedAt': 'x'})
+        html = (self.tmp / 'index.html').read_text(encoding='utf-8')
+        self.assertIn('小王', html)
+        self.assertNotIn('wxid_demo', html, '人读的页面里不摆 wxid')
+
+    def test_index_falls_back_without_leaking_id(self):
+        posts = [{'author': 'wxid_demo', 'timeText': '2026-01-01', 'text': '', 'media': []}]
+        se.write_index(self.tmp, posts, [], {'generatedAt': 'x'})
+        html = (self.tmp / 'index.html').read_text(encoding='utf-8')
+        self.assertIn('（未知作者）', html)
+        self.assertNotIn('wxid_demo', html)
+
+    def test_csv_has_bom_and_quotes_multiline_content(self):
+        posts = [{'timeText': '2026-01-01 00:00', 'nickname': '小王',
+                  'text': '第一行\n第二行,带逗号', 'media': [], 'likeCount': 1, 'commentCount': 0}]
+        path = se._write_csv(self.tmp, posts)
+        raw = path.read_bytes()
+        self.assertEqual(raw[:3], b'\xef\xbb\xbf', 'UTF-8 BOM：Excel 打开中文不乱码')
+        import csv as csvmod
+        import io as iomod
+        rows = list(csvmod.reader(iomod.StringIO(raw.decode('utf-8-sig'))))
+        self.assertEqual(rows[0], ['time', 'author', 'content', 'media', 'likes', 'comments'])
+        self.assertEqual(rows[1][1], '小王')
+        self.assertIn('第二行,带逗号', rows[1][2], '含逗号与换行的正文必须被引号包住')
+
+    def test_markdown_lists_each_post(self):
+        posts = [{'timeText': '2026-01-01 00:00', 'nickname': '小王', 'text': '正文',
+                  'media': [{'url': 'x'}], 'likeCount': 2, 'commentCount': 1}]
+        path = se._write_md(self.tmp, posts, {'generatedAt': '2026-01-01'})
+        text = path.read_text(encoding='utf-8')
+        self.assertIn('## 2026-01-01 00:00 · 小王', text)
+        self.assertIn('正文', text)
+        self.assertIn('媒体 1', text)
 
 
 if __name__ == '__main__':

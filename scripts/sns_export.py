@@ -79,6 +79,7 @@ def parse_post(content):
             'time': int(raw_time),
             'timeText': datetime.datetime.fromtimestamp(int(raw_time)).strftime('%Y-%m-%d %H:%M'),
             'author': (re.search(r'<username>(.*?)</username>', content, re.S) or [None, ''])[1].strip(),
+            'nickname': (re.search(r'<nickname>(.*?)</nickname>', content, re.S) or [None, ''])[1].strip(),
             'text': (re.search(r'<contentDesc>(.*?)</contentDesc>', content, re.S) or [None, ''])[1].strip(),
             'media': [],
         }
@@ -87,6 +88,9 @@ def parse_post(content):
     if not raw_time.isdigit():
         return None
     ts = int(raw_time)
+    # 昵称在 `<nickname>` 里（实测 4.x 的 SnsDataItem 带这个字段）；拿不到就空串，
+    # 由下游决定退化成「（未知作者）」——**不退化成 wxid**。
+    nickname = _text_of(root, 'nickname')
     media = []
     for item in root.iter('media'):
         url = _text_of(item, 'url')
@@ -97,6 +101,7 @@ def parse_post(content):
         'time': ts,
         'timeText': datetime.datetime.fromtimestamp(ts).strftime('%Y-%m-%d %H:%M'),
         'author': _text_of(root, 'username'),
+        'nickname': nickname,
         'text': _text_of(root, 'contentDesc'),
         'media': media,
     }
@@ -148,7 +153,7 @@ def write_index(out_dir, posts, notes, meta):
     for p in posts:
         parts.append('<div class="post">')
         parts.append('<div class="who">%s<span class="when">%s</span></div>'
-                     % (_esc(p['author']), _esc(p['timeText'])))
+                     % (_esc(p.get('nickname') or '（未知作者）'), _esc(p['timeText'])))
         if p['text']:
             parts.append('<div class="text">%s</div>' % _esc(p['text']))
         if p['media']:
@@ -161,6 +166,59 @@ def write_index(out_dir, posts, notes, meta):
         parts.append('</div>')
     parts.append('</body></html>')
     (out_dir / 'index.html').write_text('\n'.join(parts), encoding='utf-8')
+
+
+
+def _write_csv(out_dir, posts):
+    """`posts.csv`：一行一条，给表格/脚本用（2026-12-09 补的格式广度）。
+
+    用标准库 `csv`：转义、引号翻倍、含换行的正文都按 RFC 4180 处理，不值得手写。
+    编码用 `utf-8-sig`（带 BOM）——不加的话 Excel 双击打开中文是乱码，这是最常见的
+    "导出坏了"投诉，与聊天记录 / 联系人导出的口径一致。
+    """
+    import csv
+    path = out_dir / 'posts.csv'
+    with open(path, 'w', encoding='utf-8-sig', newline='') as fp:
+        writer = csv.writer(fp)
+        writer.writerow(['time', 'author', 'content', 'media', 'likes', 'comments'])
+        for post in posts:
+            writer.writerow([
+                post.get('timeText') or post.get('time') or '',
+                post.get('nickname') or post.get('authorName') or '（未知作者）',
+                post.get('text') or post.get('content') or '',
+                len(post.get('media') or []),
+                post.get('likeCount') or 0,
+                post.get('commentCount') or 0,
+            ])
+    return path
+
+
+def _write_md(out_dir, posts, meta):
+    """`posts.md`：能直接读的时间线（按条列出，带媒体数与点赞/评论数）。"""
+    lines = ['# 朋友圈归档（%d 条）' % len(posts), '',
+             '> 生成于 %s。媒体只记远程地址，见 manifest.json。' % meta['generatedAt'], '']
+    for post in posts:
+        lines.append('## %s · %s' % (
+            post.get('timeText') or post.get('time') or '未知时间',
+            post.get('nickname') or post.get('authorName') or '（未知作者）'))
+        lines.append('')
+        if post.get('text') or post.get('content'):
+            lines.append(str(post.get('text') or post.get('content')))
+            lines.append('')
+        facts = []
+        media = len(post.get('media') or [])
+        if media:
+            facts.append('媒体 %d' % media)
+        if post.get('likeCount'):
+            facts.append('赞 %d' % post['likeCount'])
+        if post.get('commentCount'):
+            facts.append('评论 %d' % post['commentCount'])
+        if facts:
+            lines.append('_%s_' % ' · '.join(facts))
+            lines.append('')
+    path = out_dir / 'posts.md'
+    path.write_text('\n'.join(lines), encoding='utf-8')
+    return path
 
 
 def export(out_dir, limit=0, user='', since=0, until=0):
@@ -197,6 +255,9 @@ def export(out_dir, limit=0, user='', since=0, until=0):
                    ensure_ascii=False, indent=1), encoding='utf-8')
     (out_dir / 'manifest.json').write_text(
         json.dumps(dict(meta, notes=notes), ensure_ascii=False, indent=1), encoding='utf-8')
+    # 另出两份给"表格 / 人读"的形态（2026-12-09）：json 与 html 之外，CSV 与 MD 也常被要
+    _write_csv(out_dir, posts)
+    _write_md(out_dir, posts, meta)
     return dict(meta, notes=notes)
 
 

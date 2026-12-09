@@ -104,6 +104,7 @@ Grouped by what you want to do — jump to your own goal:
 | File shares (top extensions, who sends them; chat-record cards counted separately) | `weflow-cli extras files` · `--days 90 --json` |
 | Mini-program shares (who sends them, which ones rank top) | `weflow-cli extras mini` · `--days 90 --json` |
 | Transfers & red packets (how much, with whom; red-packet amount is not in the message) | `weflow-cli extras money` · `--days 90 --json` |
+| Moments archive export (index.html + posts.json + **posts.csv** + **posts.md**) | `weflow-cli sns export -o output/sns` |
 | Local Moments (posts / comments / likes / media files) | `weflow-cli sns timeline --with-comments` · `sns comments` · `sns media --tid <id> --out <dir>` |
 
 **Relationship insight** (reads the local DB only — no network, no model)
