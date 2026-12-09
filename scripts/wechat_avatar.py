@@ -30,9 +30,7 @@ def connect(db_path, key_hex, salt_hex, passphrase=''):
     import sqlcipher3
     derived_key, derived_salt = nt_common.derive_database_key(
         str(db_path), key_hex, salt_hex, passphrase)
-    conn = sqlcipher3.connect(str(db_path))
-    c = conn.cursor()
-    c.execute("PRAGMA key = \"x'%s%s'\"" % (derived_key, derived_salt))
+    conn, c = nt_common.connect_readonly(str(db_path), "x'%s%s'" % (derived_key, derived_salt))
     # 探测解密是否真的成功（读 sqlite_master 才触发解密；错误钥匙在这里报 file is not a database）
     c.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table'").fetchone()
     return conn

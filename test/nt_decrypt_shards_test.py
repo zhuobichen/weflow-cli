@@ -294,7 +294,12 @@ class ExporterColumnVariationTests(unittest.TestCase):
     """
 
     def _connect(self, tmp):
-        return export.connect(os.path.join(tmp, 'message_0.db'), 'a' * 64, 'b' * 32)
+        # export.connect 现在走 nt_common.connect_readonly → 惰性 import nt_decrypt。
+        # 把本文件 stub 好的 nt（sqlcipher=stdlib sqlite3）注册进 sys.modules，
+        # 否则那条惰性 import 会加载一个用真 SQLCipher 的新 nt_decrypt，
+        # 拿真密钥去解明文夹具 → "file is not a database"。
+        with patch.dict(sys.modules, {'nt_decrypt': nt}):
+            return export.connect(os.path.join(tmp, 'message_0.db'), 'a' * 64, 'b' * 32)
 
     def _insert(self, path, statement):
         conn = sqlite3.connect(path)

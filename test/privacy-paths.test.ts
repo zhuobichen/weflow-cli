@@ -110,9 +110,14 @@ test('does not forward API keys in Python child-process arguments', () => {
   const ntCoreSource = readFileSync(join(process.cwd(), 'src', 'core', 'ntCore.ts'), 'utf8')
   const wcdbCoreSource = readFileSync(join(process.cwd(), 'src', 'core', 'wcdbCore.ts'), 'utf8')
   const exportSource = readFileSync(join(process.cwd(), 'src', 'services', 'exportService.ts'), 'utf8')
+  const assistantToolsSource = readFileSync(join(process.cwd(), 'src', 'services', 'assistantTools.ts'), 'utf8')
 
   assert.doesNotMatch(cliSource, /(?:args|a)\.push\(['"]--api-key['"]/)
   assert.doesNotMatch(cliSource, /\[[^\]]*['"]--api-key['"][^\]]*(?:apiKey|opts\.apiKey)/)
+  // 助手工具层同样不许把密钥塞进 argv（2026-12-09 整体审核：search_knowledge 语义兜底曾把
+  // dashscopeApiKey 以 --api-key 进 argv，进程表可见）。密钥走 env DASHSCOPE_API_KEY。
+  assert.doesNotMatch(assistantToolsSource, /['"]--api-key['"]\s*,\s*\w*[Kk]ey/)
+  assert.doesNotMatch(assistantToolsSource, /(?:args|a)\.push\(['"]--api-key['"]/)
   assert.doesNotMatch(pipelineSource, /step\d+_args\s*\+=\s*\[['"]--api-key['"]/)
   assert.doesNotMatch(ntCoreSource, /['"]--(?:key|salt|contact-key|contact-salt)['"]/)
   assert.doesNotMatch(ntCoreSource, /['"]--root['"]/)

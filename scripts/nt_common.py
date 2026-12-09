@@ -208,3 +208,20 @@ def decode_content(value):
             # 声称是 zstd 但内容坏了：回退成按字节解码，不抛也不丢整条消息。
             return data.decode('utf-8', 'ignore')
     return data.decode('utf-8', 'ignore')
+
+
+def connect_readonly(db_path, key_raw):
+    """**只读**打开一个微信加密库，返回 `(conn, cursor)`。所有读微信库的脚本都该走这里。
+
+    为什么必须只读：`sqlcipher.connect(path)` 默认**读写**，即使只 SELECT，也会在 WAL 库旁
+    建 `-wal`/`-shm`；微信客户端看到这些多出来的文件会判"数据库损坏"并重建库
+    （2026-11-03 真实事故，见 PROJECT_STATE）。2026-12-09 整体审核抓到 17 个脚本仍裸 connect。
+
+    实现委托 `nt_decrypt.connect_readonly`（成熟方案：无 `-wal` → `mode=ro&immutable=1` 读原库；
+    有 `-wal` → 读共享缓存副本，不碰原库也不丢 WAL 内容）。**惰性 import** 避免循环依赖
+    （nt_decrypt 顶部 import nt_common）。
+
+    `key_raw` 形如 `x'<key_hex><salt_hex>'`（与 `PRAGMA key = "..."` 的内层一致）。
+    """
+    import nt_decrypt
+    return nt_decrypt.connect_readonly(db_path, key_raw)

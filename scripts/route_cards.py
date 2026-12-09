@@ -39,7 +39,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _utils import load_config, decrypt_lock  # noqa: E402
-from nt_common import derive_database_key  # noqa: E402
+from nt_common import derive_database_key, connect_readonly  # noqa: E402
 from _cli import emit, fail  # 方向 4：统一信封（失败也要给结构化原因，否则工具层只剩退出码）
 
 CARDS_DIR = os.path.join(os.path.expanduser('~'), '.weflow-cli', 'cards')
@@ -77,8 +77,7 @@ def _open_fts(config):
             '在微信里随便搜一次让它把索引建起来，或者先跑 weflow-cli search-messages --build-index')
     passphrase = decrypt_lock(config.get('favPassphrase', ''))
     key, salt = derive_database_key(path, '', '', passphrase)
-    conn = sqlcipher.connect(path)
-    conn.execute('PRAGMA key = "x\'%s%s\'";' % (key, salt))
+    conn, _c = connect_readonly(path, "x'%s%s'" % (key, salt))
     return conn, path
 
 

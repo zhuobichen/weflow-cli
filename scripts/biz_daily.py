@@ -211,9 +211,7 @@ def session_activity(config, biz_db_path, days=3):
         with open(sdb, 'rb') as fh:
             salt = fh.read(16)
         key = nt_common.derive_key_from_salt(salt, passphrase.hex())
-        conn = sqlcipher.connect(sdb)
-        cur = conn.cursor()
-        cur.execute(f'PRAGMA key = "x\'{key}{salt.hex()}\'"')
+        conn, cur = nt_common.connect_readonly(sdb, f"x'{key}{salt.hex()}'")
         cur.execute("SELECT username, last_timestamp FROM SessionTable WHERE username LIKE 'gh_%'")
         result = {}
         tz = timezone(timedelta(hours=8))

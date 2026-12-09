@@ -15,7 +15,8 @@ Agent 有独立版本号（与 npm 包版本解耦，因为 Agent 迭代比发�
 
 | 版本 | 日期 | 摘要 | 对应决策/迭代 |
 |---|---|---|---|
-| **agent-v1.0.17**（当前） | 2026-12-08 | `get_stats` 增加通讯录条数（如实标「含群聊与公众号」）：此前「我有几个联系人」被答成会话数 | EXP-037 |
+| **agent-v1.0.18**（当前） | 2026-12-09 | 安全加固：17 个读微信库的脚本统一只读（不再留 -wal/-shm，杜绝客户端误判损坏）；search_knowledge 语义兜底密钥改走 env 不进 argv | EXP-038 |
+| agent-v1.0.17 | 2026-12-08 | `get_stats` 增加通讯录条数（如实标「含群聊与公众号」）：此前「我有几个联系人」被答成会话数 | EXP-037 |
 | agent-v1.0.16 | 2026-12-08 | 数量问法（多少个会话 / 几个群）改派 `get_stats`：`list_sessions` 只给 60 条，此前答成「至少 60 个」；`get_stats` 同时给出群聊/单聊拆分 | EXP-037 |
 | agent-v1.0.15 | 2026-12-08 | 会话摘要改走 `_decode_content`：zstd 压缩正文不再被判成二进制；150 个会话里 12 个（全是群）的「[内容无法显示]」归零 | EXP-036 |
 | agent-v1.0.14 | 2026-12-04 | `search_chats` 缺索引就自建（此前新装机必然失败）；脚本的结构化错误优先于「退出码 N」 | EXP-035 |
@@ -38,6 +39,28 @@ Agent 有独立版本号（与 npm 包版本解耦，因为 Agent 迭代比发�
 新增能力或行为语义变化 bump minor，修复/措辞/小调整 bump patch；同时在本表加一行、
 在 `agentVersion.ts` 更新 `version`/`released`/`note`、提交信息带 `agent-vX.Y.Z`。
 详细规则见 `AGENTS.md` Documentation Protocol。
+
+---
+
+## 2026-12-09 · 整体审核抓到「只读不变式没统一执行」（EXP-038）
+
+**触发**：对全仓做整体审核。基线全绿（TS 1464 / Python 1818），但 Python 安全扫描发现约 17 个脚本
+（export/stats/report/search/sns/wechat_* 等）仍用默认**读写**的 `sqlcipher.connect(原库)` + PRAGMA key。
+
+**排查**：项目早有「对微信数据库一律只读」的不变式（nt_decrypt 主读路径已走 readonly_uri/_ro_copy），
+但这些脚本没迁。实证（合成 WAL 加密库）：读写 connect + 仅 SELECT 就会在原库旁建 `-shm`/`-wal`——
+正是 2026-11-03「客户端判损坏重建库」事故的机制。另抓到 search_knowledge 语义兜底把 DashScope key
+以 `--api-key` 进 argv（进程表可见），违反「密钥走 env」纪律，且 privacy-paths 守卫只扫 bin、漏了 src。
+
+**试过但没用**：无（直接复用 nt_decrypt 成熟的 connect_readonly）。
+
+**结论**：nt_common 加惰性委托 `connect_readonly`（避免循环 import），17 处统一迁移；加
+`test/readonly_connect_test.py` 守卫（除 helper 外不许裸 sqlcipher.connect）；密钥改 env + 守卫扩到 src。
+顺手修了 semantic_search 从 database_cache 误 import open_database_with_cache（实在 nt_decrypt）的既有 bug。
+
+**教训**：① 不变式立了还要**逐脚本核对执行**，"主路径只读"不等于"全都只读"；② 守卫的扫描范围要覆盖
+所有同纪律的代码（privacy-paths 只扫 bin 就漏了 src）；③ 测试用 stub 时，新增的跨模块依赖要把 stub
+注册进 sys.modules，否则惰性 import 会加载真模块绕过 stub（shards 测试因此红过一次）。
 
 ---
 

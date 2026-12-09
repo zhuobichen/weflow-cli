@@ -14,8 +14,8 @@
  * 单一真相源：`capabilities --json` 从这里读，用户与脚本都能查询当前安装的版本。
  */
 export const AGENT_VERSION = {
-  version: '1.0.17',
-  released: '2026-12-08',
-  note: '数量问法（多少个会话/几个群）改派 get_stats，并给出群聊/单聊拆分；'
-    + 'get_stats 另报通讯录条数（如实标明含群聊与公众号，不再拿会话数回答"几个联系人"）。',
+  version: '1.0.18',
+  released: '2026-12-09',
+  note: '安全加固：读微信库的 17 个脚本统一只读（不再在原库旁留 -wal/-shm，杜绝客户端误判损坏）；'
+    + 'search_knowledge 语义兜底的 DashScope 密钥改走 env 不进 argv。',
 } as const

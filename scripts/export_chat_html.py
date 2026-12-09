@@ -31,7 +31,7 @@ except ImportError:
 # 与 nt_decrypt 共用同一份实现（原先两边各有一份，契约还不一样）。
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from nt_common import (discover_message_shards, derive_database_key,
-                       table_columns, MESSAGE_ANCHOR_COLUMNS)
+                       table_columns, MESSAGE_ANCHOR_COLUMNS, connect_readonly)
 
 PAGE_SIZE = 4096
 MSG_TYPES = {
@@ -182,9 +182,8 @@ MISSING_COLUMN_WARNING = '  WARNING: shard has no column %s; reading it as NULL'
 
 def connect(db_path, key_hex, salt_hex):
     raw_key = f"x'{key_hex}{salt_hex}'"
-    conn = sqlcipher.connect(db_path)
-    c = conn.cursor()
-    c.execute(f'PRAGMA key = "{raw_key}";')
+    # 只读打开（无 WAL→immutable，有 WAL→副本）：不在微信原库旁留 -wal/-shm。
+    conn, c = connect_readonly(db_path, raw_key)
     return conn, c
 
 

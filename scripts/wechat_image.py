@@ -85,8 +85,8 @@ def load_file_ids(resource_db, master_key, talker):
     """
     import re
     try:
-        from sqlcipher3 import dbapi2 as sqlcipher
         from nt_keys import derive_db_key
+        from nt_common import connect_readonly
     except ImportError:
         return {}
 
@@ -95,9 +95,7 @@ def load_file_ids(resource_db, master_key, talker):
     try:
         salt = open(resource_db, 'rb').read(16).hex()
         key = derive_db_key(master_key, resource_db)
-        conn = sqlcipher.connect(resource_db)
-        cur = conn.cursor()
-        cur.execute(f'PRAGMA key = "x\'{key}{salt}\'";')
+        conn, cur = connect_readonly(resource_db, f"x'{key}{salt}'")
         chat_id = None
         for rowid, user_name in cur.execute('SELECT rowid, user_name FROM ChatName2Id'):
             if user_name == talker:

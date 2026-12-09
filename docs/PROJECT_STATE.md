@@ -135,6 +135,10 @@ weflow-cli is a local-first command-line tool and MCP server for user-authorized
 2026-11-04 之前仍有四处以写模式打开原始库（缓存导出、缓存关闭分支、联系人 schema），
 会在库旁留下 `-wal` / `-shm`，客户端下次启动判定「数据库损坏」并重建库（2026-11-03 真的发生了一次，
 `message_0.db` 被移进 `*.factory/`）；现在四条路径都走只读连接。
+**2026-12-09 整体审核又抓到 17 个脚本仍裸用读写的 `sqlcipher.connect(原库)`**（export/stats/report/
+search/sns/wechat_* 等），实证会在 WAL 库旁留 `-shm`/`-wal`。已全部迁到 `nt_common.connect_readonly`
+（委托 nt_decrypt 的成熟只读方案），并加 `test/readonly_connect_test.py` 守卫：除只读 helper 自身外，
+任何脚本不许再裸 `sqlcipher.connect`。
   The version actually verified on this machine is **4.1.15.56** (2026-10-19; before it 4.1.15.53 on 2026-10-18, and
   4.1.15.13 before that) - read from the live process's `--user-lib-dir` when it is there, and otherwise from the
   `Weixin.dll` that process actually has mapped (4.1.15.53+ carries **no** switches at all - D-125), **not** from the

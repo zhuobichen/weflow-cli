@@ -1431,8 +1431,8 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
             // 这里调语义搜索兜底（同一工具内，模型不用知道有两套系统，D-206）。
             const semKey = String(configService.get('dashscopeApiKey') || '')
             if (semKey) {
-              const sem = await runPythonJson<SemanticSearchResult>('semantic_search.py',
-                ['search', kw, '--line', line, '--top-k', '5', '--no-rerank', '--api-key', semKey])
+              const sem = await runPythonJson<SemanticSearchResult>('semantic_search.py', // 密钥走 env 不进 argv（privacy-paths 守卫）
+                ['search', kw, '--line', line, '--top-k', '5', '--no-rerank'], { env: { DASHSCOPE_API_KEY: semKey } })
               if (sem.ok && sem.data?.success && (sem.data?.results || []).length) {
                 const rows = (sem.data?.results || []).slice(0, 5).map((it: any, i: number) => {
                   const title = String(it.title || '').replace(/\s+/g, ' ').slice(0, 80)

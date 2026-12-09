@@ -571,18 +571,14 @@ def main():
         days = days[:args.max_days]
 
     keys = get_db_keys(load_config())
-    import sqlcipher3.dbapi2 as sqlcipher
-    conn = sqlcipher.connect(keys['biz_db'])
-    conn.execute('PRAGMA key = "x\'%s%s\'";' % (keys['biz_key'], keys['biz_salt']))
-    cursor = conn.cursor()
+    from nt_common import connect_readonly
+    conn, cursor = connect_readonly(keys['biz_db'], "x'%s%s'" % (keys['biz_key'], keys['biz_salt']))
     users = [row[0] for row in cursor.execute(
         "SELECT user_name FROM Name2Id WHERE user_name LIKE 'gh_%'").fetchall()]
     name_map = {}
     if keys.get('contact_key') and os.path.exists(keys.get('contact_db', '')):
         try:
-            contact = sqlcipher.connect(keys['contact_db'])
-            contact.execute('PRAGMA key = "x\'%s%s\'";'
-                            % (keys['contact_key'], keys['contact_salt']))
+            contact, _cc = connect_readonly(keys['contact_db'], "x'%s%s'" % (keys['contact_key'], keys['contact_salt']))
             name_map = dict(contact.execute(
                 "SELECT username, COALESCE(NULLIF(remark,''), NULLIF(nick_name,''), username) "
                 "FROM contact WHERE username LIKE 'gh_%'").fetchall())

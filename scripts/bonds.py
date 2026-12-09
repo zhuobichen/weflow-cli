@@ -38,6 +38,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import nt_decrypt                                   # noqa: E402
 import sqlcipher3.dbapi2 as sqlcipher               # noqa: E402
 from _utils import load_config, decrypt_lock        # noqa: E402
+from nt_common import connect_readonly             # noqa: E402
 from reply_debt import collect_conversations        # noqa: E402
 from chat_notes import fetch_all_messages           # noqa: E402
 from _cli import emit  # 方向 4：统一信封
@@ -96,10 +97,8 @@ def load_contact_meta(db):
     if not path:
         return {}
     try:
-        conn = sqlcipher.connect(path)
-        cursor = conn.cursor()
-        cursor.execute('PRAGMA key = "x' + chr(39) + decrypt_lock(load_config().get('contactKey', ''))
-                       + load_config().get('contactSalt', '') + chr(39) + '";')
+        _key_raw = "x'" + decrypt_lock(load_config().get('contactKey', '')) + load_config().get('contactSalt', '') + "'"
+        conn, cursor = connect_readonly(path, _key_raw)
         meta = {u: (lt, al or '') for u, lt, al in
                 cursor.execute('SELECT username, local_type, alias FROM contact').fetchall()}
         conn.close()

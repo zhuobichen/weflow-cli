@@ -24,7 +24,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _cli import emit  # 方向 4：统一信封（排版与 ensure_ascii 保持原样）
 from _utils import load_config, decrypt_lock, call_deepseek, get_api_key
-from nt_common import decode_content
+from nt_common import decode_content, connect_readonly
 
 TODOS_FILE = os.path.join(os.path.expanduser('~'), '.weflow-cli', 'todos.json')
 TZ = timezone(timedelta(hours=8))
@@ -51,9 +51,7 @@ def open_db(db_path, key_hex, salt_hex):
     except ImportError as exc:
         raise RuntimeError('请安装: pip install sqlcipher3') from exc
     raw_key = f"x'{key_hex}{salt_hex}'"
-    conn = sqlcipher.connect(db_path)
-    c = conn.cursor()
-    c.execute(f'PRAGMA key = "{raw_key}";')
+    conn, c = connect_readonly(db_path, raw_key)
     c.execute("SELECT count(*) FROM sqlite_master")
     return conn
 

@@ -274,9 +274,7 @@ def connect(db_path, key_hex, salt_hex, passphrase=''):
     import sqlcipher3
     derived_key, derived_salt = nt_common.derive_database_key(
         str(db_path), key_hex, salt_hex, passphrase)
-    conn = sqlcipher3.connect(str(db_path))
-    cur = conn.cursor()
-    cur.execute("PRAGMA key = \"x'%s%s'\"" % (derived_key, derived_salt))
+    conn, cur = nt_common.connect_readonly(str(db_path), "x'%s%s'" % (derived_key, derived_salt))
     # PRAGMA key 永不报错；读一次 sqlite_master 才真正解密
     cur.execute('SELECT COUNT(*) FROM sqlite_master').fetchone()
     return conn

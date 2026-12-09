@@ -310,9 +310,7 @@ def main() -> int:
             print(payload['error'])
         return 1
 
-    import sqlcipher3
-    con = sqlcipher3.connect(args.db)
-    con.execute('PRAGMA key = "x\'%s%s\'";' % (args.key, args.salt))
+    con, _cur = nt_decrypt.connect_readonly(args.db, "x'%s%s'" % (args.key, args.salt))
     row = con.execute('SELECT tid, user_name, content FROM SnsTimeLine WHERE tid = ?',
                       (int(args.tid),)).fetchone()
     con.close()

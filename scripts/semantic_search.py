@@ -65,7 +65,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _cli import emit  # 方向 4：统一信封（排版与 ensure_ascii 保持原样）
 from _utils import (load_config, decrypt_lock, get_dashscope_key, get_api_key,  # noqa: E402
                     parse_frontmatter, LINE_LABELS)
-from nt_common import decode_content  # noqa: E402
+from nt_common import decode_content, connect_readonly  # noqa: E402
 from jev_client import create_client
 
 # `WEFLOW_OUTPUT_DIR` 要生效：只写死 'output' 会让所有"换个根目录做对照/实验"的用法
@@ -227,15 +227,12 @@ def open_db(db_path, key_hex, salt_hex, use_cache=False):
     raw_key = f"x'{key_hex}{salt_hex}'"
     
     if use_cache:
-        from database_cache import open_database_with_cache
+        from nt_decrypt import open_database_with_cache
         conn, _ = open_database_with_cache(db_path, raw_key, use_cache=True)
     else:
-        sqlcipher = require_sqlcipher()
-        conn = sqlcipher.connect(db_path)
-        c = conn.cursor()
-        c.execute(f'PRAGMA key = "{raw_key}";')
+        conn, c = connect_readonly(db_path, raw_key)
         c.execute("SELECT count(*) FROM sqlite_master")
-    
+
     return conn
 
 

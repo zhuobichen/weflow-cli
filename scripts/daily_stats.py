@@ -13,6 +13,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _cli import emit  # 方向 4：统一信封（排版保持原样）
 from _utils import decrypt_lock, load_config
+from nt_common import connect_readonly
 from biz_daily import extract_article_info, get_db_keys
 
 try:
@@ -68,15 +69,12 @@ def main() -> None:
 
     config = load_config()
     keys = get_db_keys(config)
-    conn = sqlcipher.connect(keys['biz_db'])
-    conn.execute(f'PRAGMA key = "x\'{keys["biz_key"]}{keys["biz_salt"]}\'";')
-    cursor = conn.cursor()
+    conn, cursor = connect_readonly(keys['biz_db'], f"x'{keys['biz_key']}{keys['biz_salt']}'")
 
     name_map: dict[str, str] = {}
     if keys['contact_key'] and os.path.exists(keys['contact_db']):
         try:
-            contact = sqlcipher.connect(keys['contact_db'])
-            contact.execute(f'PRAGMA key = "x\'{keys["contact_key"]}{keys["contact_salt"]}\'";')
+            contact, _cc = connect_readonly(keys['contact_db'], f"x'{keys['contact_key']}{keys['contact_salt']}'")
             name_map = dict(contact.execute(
                 "SELECT username, COALESCE(NULLIF(remark,''), NULLIF(nick_name,''), username) "
                 "FROM contact WHERE username LIKE 'gh_%'"
