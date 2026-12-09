@@ -33,7 +33,7 @@ export function registerExportCommands(program: Command): void {
     .option('--zip', '导出完成后打成一个 ZIP（只含本次产物，不含输出目录里其它会话）')
     .option('--password <pw>', '与 --zip 一起用：WinZip AES-256 加密（需要 Python 包 pyzipper）')
     .action(async (talkerInput: string, format: string, opts) => {
-      const validFormats = ['json', 'txt', 'html', 'md', 'excel']
+      const validFormats = ['json', 'txt', 'html', 'md', 'excel', 'csv']
       if (!validFormats.includes(format)) {
         if (opts.json) console.log(JSON.stringify({ success: false, code: 'INVALID_FORMAT', error: '导出格式无效', supported: validFormats }))
         else {

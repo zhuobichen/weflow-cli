@@ -153,6 +153,44 @@ export class ExportService {
     }
   }
 
+  /**
+   * CSV：给表格/脚本用的一行一条（**格式广度**，2026-12-09）。
+   *
+   * 为什么单独一个格式而不是"用 Excel 就行"：xlsx 要 Office 打开，脚本里解析它还得装库；
+   * CSV 是 `cat` 就能看的。三处细节是有意的：
+   * - **UTF-8 BOM**：不加的话 Excel 双击打开中文是乱码（这是最常见的"导出坏了"投诉）；
+   * - **RFC 4180 引号**：内容里有逗号/引号/换行时必须包起来并把 `"` 变成 `""`，
+   *   否则一行消息会把整个表格错位；
+   * - 表头用英文键名（`time,sender,type,content`）——中文表头在脚本里更难引用。
+   */
+  async exportCsv(talker: string, outputDir: string, limit = 0, from?: number, to?: number): Promise<ExportResult> {
+    try {
+      const messages = await chatService.getMessagesInRange(talker, limit, from, to)
+      if (messages.length === 0) {
+        return { success: false, error: '未找到消息' }
+      }
+      const mediaMap = readMediaManifest(this.ensureOutputDir(outputDir), talker)
+      const esc = (value: string) => `"${String(value).replace(/"/g, '""')}"`
+      const rows = ['time,sender,type,content']
+      for (const m of messages) {
+        const time = new Date(m.createTime * 1000).toLocaleString('zh-CN')
+        const sender = m.isSend ? '我' : (m.senderUsername || talker)
+        const media = mediaFor(mediaMap, m)
+        const content = media
+          ? (media.kind === 'file' ? `[文件: ${mediaLabel(media)}]` : `[图片: ${media.path}]`)
+          : (m.parsedContent || m.rawContent || '')
+        rows.push([time, sender, String(m.localType ?? ''), content].map(esc).join(','))
+      }
+      const dir = this.ensureOutputDir(outputDir)
+      const filePath = join(dir, `${talker}_messages.csv`)
+      // BOM 放在文件头：Excel 认它，`cat` 与 pandas 也不受影响（会被当空列名剥掉）
+      writeFileSync(filePath, '\ufeff' + rows.join('\r\n') + '\r\n', 'utf8')
+      return { success: true, path: filePath, count: messages.length }
+    } catch {
+      return { success: false, error: 'CSV 导出失败' }
+    }
+  }
+
   async exportHtml(talker: string, outputDir: string, limit = 0, date = '', from?: number, to?: number, quiet = false, options: { fullImages?: boolean; format?: 'html' | 'md'; assetsOnly?: boolean } = {}): Promise<ExportResult> {
     const format = options.format ?? 'html'
     if (format === 'md' && (from !== undefined || to !== undefined)) {

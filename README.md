@@ -140,7 +140,7 @@ weflow-cli sessions
 | | weflow-cli | [Moect](https://github.com/mofan6/Moect) | [WeFlow](https://weflow.top) |
 | --- | --- | --- | --- |
 | 形态 | 命令行 + MCP | 桌面 GUI | 桌面 GUI |
-| 聊天记录导出 | ✅ HTML/MD/JSON/TXT/Excel | ✅ 七种格式 | ✅ 多种格式 |
+| 聊天记录导出 | ✅ HTML/MD/JSON/TXT/Excel/**CSV** | ✅ 七种格式 | ✅ 多种格式 |
 | 转账/红包 · 小程序 · 文件汇总 | ✅ `extras money/mini/files` | ❌ | ❌ |
 | 公众号日报（抓取＋AI 摘要＋邮件） | ✅ | ❌ | ❌ |
 | 个人知识库 / 语义检索 / 概念图谱 | ✅ | ❌ | ❌ |

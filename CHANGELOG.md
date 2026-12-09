@@ -20,6 +20,11 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 
 ## Unreleased
 
+- **导出格式加 `csv`（第六种）。** `export <会话> csv` 一行一条，给表格与脚本用。三处细节是有意的：
+  **UTF-8 BOM**（不加 Excel 双击打开中文是乱码）、**RFC 4180 引号**（内容里的逗号/引号/换行必须包住，
+  否则一条消息能把整张表错位）、表头用英文键名 `time,sender,type,content`（脚本里更好引用）。
+  实机：`filehelper` 导出 358 条，`csv` 模块解析通过。
+
 - **新增 `weflow-cli extras files`：文件分享汇总。** 文件消息（AppMsg 6）此前只有一行 `[文件] 名字`；
   本机实测 2,088 条文件 + 585 张聊天记录卡片，是量最大的一类。现在能看「最多的后缀、谁在发、
   收发分布」，聊天记录卡片单列（它不是文件，不进后缀榜），没有后缀的写 `（无后缀）` **不猜类型**。

@@ -193,6 +193,9 @@ export async function runOneExport(
     case 'excel':
       result = await exportService.exportExcel(talker, opts.output, limit, from, to)
       break
+    case 'csv':
+      result = await exportService.exportCsv(talker, opts.output, limit, from, to)
+      break
     default:
       return { result: { success: false, code: 'INVALID_FORMAT', error: `不支持的格式: ${format}` }, zip: null, error: 'INVALID_FORMAT' }
   }

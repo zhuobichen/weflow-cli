@@ -140,7 +140,7 @@ Grouped by what you want to do — jump to your own goal:
 | | weflow-cli | [Moect](https://github.com/mofan6/Moect) | [WeFlow](https://weflow.top) |
 | --- | --- | --- | --- |
 | Form | CLI + MCP | Desktop GUI | Desktop GUI |
-| Chat export | ✅ HTML/MD/JSON/TXT/Excel | ✅ seven formats | ✅ several formats |
+| Chat export | ✅ HTML/MD/JSON/TXT/Excel/**CSV** | ✅ seven formats | ✅ several formats |
 | Transfers, red packets, mini-programs, files | ✅ `extras money/mini/files` | ❌ | ❌ |
 | Daily report of official accounts (fetch + AI digest + mail) | ✅ | ❌ | ❌ |
 | Personal knowledge base / semantic search / concept graph | ✅ | ❌ | ❌ |
