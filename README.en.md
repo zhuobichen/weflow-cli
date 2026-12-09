@@ -100,6 +100,7 @@ Grouped by what you want to do — jump to your own goal:
 | Read what someone said in a period | `weflow-cli messages "Contact A" -n 20` |
 | Find where something was said, across chats | `weflow-cli search-messages -q "keyword" --since 30d` |
 | Search WeChat favorites | `weflow-cli fav list -t article -k keyword` |
+| File shares (top extensions, who sends them; chat-record cards counted separately) | `weflow-cli extras files` · `--days 90 --json` |
 | Mini-program shares (who sends them, which ones rank top) | `weflow-cli extras mini` · `--days 90 --json` |
 | Transfers & red packets (how much, with whom; red-packet amount is not in the message) | `weflow-cli extras money` · `--days 90 --json` |
 | Local Moments (posts / comments / likes / media files) | `weflow-cli sns timeline --with-comments` · `sns comments` · `sns media --tid <id> --out <dir>` |
@@ -140,7 +141,7 @@ Grouped by what you want to do — jump to your own goal:
 | --- | --- | --- | --- |
 | Form | CLI + MCP | Desktop GUI | Desktop GUI |
 | Chat export | ✅ HTML/MD/JSON/TXT/Excel | ✅ seven formats | ✅ several formats |
-| Transfers, red packets, mini-programs | ✅ `extras money` · `extras mini` | ❌ | ❌ |
+| Transfers, red packets, mini-programs, files | ✅ `extras money/mini/files` | ❌ | ❌ |
 | Daily report of official accounts (fetch + AI digest + mail) | ✅ | ❌ | ❌ |
 | Personal knowledge base / semantic search / concept graph | ✅ | ❌ | ❌ |
 | MCP / tool interface for AI editors | ✅ 36 tools | ❌ | ❌ |

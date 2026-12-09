@@ -13,7 +13,7 @@ import { parseCliInteger, runPythonCli } from '../cliHelpers.js'
 export function registerExtrasCommands(program: Command): void {
   const extras = program
     .command('extras')
-    .description('按内容类型汇总（只读本地库，不联网）。当前：转账与红包、小程序；后续：好友验证、视频号')
+    .description('按内容类型汇总（只读本地库，不联网）。当前：转账与红包、小程序、文件；后续：视频号')
 
   // ==================== extras money（转账 / 红包）====================
   extras
@@ -56,6 +56,28 @@ export function registerExtrasCommands(program: Command): void {
         code: 'MINI_FAILED',
         humanLabel: '小程序统计失败',
         jsonMessage: '小程序汇总不可用，请运行 check --json 检查数据源',
+      })
+    })
+
+  // ==================== extras files（文件与聊天记录卡片）====================
+  extras
+    .command('files')
+    .description('文件分享：最多的后缀、谁在发、聊天记录卡片（只读本地库；本机实测 2,673 条）')
+    .option('--days <number>', '只看最近 N 天（默认全部）', '0')
+    .option('--top <number>', '榜单与最近记录各列几条', '8')
+    .option('--json', '输出 JSON 格式（weflow-files/v1）')
+    .action(async (opts) => {
+      const days = parseCliInteger(opts.days, 'days', 0, 36500, opts.json)
+      const top = parseCliInteger(opts.top, 'top', 1, 200, opts.json)
+      const args = ['--top', String(top)]
+      if (days > 0) args.push('--days', String(days))
+      if (opts.json) args.push('--json')
+
+      await runPythonCli('files.py', args, {
+        json: !!opts.json,
+        code: 'FILES_FAILED',
+        humanLabel: '文件统计失败',
+        jsonMessage: '文件汇总不可用，请运行 check --json 检查数据源',
       })
     })
 }

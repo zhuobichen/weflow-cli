@@ -20,6 +20,11 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 
 ## Unreleased
 
+- **新增 `weflow-cli extras files`：文件分享汇总。** 文件消息（AppMsg 6）此前只有一行 `[文件] 名字`；
+  本机实测 2,088 条文件 + 585 张聊天记录卡片，是量最大的一类。现在能看「最多的后缀、谁在发、
+  收发分布」，聊天记录卡片单列（它不是文件，不进后缀榜），没有后缀的写 `（无后缀）` **不猜类型**。
+  `--days` 限窗、`--json` 给 `weflow-files/v1`。
+
 - **新增 `weflow-cli extras mini`：小程序分享汇总。** 小程序（AppMsg 子类型 33）在导出里只显示成
   `[小程序] 标题`，没有可查询的汇总；本机实测 1,604 条、涉及 839 个不同标题，是除文件与聊天记录
   之外量最大的一类。现在能看「谁在发、哪些最多、最近几条」，`--days` 限窗、`--json` 给
