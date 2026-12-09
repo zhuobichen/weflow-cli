@@ -679,7 +679,7 @@ def _classify_with_jev(client, title, body, topics, noise=None):
 # 分类是纯网络等待（实测 0.97s/篇），而且对摘要没有任何依赖，所以没有理由
 # 把它排在那条串行的 LLM 循环里一篇一篇等。并发数克制一些：服务 2026-09-15 才上线，
 # 打满了会返回 529（已实测遇到过），并发拉高只会换来一堆重试。
-JEV_WORKERS = 6
+JEV_WORKERS = 8
 
 # 这些账号在 Name2Id 里也有 Msg_ 表，但推的是系统通知（订单/优惠券/登录提醒），
 # 不是文章。枚举公众号时按用户名排除——不能按"有没有 Msg_ 表"判断，否则会混进日报。
@@ -726,7 +726,7 @@ def classifier_plan(no_ai, classifier, deepseek_key, engine, needs_llm=True):
 # 而 `as_completed` / `pool.map` 没有超时参数时主线程会一直等；那天 1002 篇的日报
 # 因此卡了三次、每次都要人工介入。有了总预算，最坏情况是"超时的那批按失败处理"，
 # 日报照原兜底逻辑出得来，而不是整批挂住。
-AI_BATCH_BUDGET_S = float(os.environ.get('WEFLOW_AI_BATCH_BUDGET_S') or 900)
+AI_BATCH_BUDGET_S = float(os.environ.get('WEFLOW_AI_BATCH_BUDGET_S') or 240)
 
 
 def _run_bounded(fn, indices, workers, budget_s=None, label='AI'):
@@ -878,7 +878,7 @@ def check_failure_budget(total: int, failed: int, limit: float) -> dict:
     }
 
 
-SUMMARY_WORKERS = 6
+SUMMARY_WORKERS = 10
 # 单篇摘要的实测耗时（3 篇串行 2.27/2.92/2.45s，含网络）。只用来报「串行约需多少秒」。
 SUMMARY_SECONDS_PER_ARTICLE = 2.5
 

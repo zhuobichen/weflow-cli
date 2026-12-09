@@ -20,6 +20,12 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 
 ## Unreleased
 
+- **朋友圈归档导出另出 `posts.csv` / `posts.md`，并把作者换成昵称。** 归档原来只有 `index.html` +
+  `posts.json` + `manifest.json`；要拿去做表格或直接读的人还得自己转。现在四份一起出，
+  CSV 用标准库 + `utf-8-sig`（带 BOM，Excel 打开中文不乱码）。
+  同时**作者一栏改用昵称**（sns XML 里本来就有 `<nickname>`）：拿不到昵称写「（未知作者）」，
+  **不回落成 wxid**——与本仓联系人导出的纪律一致（实测旧页面把 `wxid_xxx` 直接摆在动态上方）。
+
 - **新增联系人导出：`contacts --export csv|md|json`。** GUI 类工具都有「联系人导出」这一档，此前本仓只能
   在终端里看列表。产物**不含 wxid**：部分群微信不给显示名，`displayName` 直接是 `xxx@chatroom`，
   太像标识的就写「（未命名）」（实测 500 行里 9 行是这种）。CSV 与聊天记录导出共用 `utils/csv`
@@ -81,6 +87,24 @@ All notable user-facing changes are recorded here. This project follows [Semanti
   顶回去重跑 —— 实测「某群最近在聊什么」是 `rounds=3`。现在在进循环前插一句路由提示（只由概率生成、
   不含用户原文），实测降到 `rounds=2`，答案不变。提示按 `RouteDecision.kind === 'no-capability'` 触发：
   「判断层拿不准 / 不可用」这两类回退仍与基线逐字一致，灰度档 `log` 也不插。
+
+## 1.28.5
+
+> 验证过的微信：沿用上一版（本版只调日报的等待与并发，不涉及微信数据读取）。
+
+- **日报更快：单次请求超时 60→45 秒、整批预算 900→240 秒、并发 6→10（摘要）/ 6→8（判断）。**
+  连续两晚（12-08、12-09）午夜前后，摘要上游"连上不回包"。先做了个实验确认根因：
+
+  | 情形 | 结果 |
+  | --- | --- |
+  | `urlopen(timeout=2)` 对"静默服务" | **2.0 秒抛 TimeoutError**（超时是有效的） |
+  | `urlopen(timeout=None)` 同一服务 | 挂到底（38 秒后才被对端断开） |
+
+  所以慢的不是"超时没生效"，而是**单次超时 × 篇数**在累加：1000 篇里几十篇卡住，
+  6 并发 × 60 秒就是十几分钟。改成 45 秒 + 10 并发后，同样的卡住规模从十几分钟降到
+  几分钟；整批预算再兜一层（240 秒）。
+
+  三条新测试钉住区间：预算 ≤300 秒、摘要并发 8–16（太高会撞限流）、单次超时 45 秒。
 
 ## 1.28.4
 

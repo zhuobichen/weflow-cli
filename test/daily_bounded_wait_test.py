@@ -59,7 +59,7 @@ class TimeoutCoercionTests(unittest.TestCase):
 
         for bad in (None, 0, 0.0):
             engine = AIEngine('key', 'https://example.invalid', 'm', timeout=bad)
-            self.assertEqual(engine.timeout, 60, f'timeout={bad!r} 没被兜住')
+            self.assertEqual(engine.timeout, 45, f'timeout={bad!r} 没被兜住')
 
     def test_ai_engine_keeps_positive_value(self):
         from _utils import AIEngine
@@ -71,6 +71,33 @@ class TimeoutCoercionTests(unittest.TestCase):
 
         self.assertEqual(JevClient('key', timeout=None).timeout, 120)
         self.assertEqual(JevClient('key', timeout=30).timeout, 30)
+
+
+class SpeedBudgetTests(unittest.TestCase):
+    """等待与并发的取值区间（EXP-051）。
+
+    2026-12-09 实测：连续两晚在午夜前后，摘要上游"连上不回包"。`urlopen(timeout=)` 本身
+    是有效的（本地静默服务实测 timeout=2 → 2.0s 抛 TimeoutError；timeout=None → 挂到底），
+    所以慢不是因为"没超时"，而是**单次超时 × 篇数**在累加：1000 篇里几十篇卡住，
+    6 并发 × 60 秒就是十几分钟。这几条把区间钉住，免得以后又悄悄调回"等三分钟"。
+    """
+
+    def test_batch_budget_is_minutes_not_quarter_hours(self):
+        self.assertGreater(biz_daily.AI_BATCH_BUDGET_S, 0)
+        self.assertLessEqual(biz_daily.AI_BATCH_BUDGET_S, 300,
+                             '整批预算不该超过 5 分钟：一晚卡一次就够久了')
+
+    def test_workers_are_raised_but_not_reckless(self):
+        self.assertGreaterEqual(biz_daily.SUMMARY_WORKERS, 8)
+        self.assertLessEqual(biz_daily.SUMMARY_WORKERS, 16, '并发太高会撞上游限流')
+        self.assertGreaterEqual(biz_daily.JEV_WORKERS, 6)
+        self.assertLessEqual(biz_daily.JEV_WORKERS, 12)
+
+    def test_single_request_timeout_is_short(self):
+        from _utils import AIEngine, DeepSeekEngine
+
+        self.assertEqual(AIEngine('k', 'https://example.invalid', 'm').timeout, 45)
+        self.assertEqual(DeepSeekEngine('k').timeout, 60)
 
 
 if __name__ == '__main__':
