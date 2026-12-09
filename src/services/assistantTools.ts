@@ -24,7 +24,7 @@ import { resolvePackageRoot } from '../utils/packageRoot.js'
 import type { Contact } from '../types.js'
 import { clipWithMarker } from '../utils/text.js'
 import { resolveSince, resolveUntil, resolveTimeWindow } from '../utils/dateRange.js'
-import { sessionBreakdown } from './assistantToolStats.js'
+import { statsOverview } from './assistantToolStats.js'
 import { isAllowedWeChatArticleUrl, safeDate } from '../utils/mcpSecurity.js'
 import { checkFileAccess, readFileSafe, levelLabel, type PrivilegeLevel } from './assistantPrivilege.js'
 // 文本/HTML 簇已搬到 assistantToolText（方向 5）；原来 export 的四个继续从这里再导出，
@@ -583,7 +583,13 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
         // 而超出的那些**模型永远看不到**——它会据"列表里没有"断言"这个会话不存在"
         // （实测：`示例会话`、`示例群` 都被这样判过死刑，而它们真实存在）。
         // 60 条会话的文本量仍可接受（每行 ~40 字 ≈ 2.4k 字），比"看不见 14 个会话"划算。
-        const limit = boundedToolInteger(args.limit, 15, 60, 'limit')
+        // 超限时给"那该怎么办"，不是只报错（实测模型想多要一点 → 拿到错误 → 再试一次，白花一轮）
+        let limit: number
+        try {
+          limit = boundedToolInteger(args.limit, 15, 60, 'limit')
+        } catch {
+          return '(limit 最大 60：要更早的会话请用 get_messages 按名字查；要总数/群数请用 get_stats)'
+        }
         const sessions = await chatService.listSessions(undefined, limit)
         if (!sessions.length) return '(未查到会话, 数据库可能未连接)'
         // **截断必须说出来**（2026-11-24）：取到 limit 条时，列表很可能被截断。
@@ -1591,54 +1597,8 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
       case 'get_stats': {
         HANDLED_TOOL_NAMES.add('get_stats')
         await ensureDb()
-        const sessions = await chatService.listSessions(undefined, 1000)
-        const fav = await chatService.getFavorites({ limit: 1 })
-        // 群聊/单聊拆分见 assistantToolStats（"我有几个群"是高频问法，总数回答不了它）
-        const counts = sessionBreakdown(sessions)
-        // 通讯录条数：**别拿会话数回答"几个联系人"**（2026-12-08 审核：会话 ≠ 联系人）。
-        // 如实标口径：微信通讯录本身含群聊与公众号，这一层没有把它们摘出来，
-        // 所以写"通讯录"而不是"联系人"——实机 667 条里绝大多数是公众号/群，不是人。
-        const CONTACTS_CAP = 5000
-        const contacts = await chatService.listContacts(undefined, CONTACTS_CAP)
-        const lines = [
-          `会话数: ${counts.total}（群聊 ${counts.groups} / 单聊 ${counts.privates}）`,
-          `通讯录: ${contacts.length} 条（含群聊与公众号）`
-            + (contacts.length >= CONTACTS_CAP ? '，已达上限可能更多' : ''),
-          `收藏总数: ${fav.success ? fav.total : '未知'}`,
-        ]
-        // 知识库那一半：MCP 的手写 get_stats 一直有、助手这边缺。同一个工具名在两个界面
-        // 报的东西不一样，是最容易让人误判成数据丢了的那种不一致。
-        const dates = existsSync(bizDailyDir())
-          ? readdirSync(bizDailyDir()).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort()
-          : []
-        let articleCount = 0
-        const topics: Record<string, number> = {}
-        for (const d of dates) {
-          const file = join(bizDailyDir(), d, '.articles.json')
-          if (!existsSync(file)) continue
-          try {
-            const raw = JSON.parse(readFileSync(file, 'utf8'))
-            const arts: any[] = Array.isArray(raw) ? raw : (raw.articles || [])
-            articleCount += arts.length
-            for (const a of arts) topics[a.topic || '未知'] = (topics[a.topic || '未知'] || 0) + 1
-          } catch { /* 某一天的文件坏了不该让整个统计失败 */ }
-        }
-        if (dates.length) {
-          lines.push(`日报文章: ${articleCount} 篇，覆盖 ${dates.length} 天（${dates[0]} ~ ${dates[dates.length - 1]}）`)
-          const top = Object.entries(topics).sort((a, b) => b[1] - a[1]).slice(0, 6)
-          if (top.length) lines.push(`主题分布: ${top.map(([t, n]) => `${t}${n}`).join('、')}`)
-        } else {
-          lines.push('日报文章: 还没有日报数据')
-        }
-        const conceptCounts: string[] = []
-        for (const dir of vaultDirs()) {
-          const idx = wikiIndexPath(dir)
-          if (!existsSync(idx)) continue
-          const m = readFileSync(idx, 'utf8').match(/共\s*(\d+)\s*个概念/)
-          if (m) conceptCounts.push(`${vaultLineLabel(dir)} ${m[1]}`)
-        }
-        if (conceptCounts.length) lines.push(`概念页: ${conceptCounts.join('、')}`)
-        return lines.join('\n')
+        // 实现在 assistantToolStats.statsOverview（god-file 只许变小；统计本来就在那边）
+        return statsOverview()
       }
       case 'get_reading_stats': {
         HANDLED_TOOL_NAMES.add('get_reading_stats')

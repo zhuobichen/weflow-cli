@@ -14,8 +14,8 @@
  * 单一真相源：`capabilities --json` 从这里读，用户与脚本都能查询当前安装的版本。
  */
 export const AGENT_VERSION = {
-  version: '1.0.18',
+  version: '1.0.19',
   released: '2026-12-09',
-  note: '安全加固：读微信库的 17 个脚本统一只读（不再在原库旁留 -wal/-shm，杜绝客户端误判损坏）；'
-    + 'search_knowledge 语义兜底的 DashScope 密钥改走 env 不进 argv。',
+  note: '「我有几个联系人」给准确人数（通讯录按 @chatroom / gh_ / @openim 拆开，'
+    + '只剩人计入）；list_sessions 超限时给可操作的下一步。',
 } as const
