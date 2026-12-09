@@ -20,6 +20,11 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 
 ## Unreleased
 
+- **新增联系人导出：`contacts --export csv|md|json`。** GUI 类工具都有「联系人导出」这一档，此前本仓只能
+  在终端里看列表。产物**不含 wxid**：部分群微信不给显示名，`displayName` 直接是 `xxx@chatroom`，
+  太像标识的就写「（未命名）」（实测 500 行里 9 行是这种）。CSV 与聊天记录导出共用 `utils/csv`
+  （BOM / RFC 4180 / CRLF 只有一份实现）。
+
 - **导出格式加 `csv`（第六种）。** `export <会话> csv` 一行一条，给表格与脚本用。三处细节是有意的：
   **UTF-8 BOM**（不加 Excel 双击打开中文是乱码）、**RFC 4180 引号**（内容里的逗号/引号/换行必须包住，
   否则一条消息能把整张表错位）、表头用英文键名 `time,sender,type,content`（脚本里更好引用）。

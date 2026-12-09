@@ -100,6 +100,7 @@ weflow-cli sessions
 | 查某人某段时间说了什么 | `weflow-cli messages "联系人" -n 20` |
 | 找一句话在哪说的（可限时间/群聊） | `weflow-cli search-messages -q "关键词" --since 30d` |
 | 微信收藏检索 | `weflow-cli fav list -t article -k 关键词` |
+| 联系人导出（csv/md/json；**不导出 wxid**） | `weflow-cli contacts --export csv --out ./output` |
 | 文件分享汇总（最多的后缀、谁在发；聊天记录卡片单列） | `weflow-cli extras files` · `--days 90 --json` |
 | 小程序分享汇总（谁在发、哪些最多；占位文案不当作名字） | `weflow-cli extras mini` · `--days 90 --json` |
 | 转账与红包汇总（收了多少、给了谁；红包金额不在消息体里，单列） | `weflow-cli extras money` · `--days 90 --json` |

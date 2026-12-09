@@ -100,6 +100,7 @@ Grouped by what you want to do — jump to your own goal:
 | Read what someone said in a period | `weflow-cli messages "Contact A" -n 20` |
 | Find where something was said, across chats | `weflow-cli search-messages -q "keyword" --since 30d` |
 | Search WeChat favorites | `weflow-cli fav list -t article -k keyword` |
+| Contacts export (csv/md/json; **no wxid exported**) | `weflow-cli contacts --export csv --out ./output` |
 | File shares (top extensions, who sends them; chat-record cards counted separately) | `weflow-cli extras files` · `--days 90 --json` |
 | Mini-program shares (who sends them, which ones rank top) | `weflow-cli extras mini` · `--days 90 --json` |
 | Transfers & red packets (how much, with whom; red-packet amount is not in the message) | `weflow-cli extras money` · `--days 90 --json` |

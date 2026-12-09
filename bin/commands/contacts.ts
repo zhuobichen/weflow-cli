@@ -5,6 +5,8 @@
  */
 import type { Command } from 'commander'
 import chalk from 'chalk'
+import { existsSync, mkdirSync, writeFileSync } from 'fs'
+import { join } from 'path'
 import { chatService } from '../../src/services/chatService.js'
 import { configService } from '../../src/services/configService.js'
 import { parseCliInteger, runPythonCli } from '../cliHelpers.js'
@@ -49,6 +51,8 @@ export function registerContactsCommands(program: Command): void {
     .option('-k, --keyword <keyword>', '搜索关键词 (自动扩大搜索范围)')
     .option('-n, --limit <number>', '最大数量', '500')
     .option('--json', '输出 JSON 格式')
+    .option('--export <format>', '导出联系人到文件：csv | md | json')
+    .option('--out <dir>', '导出的输出目录', './output')
     .action(async (opts) => {
       const limit = parseCliInteger(opts.limit, 'limit', 1, 5000, !!opts.json)
       if (!configService.isConfigured()) {
@@ -64,6 +68,50 @@ export function registerContactsCommands(program: Command): void {
       if (contacts.length === 0) {
         if (opts.json) { console.log(JSON.stringify({ success: true, contacts: [] })); return }
         console.log(chalk.gray('未找到联系人'))
+        return
+      }
+
+      if (opts.export) {
+        const format = String(opts.export).toLowerCase()
+        if (!['csv', 'md', 'json'].includes(format)) {
+          const supported = ['csv', 'md', 'json']
+          if (opts.json) console.log(JSON.stringify({ success: false, code: 'INVALID_FORMAT', error: '导出格式无效', supported }))
+          else console.log(chalk.red(`无效格式: ${format}
+可用: ${supported.join(', ')}`))
+          process.exit(1)
+        }
+        // **不导出 wxid**：本仓纪律是本机标识不进产物。部分群的 displayName 直接就是
+        // `xxx@chatroom`，所以名字要过 contactDisplayName（太像标识就写「（未命名）」）。
+        const { contactRows } = await import('../../src/utils/contactExport.js')
+        const rows = contactRows(contacts)
+        const dir = String(opts.out || './output')
+        if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
+        const stamp = new Date().toISOString().slice(0, 10)
+        const base = join(dir, `contacts_${stamp}`)
+        const { toCsv } = await import('../../src/utils/csv.js')
+        let file = ''
+        if (format === 'csv') {
+          file = `${base}.csv`
+          const width = toCsv(['name', 'remark', 'nickname', 'alias', 'type'],
+            rows.map(r => [r.name, r.remark, r.nickname, r.alias, r.type]))
+          writeFileSync(file, width, 'utf8')
+        } else if (format === 'json') {
+          file = `${base}.json`
+          writeFileSync(file, JSON.stringify({ success: true, count: rows.length, contacts: rows }, null, 2), 'utf8')
+        } else {
+          file = `${base}.md`
+          const lines = [`# 联系人（${rows.length} 条，${stamp}）`, '']
+          lines.push('| 名字 | 备注 | 昵称 | 别名 | 类型 |', '| --- | --- | --- | --- | --- |')
+          for (const r of rows) {
+            lines.push(`| ${r.name} | ${r.remark} | ${r.nickname} | ${r.alias} | ${r.type} |`)
+          }
+          writeFileSync(file, lines.join('\n') + '\n', 'utf8')
+        }
+        if (opts.json) {
+          console.log(JSON.stringify({ success: true, path: file, count: rows.length, format }))
+        } else {
+          console.log(chalk.green(`✓ 已导出 ${rows.length} 个联系人: ${file}`))
+        }
         return
       }
 

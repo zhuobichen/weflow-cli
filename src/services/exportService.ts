@@ -1,5 +1,6 @@
 import { join, basename, dirname } from 'path'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
+import { toCsv } from '../utils/csv.js'
 import { execFile } from 'child_process'
 import { promisify } from 'util'
 import { chatService } from './chatService.js'
@@ -170,8 +171,7 @@ export class ExportService {
         return { success: false, error: '未找到消息' }
       }
       const mediaMap = readMediaManifest(this.ensureOutputDir(outputDir), talker)
-      const esc = (value: string) => `"${String(value).replace(/"/g, '""')}"`
-      const rows = ['time,sender,type,content']
+      const rows: unknown[][] = []
       for (const m of messages) {
         const time = new Date(m.createTime * 1000).toLocaleString('zh-CN')
         const sender = m.isSend ? '我' : (m.senderUsername || talker)
@@ -179,12 +179,12 @@ export class ExportService {
         const content = media
           ? (media.kind === 'file' ? `[文件: ${mediaLabel(media)}]` : `[图片: ${media.path}]`)
           : (m.parsedContent || m.rawContent || '')
-        rows.push([time, sender, String(m.localType ?? ''), content].map(esc).join(','))
+        rows.push([time, sender, String(m.localType ?? ''), content])
       }
       const dir = this.ensureOutputDir(outputDir)
       const filePath = join(dir, `${talker}_messages.csv`)
-      // BOM 放在文件头：Excel 认它，`cat` 与 pandas 也不受影响（会被当空列名剥掉）
-      writeFileSync(filePath, '\ufeff' + rows.join('\r\n') + '\r\n', 'utf8')
+      // BOM / 引号 / CRLF 的规则在 utils/csv（联系人导出共用同一份，别在第二处再写一遍）
+      writeFileSync(filePath, toCsv(['time', 'sender', 'type', 'content'], rows), 'utf8')
       return { success: true, path: filePath, count: messages.length }
     } catch {
       return { success: false, error: 'CSV 导出失败' }
