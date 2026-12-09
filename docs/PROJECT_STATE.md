@@ -589,7 +589,12 @@ few weeks. Each row is an index entry - the measurements and the reasoning live 
 
 **为什么这里没验**：**Probed 2026-11-22; currently not derivable offline.** The cache files (`cache/<month>/Sns/...`) are **V2-encrypted** (`\x07\x08V2` — the existing V2 decoder restores them to JPEG), but the name does not match any candidate: `md5(url)`, `md5(url without query)` and `md5(path)` are **0/141**, and the 1477 hex strings inside `SnsTimeLine.content` have an **empty intersection** with the 1644 cache filenames. No sns table carries a filename column either (`SnsTimeLine`, `SnsMessage_tmp3` checked).
 
-**怎样才能验**：Either the client's naming rule (one more derivation, or an index we have not found), or reading the image list from the live client while it refreshes a post — which this repo does not do (`AGENTS.md`). `sns export` therefore records media URLs only, and says so.
+**怎样才能验**：Either the client's naming rule (one more derivation, or an index we have not found), or reading the image list from the live client while it refreshes a post — which this repo does not do (`AGENTS.md`). `sns export` therefore does **not** derive the association from names. It records media URLs, and - since
+2026-12-09 - `--media` additionally lands the files it can attribute by **content features** (video `mvhd`
+duration against `video_duration`, image dimensions against the post's `<size>`, both tie-broken by
+mtime proximity). That is inference, not a foreign key, so every archive reports `mediaFiles` /
+`mediaUnresolved` / `mediaSkippedPosts` in `manifest.json`; unresolved media is never presented as
+"this post had no image".
 
 ### Issue #7 (HTML emoji export)
 

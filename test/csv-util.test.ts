@@ -26,11 +26,11 @@ test('一行 = 逗号连接，且不带行尾', () => {
   assert.ok(!csvLine(['a', 'b']).includes('\n'))
 })
 
-test('toCsv：表头不加引号、BOM 在最前、CRLF 行尾且以 CRLF 收尾', () => {
+test('toCsv：每个字段都加引号（含表头）、BOM 在最前、CRLF 行尾且以 CRLF 收尾', () => {
   const text = toCsv(['time', 'content'], [['2026-01-01', 'a,b']])
   assert.ok(text.startsWith('\ufeff'), '默认带 UTF-8 BOM（Excel 打开中文需要）')
   const body = text.slice(1)
-  assert.ok(body.startsWith('time,content\r\n'), `表头不引号且用 CRLF：${JSON.stringify(body.slice(0, 20))}`)
+  assert.ok(body.startsWith('"time","content"\r\n'), `表头也加引号、CRLF：${JSON.stringify(body.slice(0, 24))}`)
   assert.ok(body.endsWith('\r\n'), '末行也要有行尾，否则部分工具会漏读最后一行')
   assert.ok(body.includes('"2026-01-01","a,b"'))
 })
@@ -38,9 +38,9 @@ test('toCsv：表头不加引号、BOM 在最前、CRLF 行尾且以 CRLF 收尾
 test('toCsv：可以显式关掉 BOM（给程序读、不喂 Excel 时）', () => {
   const text = toCsv(['k'], [['v']], { bom: false })
   assert.ok(!text.startsWith('\ufeff'))
-  assert.equal(text, 'k\r\n"v"\r\n')
+  assert.equal(text, '"k"\r\n"v"\r\n')
 })
 
 test('空表也产出表头（下游不会拿到空文件）', () => {
-  assert.equal(toCsv(['a', 'b'], [], { bom: false }), 'a,b\r\n')
+  assert.equal(toCsv(['a', 'b'], [], { bom: false }), '"a","b"\r\n')
 })

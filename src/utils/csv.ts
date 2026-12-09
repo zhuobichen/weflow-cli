@@ -36,8 +36,8 @@ export interface CsvOptions {
  */
 export function toCsv(header: string[], rows: unknown[][], options: CsvOptions = {}): string {
   const bom = options.bom === false ? '' : BOM
-  // 表头不加引号：它是我们自己写的简单键名，`time,sender,type,content` 比
-  // `"time","sender",…` 更常见也更好读；数据行才必须转义。
-  const lines = [header.join(','), ...rows.map(csvLine)]
+  // **表头也加引号**（2026-12-10 审核 P3）：Python 侧用 `csv.QUOTE_ALL`，两边必须同一套，
+  // 否则同一天导出的两个 CSV 在 diff/测试里会不一致。多几个引号换一致，值得。
+  const lines = [csvLine(header), ...rows.map(csvLine)]
   return bom + lines.join('\r\n') + '\r\n'
 }

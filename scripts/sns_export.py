@@ -107,11 +107,14 @@ def parse_post(content):
     }
 
 
-def load_posts(cur, limit=0, user='', since=0, until=0):
+def load_posts(cur, limit=0, user='', since=0, until=0, keep_raw=False):
     cur.execute('SELECT content FROM SnsTimeLine')
     posts = []
     for (content,) in cur.fetchall():
         p = parse_post(content)
+        if p is not None and keep_raw:
+            # 落媒体需要原始 XML（`parse_post` 只留 url/thumb，尺寸与时长在那里面）
+            p['_raw'] = content if isinstance(content, str) else str(content)
         if not p or not p['time']:
             continue
         if user and user not in p['author']:
@@ -139,6 +142,7 @@ h1{font-size:20px;margin:0 0 4px}
 .text{white-space:pre-wrap;line-height:1.6;font-size:14px}
 .media{margin-top:8px;font-size:12px;color:#999}
 .media a{color:#576b95;word-break:break-all}
+.media img,.media video{max-width:100%;border-radius:8px;margin:6px 0;display:block}
 .note{background:#fff7e6;border:1px solid #ffe0a3;color:#7a5b00;padding:10px 12px;border-radius:8px;font-size:13px;margin-bottom:16px}
 </style></head><body>
 """
@@ -156,11 +160,22 @@ def write_index(out_dir, posts, notes, meta):
                      % (_esc(p.get('nickname') or '（未知作者）'), _esc(p['timeText'])))
         if p['text']:
             parts.append('<div class="text">%s</div>' % _esc(p['text']))
+        local = p.get('mediaFiles') or []
+        if local:
+            # 落盘的文件用**相对路径**（归档整体搬走也能看）；视频给 <video>，图片给 <img>
+            media_html = []
+            for name in local:
+                src = _esc('media/' + name)
+                if str(name).lower().endswith(('.mp4', '.mov', '.m4v')):
+                    media_html.append('<video src="%s" controls preload="none"></video>' % src)
+                else:
+                    media_html.append('<img src="%s" loading="lazy" alt="">' % src)
+            parts.append('<div class="media">%s</div>' % ''.join(media_html))
         if p['media']:
             links = []
             for m in p['media']:
                 target = m.get('url') or m.get('thumb')
-                links.append('<a href="%s" rel="noreferrer">图片 %d</a>' % (_esc(target), len(links) + 1))
+                links.append('<a href="%s" rel="noreferrer">原图 %d</a>' % (_esc(target), len(links) + 1))
             parts.append('<div class="media">媒体 %d 个（远程地址，可能过期）：%s</div>'
                          % (len(p['media']), ' · '.join(links)))
         parts.append('</div>')
@@ -179,14 +194,16 @@ def _write_csv(out_dir, posts):
     import csv
     path = out_dir / 'posts.csv'
     with open(path, 'w', encoding='utf-8-sig', newline='') as fp:
-        writer = csv.writer(fp)
-        writer.writerow(['time', 'author', 'content', 'media', 'likes', 'comments'])
+        # QUOTE_ALL：与 TS 侧 utils/csv 一致（每个字段都带引号），两边产物才可比
+        writer = csv.writer(fp, quoting=csv.QUOTE_ALL)
+        writer.writerow(['time', 'author', 'content', 'media', 'files', 'likes', 'comments'])
         for post in posts:
             writer.writerow([
                 post.get('timeText') or post.get('time') or '',
                 post.get('nickname') or post.get('authorName') or '（未知作者）',
                 post.get('text') or post.get('content') or '',
                 len(post.get('media') or []),
+                len(post.get('mediaFiles') or []),
                 post.get('likeCount') or 0,
                 post.get('commentCount') or 0,
             ])
@@ -208,7 +225,8 @@ def _write_md(out_dir, posts, meta):
         facts = []
         media = len(post.get('media') or [])
         if media:
-            facts.append('媒体 %d' % media)
+            landed = len(post.get('mediaFiles') or [])
+            facts.append('媒体 %d（已落盘 %d）' % (media, landed) if landed else '媒体 %d' % media)
         if post.get('likeCount'):
             facts.append('赞 %d' % post['likeCount'])
         if post.get('commentCount'):
@@ -221,7 +239,62 @@ def _write_md(out_dir, posts, meta):
     return path
 
 
-def export(out_dir, limit=0, user='', since=0, until=0):
+
+def attach_media(posts, out_dir, acct, media_max=200):
+    """把每条动态的图片/视频**落到 out_dir/media/**，并把路径写回 post['mediaFiles']。
+
+    为什么需要它：归档此前只有远程 URL（`posts.json` 里那串 `http://...` 会过期），
+    人拿到归档却打不开图。媒体定位靠 `sns_media` 那套**按特征匹配**（视频比时长、图片比尺寸，
+    再按 mtime 就近），所以每条都带回 `mediaResolved/total`，**推断失败的分开计数**，
+    绝不当成"这条没有图"。
+
+    上限 `media_max` 默认 200 个文件：一次导出几百条动态的全量媒体要几分钟，
+    默认只做前 200 个，剩下的在 manifest 里写明"未落盘，仍可用 URL"。
+    """
+    import sns_media
+    media_dir = out_dir / 'media'
+    media_dir.mkdir(parents=True, exist_ok=True)
+    landed = 0
+    failed = 0
+    skipped = 0
+    for post in posts:
+        raw = post.pop('_raw', '')
+        if not post.get('media'):
+            # 没有媒体的动态不用解析 XML（2026-12-10 审核 P3：省掉整段 ElementTree）
+            post['mediaTotal'] = 0
+            post['mediaResolved'] = 0
+            post['mediaFiles'] = []
+            continue
+        parsed = nd.parse_sns_content(raw) if raw else {}
+        items = sns_media.media_items(parsed) if parsed else []
+        post['mediaTotal'] = len(items)
+        post['mediaFiles'] = []
+        if not items:
+            post['mediaResolved'] = 0
+            continue
+        if landed + len(items) > media_max:
+            skipped += 1
+            post['mediaResolved'] = 0
+            post['mediaSkipped'] = True
+            continue
+        post_time = float(parsed.get('create_time') or post.get('time') or 0)
+        wxid = parsed.get('username') or post.get('author') or ''
+        sns_media.resolve_videos(items, acct, post_time)
+        sns_media.resolve_images(items, acct, post_time, wxid)
+        sns_media.export_to(items, str(media_dir), str(post.get('time') or parsed.get('create_time') or 'post'))
+        files = []
+        for item in items:
+            if item.get('exported'):
+                files.append(pathlib.Path(item['exported']).name)
+                landed += 1
+            elif item.get('resolved') is False:
+                failed += 1
+        post['mediaFiles'] = files
+        post['mediaResolved'] = len(files)
+    return {'landed': landed, 'unresolved': failed, 'skippedPosts': skipped, 'dir': 'media'}
+
+
+def export(out_dir, limit=0, user='', since=0, until=0, with_media=False, media_max=200):
     cfg = load_config()
     acct = find_account_root(cfg)
     if not acct:
@@ -231,23 +304,37 @@ def export(out_dir, limit=0, user='', since=0, until=0):
 
     conn, cur = open_sns_db(acct, cfg)
     try:
-        posts = load_posts(cur, limit, user, since, until)
+        posts = load_posts(cur, limit, user, since, until, keep_raw=with_media)
     finally:
         try:
             conn.close()
         except Exception:
             pass
 
+    media_stats = None
+    if with_media:
+        media_stats = attach_media(posts, out_dir, acct, media_max)
+        posts_json_extra = {'mediaFiles': media_stats['landed']}
     media_total = sum(len(p['media']) for p in posts)
     notes = []
-    if media_total:
+    if media_total and not with_media:
         notes.append('媒体 %d 个只记录远程地址：本地缓存文件名与 url 的 md5 对不上'
-                     '（实测 0/141），这一版不把缓存图硬塞进动态，避免错配。' % media_total)
+                     '（实测 0/141）。需要把文件落盘请加 --media。' % media_total)
+    if media_stats:
+        note = ('媒体落盘 %d 个（按特征匹配：视频比时长、图片比尺寸，再按 mtime 就近），'
+                '未定位 %d 个' % (media_stats['landed'], media_stats['unresolved']))
+        if media_stats['skippedPosts']:
+            note += '；另有 %d 条动态因超过 --media-max %d 没落盘（仍可用远程地址）' % (
+                media_stats['skippedPosts'], media_max)
+        notes.append(note + '。')
 
     meta = {
         'generatedAt': datetime.datetime.now().strftime('%Y-%m-%d %H:%M'),
         'account': (acct.name[:10] + '…'),
-        'posts': len(posts), 'media': media_total, 'mediaFiles': 0,
+        'posts': len(posts), 'media': media_total,
+        'mediaFiles': (media_stats or {}).get('landed', 0),
+        **({'mediaUnresolved': media_stats['unresolved'],
+            'mediaSkippedPosts': media_stats['skippedPosts']} if media_stats else {}),
     }
     write_index(out_dir, posts, notes, meta)
     (out_dir / 'posts.json').write_text(
@@ -268,6 +355,9 @@ def main():
     ap.add_argument('-u', '--user', default='', help='只看某个 wxid（子串匹配）')
     ap.add_argument('--since', default='', help='起始日期 YYYY-MM-DD')
     ap.add_argument('--until', default='', help='结束日期 YYYY-MM-DD')
+    ap.add_argument('--media', action='store_true',
+                    help='把图片/视频落到 <out>/media（按特征匹配，失败会如实计数）')
+    ap.add_argument('--media-max', type=int, default=200, help='最多落多少个媒体文件（默认 200）')
     ap.add_argument('--json', action='store_true')
     args = ap.parse_args()
 
@@ -281,7 +371,8 @@ def main():
         # 只有给了 --until 才把它推到当天 23:59:59；不给就是"不设上限"，
         # 否则 0 + 86399 会把所有动态都过滤掉
         until_ts = to_ts(args.until) + 86399 if args.until else 0
-        meta = export(args.out, args.limit, args.user, since_ts, until_ts)
+        meta = export(args.out, args.limit, args.user, since_ts, until_ts,
+                      with_media=args.media, media_max=max(0, args.media_max))
     except SystemExit:
         raise
     except Exception as exc:

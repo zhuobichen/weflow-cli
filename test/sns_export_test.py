@@ -135,7 +135,7 @@ class NicknameAndCsvTest(unittest.TestCase):
         import csv as csvmod
         import io as iomod
         rows = list(csvmod.reader(iomod.StringIO(raw.decode('utf-8-sig'))))
-        self.assertEqual(rows[0], ['time', 'author', 'content', 'media', 'likes', 'comments'])
+        self.assertEqual(rows[0], ['time', 'author', 'content', 'media', 'files', 'likes', 'comments'])
         self.assertEqual(rows[1][1], '小王')
         self.assertIn('第二行,带逗号', rows[1][2], '含逗号与换行的正文必须被引号包住')
 
@@ -147,6 +147,48 @@ class NicknameAndCsvTest(unittest.TestCase):
         self.assertIn('## 2026-01-01 00:00 · 小王', text)
         self.assertIn('正文', text)
         self.assertIn('媒体 1', text)
+
+
+class LocalMediaTest(unittest.TestCase):
+    """`--media` 落盘之后，产物要指向**本地相对路径**而不是远程 URL。
+
+    理由：远程地址会过期（`posts.json` 里那串 `http://...` 现在就已经打不开），
+    归档的意义就是"几年后还能看"。渲染层只认 `mediaFiles`（文件名），拼 `media/` 前缀，
+    这样整个归档目录搬走也不坏。
+    """
+
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp(prefix='sns-local-'))
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_index_embeds_local_video_and_image(self):
+        posts = [{'author': 'u', 'nickname': '小王', 'timeText': '2026-01-01',
+                  'text': '', 'media': [{'url': 'https://x.invalid/a.jpg', 'thumb': ''}],
+                  'mediaFiles': ['100_0.mp4', '100_1.jpg']}]
+        se.write_index(self.tmp, posts, [], {'generatedAt': 'x'})
+        html = (self.tmp / 'index.html').read_text(encoding='utf-8')
+        self.assertIn('<video src="media/100_0.mp4"', html)
+        self.assertIn('<img src="media/100_1.jpg"', html)
+        self.assertNotIn(self.tmp.as_posix(), html, '页面里不该出现绝对路径')
+
+    def test_csv_has_files_column_and_counts(self):
+        posts = [{'timeText': '2026-01-01', 'nickname': '小王', 'text': '正文',
+                  'media': [{'url': 'a'}, {'url': 'b'}], 'mediaFiles': ['x_0.jpg']}]
+        path = se._write_csv(self.tmp, posts)
+        import csv as csvmod
+        import io as iomod
+        rows = list(csvmod.reader(iomod.StringIO(path.read_bytes().decode('utf-8-sig'))))
+        self.assertEqual(rows[0], ['time', 'author', 'content', 'media', 'files', 'likes', 'comments'])
+        self.assertEqual(rows[1][3], '2', '媒体总数')
+        self.assertEqual(rows[1][4], '1', '已落盘数')
+
+    def test_markdown_mentions_landed_count(self):
+        posts = [{'timeText': '2026-01-01', 'nickname': '小王', 'text': '正文',
+                  'media': [{'url': 'a'}, {'url': 'b'}], 'mediaFiles': ['x_0.jpg']}]
+        path = se._write_md(self.tmp, posts, {'generatedAt': '2026-01-01'})
+        self.assertIn('媒体 2（已落盘 1）', path.read_text(encoding='utf-8'))
 
 
 if __name__ == '__main__':

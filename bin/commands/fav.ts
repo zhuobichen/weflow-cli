@@ -130,16 +130,17 @@ export function registerFavCommands(program: Command): void {
 
   favCmd
     .command('export <format>')
-    .description('导出收藏内容 (markdown|json)')
+    .description('导出收藏内容 (markdown|json|csv)')
     .option('-t, --type <type>', '类型过滤: text|image|video|article|chatrecord')
     .option('-k, --keyword <kw>', '关键词搜索')
     .option('-n, --limit <number>', '最大数量', '1000')
     .option('-o, --output <file>', '输出文件路径')
     .option('--json-result', '输出机器可读的导出结果，不改变文件格式')
     .action(async (format: string, opts) => {
-      if (format !== 'markdown' && format !== 'json') {
-        if (opts.jsonResult) console.log(JSON.stringify({ success: false, code: 'INVALID_FORMAT', error: '格式仅支持 markdown 或 json' }))
-        else console.log(chalk.red('❌ 格式仅支持: markdown | json'))
+      if (!['markdown', 'json', 'csv'].includes(format)) {
+        const supported = ['markdown', 'json', 'csv']
+        if (opts.jsonResult) console.log(JSON.stringify({ success: false, code: 'INVALID_FORMAT', error: '格式仅支持 markdown / json / csv', supported }))
+        else console.log(chalk.red(`❌ 格式仅支持: ${supported.join(' | ')}`))
         process.exit(1)
       }
       const limit = parseCliInteger(opts.limit, 'limit', 0, 1_000_000, !!opts.jsonResult)
@@ -196,6 +197,12 @@ export function registerFavCommands(program: Command): void {
       let content: string
       if (format === 'json') {
         content = JSON.stringify(items, null, 2)
+      } else if (format === 'csv') {
+        // 与聊天记录/联系人导出共用 utils/csv（BOM / RFC 4180 / CRLF 只有一份实现）；
+        // 行构造在 utils/favExport（纯函数，换行压平与缺字段都在那测）
+        const { toCsv } = await import('../../src/utils/csv.js')
+        const { favExportRows, FAV_EXPORT_HEADER } = await import('../../src/utils/favExport.js')
+        content = toCsv(FAV_EXPORT_HEADER, favExportRows(items, { typeLabels: FAV_TYPE_LABELS }))
       } else {
         const lines: string[] = ['# 微信收藏导出', '', `> 共 ${items.length} 条 · 导出时间 ${new Date().toLocaleString('zh-CN')}`, '']
         for (const item of items) {
@@ -215,7 +222,8 @@ export function registerFavCommands(program: Command): void {
         content = lines.join('\n')
       }
 
-      const outPath = opts.output || `favorites_${Date.now()}.${format === 'json' ? 'json' : 'md'}`
+      const ext = format === 'json' ? 'json' : (format === 'csv' ? 'csv' : 'md')
+      const outPath = opts.output || `favorites_${Date.now()}.${ext}`
       writeFileSync(outPath, content, 'utf8')
       if (opts.jsonResult) console.log(JSON.stringify({ success: true, format, path: outPath, count: items.length }, null, 2))
       else console.log(chalk.green(`✓ 已导出 ${items.length} 条收藏到 ${outPath}`))

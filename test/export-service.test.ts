@@ -75,7 +75,7 @@ test('CSV export: BOM + RFC 4180 quoting + English header (2026-12-09)', async (
     assert.deepEqual([...raw.subarray(0, 3)], [0xef, 0xbb, 0xbf], 'UTF-8 BOM 是 Excel 不豆腐脑的前提')
     const text = raw.toString('utf8').replace(/^\ufeff/, '')
     const lines = text.split('\r\n')
-    assert.equal(lines[0], 'time,sender,type,content', '表头用英文键名')
+    assert.equal(lines[0], '"time","sender","type","content"', '表头用英文键名（与 Python 侧一样每格加引号）')
     // 逗号与引号被正确转义：`"a,b ""quoted"""`
     assert.ok(text.includes('"a,b ""quoted"""'), `引号/逗号要按 RFC 4180 转义，实际：${lines[1]}`)
     // 换行被包在引号里 —— 所以"两行内容"在文件里是 3 个物理行 + 1 个空尾行

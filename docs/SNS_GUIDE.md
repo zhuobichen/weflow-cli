@@ -180,13 +180,26 @@ weflow-cli config set snsKey   <64位hex>
 | **不会自动刷新** | 工具只读，新数据必须由微信客户端在**你刷新朋友圈时**落盘。见 §1.1 |
 | **两张表新鲜度不一致** | `sns stats` 读 `SnsTopItem_1`（仅元数据，`summary` 100% 为空），`sns timeline` 读 `SnsTimeLine`（正文）。前者涨不代表后者更新。见 §1.2 |
 | 只读本地缓存 | 不会去服务器拉取历史动态，查不到的东西就是客户端没缓存过 |
-| 图片/视频本体拿不到 | 时间线返回 `media_count` 数字，但没有媒体文件导出；`exportService` 中**没有任何 sns 导出目标**，朋友圈**不支持导出** |
+| 媒体要显式落盘，且是**按特征匹配** | `sns export --media` 会把图片/视频落到 `<输出>/media/`（`sns media` 是单条同款能力）。归属不是数据库外键：视频比 `mvhd` 时长、图片比尺寸，再按 mtime 就近；本机实测图片缓存文件名与 XML 里的 md5 **0/141**，所以图片命中率低、未定位的会如实计数（`manifest.json`），**不会被当成「这条没有图」**。不传 `--media` 时归档只记远程 URL，那些地址会过期 |
 | 图片内容无法识别 | 时间线里的图片只有数量，没有 OCR / 描述 |
 | `users` 模式是近似值 | 基于最近 200 条聚合，非历史总量 |
 | `get_sns` 的 limit 上限 | `boundedToolInteger(args.limit, 10, 20)`，工具侧上限 20 条 |
 | WCDB 路径的额外能力 | `wcdbCore` 另有 `getSnsAnnualStats` / `installSnsBlockDeleteTrigger` / `uninstallSnsBlockDeleteTrigger` / `checkSnsBlockDeleteTrigger` / `deleteSnsPost`（朋友圈删除拦截与删除帖）——但这些**目前没有任何 CLI 命令或 AI 工具调用它们**，是尚未接线的未暴露能力 |
 
 ---
+
+## 4.1 导出成文件（`sns export`）
+
+```bash
+weflow-cli sns export -o output/sns                 # 文字归档：index.html / posts.json / posts.csv / posts.md
+weflow-cli sns export -o output/sns --media         # 再加：<输出>/media/ 里的图片与视频
+weflow-cli sns export -o output/sns --media --media-max 500
+```
+
+- **四份产物**：`index.html`（离线可读，`--media` 时内联显示本地文件）、`posts.json`（结构化）、
+  `posts.csv`（表格，7 列，含「已落盘」数）、`posts.md`（人读）；
+- **`--media` 会花时间**：每条动态都要在缓存里找媒体，默认上限 200 个文件；超过的在 `manifest.json` 里单列；
+- **作者用昵称**（sns XML 的 `<nickname>`），拿不到写「（未知作者）」，不把 wxid 摆在页面上。
 
 ## 5. 排查清单
 

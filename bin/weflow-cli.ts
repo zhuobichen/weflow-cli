@@ -2748,18 +2748,22 @@ snsCmd
 
 snsCmd
   .command('export')
-  .description('导出朋友圈归档（文字 + 媒体地址清单，输出 index.html / posts.json）')
+  .description('导出朋友圈归档（index.html / posts.json / posts.csv / posts.md；--media 把图片视频落盘）')
   .option('-o, --output <dir>', '输出目录', './output/sns')
   .option('-n, --limit <number>', '最多多少条（0=全部）', '0')
   .option('-u, --user <wxid>', '只看某个 wxid（子串匹配）')
   .option('--since <date>', '起始日期 YYYY-MM-DD')
   .option('--until <date>', '结束日期 YYYY-MM-DD')
+  .option('--media', '把图片/视频落到 <输出>/media（按特征匹配；失败会如实计数）')
+  .option('--media-max <n>', '最多落多少个媒体文件', '200')
   .option('--json', '输出 JSON 格式')
   .action(async (opts) => {
     const { execFile: execFileAsync } = await import('child_process')
     const { promisify: promisifyFn } = await import('util')
+    const mediaMax = parseCliInteger(opts.mediaMax, 'media-max', 0, 100000, !!opts.json)
     const argv = [join(resolvePackageRoot(), 'scripts', 'sns_export.py'), '--out', opts.output,
                   '--limit', String(opts.limit)]
+    if (opts.media) argv.push('--media', '--media-max', String(mediaMax))
     if (opts.user) argv.push('--user', String(opts.user))
     if (opts.since) argv.push('--since', String(opts.since))
     if (opts.until) argv.push('--until', String(opts.until))

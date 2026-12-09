@@ -20,6 +20,18 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 
 ## Unreleased
 
+- **朋友圈归档导出可把图片/视频落盘（`sns export --media`）。** 归档此前只有远程 URL——那些地址
+  现在就已经打不开，等于"导出了个看不了的归档"。现在 `--media` 把媒体落到 `<输出>/media/`，
+  `index.html` 直接内联显示（相对路径，整目录搬走也不坏）。
+  口径照旧诚实：媒体归属靠**特征匹配**（视频比时长、图片比尺寸，再按 mtime 就近），未定位的
+  与"超过 `--media-max` 没落盘的"分开计数，写进 `manifest.json`——不当成"这条没有图"。
+  默认上限 200 个文件（全量要几分钟）。
+  实测：3 条动态 13 个媒体 → 落盘 1 个（那条视频）、未定位 12 个（图片缓存对不上），manifest 如实记录。
+
+- **收藏导出加 `csv`（`fav export csv`）。** 与聊天记录、联系人、朋友圈导出同一套 CSV 规则
+  （`utils/csv`：BOM / RFC 4180 / CRLF），行构造抽到 `utils/favExport`：标题与摘要里的换行
+  压成一行、类型 id 走中文标签、缺字段写空串。实机：1042 条收藏导出 6 列、BOM 正确。
+
 - **朋友圈归档导出另出 `posts.csv` / `posts.md`，并把作者换成昵称。** 归档原来只有 `index.html` +
   `posts.json` + `manifest.json`；要拿去做表格或直接读的人还得自己转。现在四份一起出，
   CSV 用标准库 + `utf-8-sig`（带 BOM，Excel 打开中文不乱码）。
