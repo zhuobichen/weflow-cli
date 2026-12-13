@@ -1,11 +1,14 @@
 /**
  * 助手工具的**分支**执行。
  *
- * 覆盖到哪：**31 个工具全都被执行过**——17 个在本文件，`save_memory` 在
+ * 覆盖到哪：**全部 40 个工具分支都被执行过**（与 `TOOL_DEFS` 一致）——23 个在本文件，`save_memory` 在
  * `assistant-service.test.ts`（它只碰记忆，和整条消息链路一起测更贴近实际），
  * `list_skills` / `read_skill` 在 `assistant-skills.test.ts`（要和技能目录的夹具一起测），
  * 2026-09-29 新加的 10 个（联网/只读/待办状态）与 `get_daily_report` 在
- * `assistant-tools-surface.test.ts`。
+ * `assistant-tools-surface.test.ts`，其余（concept_bridges / trace_concepts / read_article /
+ * search_knowledge 等）在各专项测试。2026-12-14 补齐了此前未被执行的 6 个分支
+ * （escalate / answer_directly / search_messages / web_search / read_file / read_document），
+ * "all 40 tool branches" 自此属实。
  *
  * 此前只有 3 个纯函数被测过，**没有任何测试真正执行过一个工具分支**——也就是说"用户问
  * 「我和某某聊了什么」，助手会读到什么、会不会把内容原样发出去"从来没被验证过。这些分支
@@ -1826,4 +1829,94 @@ test('look_at_image #信N：越界句柄 / 非图片文件 / 超限大小，都�
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+// ---------------------------------------------------------------- escalate（提权控制分支）
+
+test('escalate 设置/收回会话文件权限，非法 level 如实报错', async () => {
+  const c = ctx() as any
+  const unlock = await run('escalate', { level: 1 }, c)
+  assert.match(unlock, /本会话文件权限已设为/)
+  assert.match(unlock, /只读访问工作区外/)
+  assert.equal(c._privilege.level, 1, 'level 写进会话状态对象，下一轮生效')
+
+  const revoke = await run('escalate', { level: 0 }, c)
+  assert.match(revoke, /已收回工作区外访问/)
+  assert.equal(c._privilege.level, 0)
+
+  const bad = await run('escalate', { level: 2 }, c)
+  assert.match(bad, /参数错误.*level 只能是 0/, 'L2 白名单不通过本工具开放')
+  assert.equal(c._privilege.level, 0, '非法 level 不改状态')
+})
+
+// ------------------------------------------------ answer_directly / search_messages / web_search
+// / read_file / read_document（补齐此前未被执行的分支，让"all 40 tool branches"成真）
+
+test('answer_directly 记录"不用查"的判断理由，无 reason 也给出出口', async () => {
+  const out = await run('answer_directly', { reason: '只是问候' })
+  assert.match(out, /已记录判断：这条不需要查本机数据/)
+  assert.match(out, /只是问候/)
+  assert.match(await run('answer_directly', {}), /请直接基于已有上下文作答/)
+})
+
+test('search_messages 缺 query 报错；命中渲染、空命中如实说', async () => {
+  assert.equal(await run('search_messages', {}), '(缺少 query 参数)')
+  const calls = stubScript(JSON.stringify({
+    success: true, scannedTables: 3,
+    hits: [{ time: 1700000000, displayName: '甲', kind: 'private', text: '部署方案定了' }],
+  }))
+  const out = await run('search_messages', { query: '部署', limit: 10 })
+  assert.match(calls[0].script, /search_messages\.py$/)
+  assert.ok(calls[0].args.includes('--query') && calls[0].args.includes('部署'))
+  assert.match(out, /命中 1 条/)
+  assert.match(out, /部署方案定了/)
+  stubScript(JSON.stringify({ success: true, hits: [] }))
+  assert.match(await run('search_messages', { query: '不存在词' }), /没有命中/)
+})
+
+test('web_search 缺 query 报错；HTTP 非 200 如实说限流；200 渲染结果', async () => {
+  assert.match(await run('web_search', {}), /参数错误.*缺少 query/)
+  globalThis.fetch = (async () => ({ ok: false, status: 429 })) as any
+  assert.match(await run('web_search', { query: '测试' }), /网页搜索失败.*HTTP 429/)
+  globalThis.fetch = (async () => ({
+    ok: true, status: 200,
+    arrayBuffer: async () => Buffer.from(
+      '<li class="b_algo"><h2><a href="https://example.com">标题甲</a></h2><p>摘要乙</p></li>'),
+  })) as any
+  const ok = await run('web_search', { query: '测试' })
+  assert.match(ok, /标题甲/)
+  assert.match(ok, /https:\/\/example\.com/)
+})
+
+test('read_file 缺 path 报错；L0 读工作区内文件、拒安全范围外', async () => {
+  assert.match(await run('read_file', {}), /参数错误.*要给 path/)
+  const dir = mkdtempSync(join(tmpdir(), 'weflow-readfile-'))
+  try {
+    writeFileSync(join(dir, 'note.txt'), '工作区内的内容')
+    const inside = await run('read_file', { path: 'note.txt' }, { ...ctx(), cwd: dir })
+    assert.match(inside, /工作区内的内容/)
+    // 安全范围外：L0 拒绝。注意测试 tmpdir 可能被重定向进 PKG_ROOT（Windows 本机），
+    // 故不能用临时目录充当"区外"；也不能用 'Z:\…'（Linux 上 isAbsolute=false 会被当相对
+    // 路径解析进 cwd）。用一个跨平台都明确不在任何允许根内的路径：Windows 系统目录 / Linux 根目录。
+    const outsidePath = process.platform === 'win32'
+      ? join(process.env.SystemRoot || 'C:\\Windows', 'weflow-nonexistent-probe.txt')
+      : '/weflow-nonexistent-probe.txt'
+    const denied = await run('read_file', { path: outsidePath }, { ...ctx(), cwd: dir })
+    assert.match(denied, /读取被拒.*工作区外/, 'L0 不许读安全范围外')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('read_document 缺 path/name 报错；按名定位失败如实说；path 模式解析成功', async () => {
+  assert.match(await run('read_document', {}), /参数错误.*要给 path 或 name/)
+  stubScript(JSON.stringify({ found_path: null, error: '没找到这个文件' }))
+  const out = await run('read_document', { name: '不存在.docx' }, { ...ctx(), cwd: tmpdir() })
+  assert.match(out, /按文件名定位失败/)
+  const dir = mkdtempSync(join(tmpdir(), 'weflow-readdoc-'))
+  try {
+    writeFileSync(join(dir, 'doc.txt'), 'x')
+    stubScript(JSON.stringify({ ok: true, format: 'txt', chars: 5, text: '内容丙' }))
+    const ok = await run('read_document', { path: 'doc.txt' }, { ...ctx(), cwd: dir })
+    assert.match(ok, /已解析/)
+    assert.match(ok, /内容丙/)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
 })
