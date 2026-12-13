@@ -5,10 +5,10 @@
 
 ## Linux 版微信能导出聊天记录吗？
 
-**能。** 支持 HTML / Markdown / JSON / TXT / Excel 五种格式：
+**能。** 支持 HTML / Markdown / JSON / TXT / Excel / CSV 六种格式：
 
 ```bash
-weflow-cli export "联系人A" html        # 也可 markdown / json / txt / excel
+weflow-cli export "联系人A" html        # 也可 markdown / json / txt / excel / csv
 ```
 
 前提两条：微信 Linux 4.x（本文实测 4.1.13.26），以及**一次登录授权**拿到那串共享口令

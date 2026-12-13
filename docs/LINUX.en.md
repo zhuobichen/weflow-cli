@@ -8,10 +8,10 @@ in the Chinese page [`LINUX.md`](./LINUX.md); the rest of this file is a faithfu
 
 ## Can I export WeChat chats on Linux?
 
-**Yes.** Five formats: HTML / Markdown / JSON / TXT / Excel.
+**Yes.** Six formats: HTML / Markdown / JSON / TXT / Excel / CSV.
 
 ```bash
-weflow-cli export "Contact A" html        # also markdown / json / txt / excel
+weflow-cli export "Contact A" html        # also markdown / json / txt / excel / csv
 ```
 
 Two preconditions: WeChat Linux 4.x (verified on 4.1.13.26) and **one login authorization**
