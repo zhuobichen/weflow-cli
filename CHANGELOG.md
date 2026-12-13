@@ -20,11 +20,15 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 
 ## Unreleased
 
+## 1.31.0
+
+> 验证过的微信：**4.2.1.11**（`WECHAT_VERIFIED`）。本版新增项目模块依赖图谱，只读源码、不涉微信数据读取。
+
 - **新增 `weflow-cli project-graph`：项目模块依赖图谱（只读源码，便于管理项目）。** 与 `wiki graph`
   （知识库概念图）不同：这张图画的是**本项目代码模块的 import 依赖**——扫 src/bin/scripts，
   生成自包含可交互 HTML（双击即开、离线）：分组着色、节点按行数大小、核心枢纽与 god-file 排行、
   点击高亮邻居、搜索定位、缩放平移。只解析 import 与行数，不执行项目代码、不联网。
-  本机实测 241 模块 / 612 依赖；枢纽 _utils.py(69)、configService.ts(32)。`--json` 给图数据。
+  本机实测 241 模块 / 613 依赖；枢纽 _utils.py(69)、configService.ts(32)。`--json` 给图数据。
 
 ## 1.30.0
 
