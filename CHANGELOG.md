@@ -20,6 +20,10 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 
 ## Unreleased
 
+## 1.32.0
+
+> 验证过的微信：**4.2.1.11**（`WECHAT_VERIFIED`）。本版把模块依赖图谱做成 Agent 维护工具，只读源码、不涉微信数据读取。
+
 - **`project-graph` 加 Agent 维护查询入口：`--impact` / `--deps` / `--summary`。** 图谱不只是给人看的
   交互 HTML，更是给 Agent 维护项目用的机器可读工具：改一个模块前 `--impact <模块>` 查传递影响面
   （哪些模块直接/间接依赖它，按目录分组），`--deps <模块>` 查直接依赖与被依赖，`--summary` 给结构概览
