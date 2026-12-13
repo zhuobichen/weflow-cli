@@ -45,6 +45,7 @@ import { registerEmojiCommands } from './commands/emoji.js'
 import { registerDailyServerCommands } from './commands/daily_server.js'
 import { registerExtrasCommands } from './commands/extras.js'
 import { registerStorageCommands } from './commands/storage.js'
+import { registerProjectGraphCommands } from './commands/project_graph.js'
 import { resolvePackageRoot, openLocalUrl, pythonProcessEnv,
          startDetachedDailyReader, defaultDailyDate, resolveTalker, resolveTalkerQuiet,
          runOneExport,
@@ -1561,6 +1562,7 @@ registerSyncCommands(program)
 registerContactsCommands(program)
 registerExtrasCommands(program)
 registerStorageCommands(program)
+registerProjectGraphCommands(program)
 registerMessagesCommands(program)
 
 registerAgentCommands(program)
