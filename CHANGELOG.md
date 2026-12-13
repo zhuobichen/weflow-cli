@@ -20,6 +20,11 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 
 ## Unreleased
 
+## 1.29.0
+
+> 验证过的微信：**4.2.1.11**（`WECHAT_VERIFIED`）。本版新增导出/汇总能力，均在 Windows 真机实测；
+> 数据库读取路径未改动（媒体找回读的是 `msg/attach` 缓存文件，不碰消息库）。
+
 - **`media-export --talker`：找回"聊天已删、图片缓存还在"的残留图片（issue #19）。** 微信删会话
   只清消息表，`msg/attach/<md5(会话id)>/` 里的图片缓存不会跟着删。现在给 `media-export` 一个
   `--talker <昵称/wxid/群id>`，就只解这一个会话的缓存图——会话删了也能用 id 定位（名字则走联系人，
@@ -43,6 +48,33 @@ All notable user-facing changes are recorded here. This project follows [Semanti
   CSV 用标准库 + `utf-8-sig`（带 BOM，Excel 打开中文不乱码）。
   同时**作者一栏改用昵称**（sns XML 里本来就有 `<nickname>`）：拿不到昵称写「（未知作者）」，
   **不回落成 wxid**——与本仓联系人导出的纪律一致（实测旧页面把 `wxid_xxx` 直接摆在动态上方）。
+
+- **文档：README 加「谁在用 / Used by」段、`docs/AGENT.md` 加「为什么用 Jev 做路由」、平台对比纠错。**
+  Used by 列代码级核实的下游（WeChatAgent / she-love-me / wechat-bridge）；Jev 一节上浮 D-035 已有实测并标边界；
+  平台对比按对方 README/安装包核对——Moect 确证仅 Windows x64，WeFlow 官方包仅 Windows 但站点称多平台/有社区构建，改保守口径。
+
+- **Windows 日报加「标记文件闸」，防止与 Linux 调度器重复发信。** 两台机器同时跑日报会一天收到两封
+  （一大一小）。计划任务设 Disabled 不够——被重新启用就复发。现在 Windows 脚本先看
+  `%USERPROFILE%\.weflow-daily-hold`：存在就写一行日志、`exit 0`、不跑流水线；删掉该文件即解锁。
+
+## 1.28.5
+
+> 验证过的微信：**4.2.1.11**（`WECHAT_VERIFIED`）。本版实际包含两块：日报提速，以及此前累积的
+> 助手 / 导出 / 安全加固（下列条目曾滞留在 Unreleased，现归位到实际发布它们的 1.28.5）。
+
+- **日报更快：单次请求超时 60→45 秒、整批预算 900→240 秒、并发 6→10（摘要）/ 6→8（判断）。**
+  连续两晚（12-08、12-09）午夜前后，摘要上游"连上不回包"。先做了个实验确认根因：
+
+  | 情形 | 结果 |
+  | --- | --- |
+  | `urlopen(timeout=2)` 对"静默服务" | **2.0 秒抛 TimeoutError**（超时是有效的） |
+  | `urlopen(timeout=None)` 同一服务 | 挂到底（38 秒后才被对端断开） |
+
+  所以慢的不是"超时没生效"，而是**单次超时 × 篇数**在累加：1000 篇里几十篇卡住，
+  6 并发 × 60 秒就是十几分钟。改成 45 秒 + 10 并发后，同样的卡住规模从十几分钟降到
+  几分钟；整批预算再兜一层（240 秒）。
+
+  三条新测试钉住区间：预算 ≤300 秒、摘要并发 8–16（太高会撞限流）、单次超时 45 秒。
 
 - **新增联系人导出：`contacts --export csv|md|json`。** GUI 类工具都有「联系人导出」这一档，此前本仓只能
   在终端里看列表。产物**不含 wxid**：部分群微信不给显示名，`displayName` 直接是 `xxx@chatroom`，
@@ -105,24 +137,6 @@ All notable user-facing changes are recorded here. This project follows [Semanti
   顶回去重跑 —— 实测「某群最近在聊什么」是 `rounds=3`。现在在进循环前插一句路由提示（只由概率生成、
   不含用户原文），实测降到 `rounds=2`，答案不变。提示按 `RouteDecision.kind === 'no-capability'` 触发：
   「判断层拿不准 / 不可用」这两类回退仍与基线逐字一致，灰度档 `log` 也不插。
-
-## 1.28.5
-
-> 验证过的微信：沿用上一版（本版只调日报的等待与并发，不涉及微信数据读取）。
-
-- **日报更快：单次请求超时 60→45 秒、整批预算 900→240 秒、并发 6→10（摘要）/ 6→8（判断）。**
-  连续两晚（12-08、12-09）午夜前后，摘要上游"连上不回包"。先做了个实验确认根因：
-
-  | 情形 | 结果 |
-  | --- | --- |
-  | `urlopen(timeout=2)` 对"静默服务" | **2.0 秒抛 TimeoutError**（超时是有效的） |
-  | `urlopen(timeout=None)` 同一服务 | 挂到底（38 秒后才被对端断开） |
-
-  所以慢的不是"超时没生效"，而是**单次超时 × 篇数**在累加：1000 篇里几十篇卡住，
-  6 并发 × 60 秒就是十几分钟。改成 45 秒 + 10 并发后，同样的卡住规模从十几分钟降到
-  几分钟；整批预算再兜一层（240 秒）。
-
-  三条新测试钉住区间：预算 ≤300 秒、摘要并发 8–16（太高会撞限流）、单次超时 45 秒。
 
 ## 1.28.4
 
