@@ -20,7 +20,7 @@ import os
 import re
 import sys
 
-from _cli import emit  # noqa: E402  （脚本同在 scripts/，运行时该目录在 sys.path）
+from _cli import emit, fail  # noqa: E402  （脚本同在 scripts/，运行时该目录在 sys.path）
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -283,14 +283,97 @@ document.getElementById('q').addEventListener('keydown',e=>{if(e.key!=='Enter')r
 """
 
 
+def find_modules(nodes, query: str) -> list:
+    """按 完整路径 > 文件名(去扩展) > 子串 匹配模块。供 Agent 精确定位。"""
+    q = query.lower().replace('\\', '/')
+    exact = [n for n in nodes if n.lower() == q]
+    if exact:
+        return exact
+    base = [n for n in nodes
+            if n.split('/')[-1].lower() == q
+            or n.split('/')[-1].lower().rsplit('.', 1)[0] == q]
+    if base:
+        return base
+    return [n for n in nodes if q in n.lower()]
+
+
+def module_deps(nodes, edges, name: str) -> dict:
+    """一个模块的直接依赖（它 import 谁）与被依赖（谁 import 它）。"""
+    out = sorted(b for a, b in edges if a == name)
+    inc = sorted(a for a, b in edges if b == name)
+    return {'module': name, 'group': nodes[name]['group'], 'lines': nodes[name]['lines'],
+            'dependsOn': out, 'dependedBy': inc}
+
+
+def transitive_impact(nodes, edges, name: str) -> dict:
+    """传递影响面：改这个模块，哪些模块（直接+间接）依赖它、可能受影响。
+
+    沿反向边 BFS（b→a 表示 a 依赖 b）。这是 Agent 改代码前评估波及面的依据。
+    """
+    rev = {}
+    for a, b in edges:
+        rev.setdefault(b, []).append(a)
+    seen = set()
+    stack = list(rev.get(name, []))
+    while stack:
+        cur = stack.pop()
+        if cur in seen:
+            continue
+        seen.add(cur)
+        stack.extend(rev.get(cur, []))
+    seen.discard(name)
+    by_group = {}
+    for n in seen:
+        by_group[nodes[n]['group']] = by_group.get(nodes[n]['group'], 0) + 1
+    return {'module': name, 'impactCount': len(seen),
+            'directDependents': sorted(rev.get(name, [])),
+            'transitiveDependents': sorted(seen),
+            'byGroup': dict(sorted(by_group.items(), key=lambda x: -x[1]))}
+
+
+def agent_summary(nodes, edges) -> str:
+    """给 Agent 的项目结构概览（一段可读文本，便于维护时快速建立全局印象）。"""
+    s = build_stats(nodes, edges)
+    lines = [
+        f"项目 {s['modules']} 个模块 / {s['edges']} 条 import 依赖边。",
+        "分组（模块数）：" + "、".join(f"{g}({c})" for g, c in s['groups'].items()),
+        "核心枢纽（被依赖最多，改动波及大）：" + "、".join(
+            f"{d['name']}({d['in']} 入)" for d in s['topDepended'][:8]),
+        "god-file（行数最大，拆分/改动需谨慎）：" + "、".join(
+            f"{d['name']}({d['lines']} 行)" for d in s['godFiles'][:8]),
+        "查某模块依赖：project-graph --deps <模块>；改前评估波及面：project-graph --impact <模块>。",
+    ]
+    return "\n".join(lines)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description='项目模块依赖图谱（只读源码，生成交互 HTML）')
     ap.add_argument('--out', default=os.path.join(ROOT, 'output', 'project-graph.html'))
     ap.add_argument('--json', action='store_true', help='只输出图数据 JSON')
     ap.add_argument('--open', action='store_true', help='生成后打开浏览器')
+    ap.add_argument('--deps', metavar='MODULE', help='查一个模块的直接依赖与被依赖（JSON，供 Agent）')
+    ap.add_argument('--impact', metavar='MODULE', help='改一个模块的传递影响面：哪些模块直接/间接受影响（JSON，供 Agent 改前评估）')
+    ap.add_argument('--summary', action='store_true', help='项目结构概览（一段可读文本，供 Agent 快速建立全局印象）')
     args = ap.parse_args()
 
     nodes, edges = collect()
+
+    # Agent 查询入口（不写 HTML）
+    if args.deps or args.impact:
+        q = args.deps or args.impact
+        matches = find_modules(nodes, q)
+        if len(matches) != 1:
+            detail = {'query': q, 'matches': matches[:20]}
+            return fail(f"模块 '{q}' 匹配到 {len(matches)} 个，需唯一确定" if matches
+                        else f"没有匹配 '{q}' 的模块",
+                        code='MODULE_AMBIGUOUS' if matches else 'MODULE_NOT_FOUND', **detail)
+        name = matches[0]
+        emit(module_deps(nodes, edges, name) if args.deps else transitive_impact(nodes, edges, name))
+        return 0
+    if args.summary:
+        print(agent_summary(nodes, edges))
+        return 0
+
     data = graph_json(nodes, edges)
     if args.json:
         emit(data)

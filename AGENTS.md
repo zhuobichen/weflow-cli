@@ -25,6 +25,13 @@ Read this file and [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md) before changin
 - `scripts/`: Python workflows for NT databases, daily reading, HTML generation, knowledge processing, and reports.
 - `mcp-server/`: stdio MCP server.
 - `test/`: Node built-in regression tests for pure utilities and privacy boundaries.
+
+**维护前先查依赖影响面（给 Agent）**：本项目自带模块依赖图谱 `weflow-cli project-graph`（只读源码扫 import）。
+改一个模块前，先跑 `project-graph --impact <模块>` 看哪些模块直接/间接依赖它（波及面），
+`--deps <模块>` 看它依赖谁、被谁依赖，`--summary` 看全局结构（核心枢纽与 god-file）。
+枢纽（如 `scripts/_utils.py`、`src/services/configService.ts`）改动波及大，god-file（如 `bin/weflow-cli.ts`、
+`src/core/wcdbCore.ts`）拆分需谨慎。`--json` 给完整图数据。交互 HTML（`--open`）是给人看的副产品，
+**Agent 维护用 `--impact`/`--deps`/`--summary` 的机器可读输出**。详见 docs/EXTENDING.md。
 - Evidence packages and legal notes stay local; never commit real evidence or personal data.
 
 ## Verification

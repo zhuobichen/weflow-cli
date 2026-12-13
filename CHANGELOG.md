@@ -20,6 +20,12 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 
 ## Unreleased
 
+- **`project-graph` 加 Agent 维护查询入口：`--impact` / `--deps` / `--summary`。** 图谱不只是给人看的
+  交互 HTML，更是给 Agent 维护项目用的机器可读工具：改一个模块前 `--impact <模块>` 查传递影响面
+  （哪些模块直接/间接依赖它，按目录分组），`--deps <模块>` 查直接依赖与被依赖，`--summary` 给结构概览
+  （核心枢纽与 god-file）。模块按完整路径/文件名/子串匹配，歧义返回 `MODULE_AMBIGUOUS` 候选清单不猜。
+  AGENTS.md / EXTENDING.md 已写明「维护前先查影响面」。新增 4 条查询测试（含环依赖不死循环）。
+
 ## 1.31.0
 
 > 验证过的微信：**4.2.1.11**（`WECHAT_VERIFIED`）。本版新增项目模块依赖图谱，只读源码、不涉微信数据读取。

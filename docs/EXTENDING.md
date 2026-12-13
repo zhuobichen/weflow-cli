@@ -228,6 +228,26 @@ it, and `--check-raw` compares a raw generation's silhouette against the resting
 three after any regeneration: a frame that is no longer the same character passes every other assertion in the suite, which
 is exactly what happened with the first attempt.
 
+## Maintaining an existing module: check impact first
+
+Before changing a module, query the project's own dependency graph (`weflow-cli project-graph`,
+read-only source scan of imports — it does not run project code or touch the network):
+
+- `project-graph --impact <module>` — the **transitive dependents**: every module that directly or
+  indirectly imports it, grouped by directory. This is the blast radius of your change. A module
+  with a large impact count (a hub) needs more care and a wider test run.
+- `project-graph --deps <module>` — its direct `dependsOn` / `dependedBy`.
+- `project-graph --summary` — a one-paragraph overview: module/edge counts, groups, the top hubs
+  (most depended-on) and god-files (largest by line count).
+- `project-graph --json` — the full graph (nodes/edges/stats) for programmatic use.
+
+`<module>` matches by full path, file name, or substring; an ambiguous match returns
+`MODULE_AMBIGUOUS` with the candidate list rather than guessing. The interactive HTML
+(`project-graph --open`) is a human-facing by-product — **for maintenance, agents should use the
+machine-readable `--impact` / `--deps` / `--summary` output.** Hubs like `scripts/_utils.py` and
+`src/services/configService.ts` have wide blast radii; god-files like `bin/weflow-cli.ts` and
+`src/core/wcdbCore.ts` are the ones to split carefully (the "only shrinks" guards pin their size).
+
 ## What will catch you
 
 | Invariant | Test |

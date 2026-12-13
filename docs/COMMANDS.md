@@ -65,7 +65,7 @@
 | --- | --- |
 | 知识库 | `weflow-cli vault` · `wiki` · `search <query>` · `chat`（语义检索需先 `config set dashscopeApiKey`；`search --phrase <词> --line all` 连语音转写一起搜） |
 | 概念图谱 | `weflow-cli wiki graph --open`（3D）· `--flat`（2D）· `--min-degree N` · `--line wiki\|chat` |
-| 项目模块依赖图谱 | `weflow-cli project-graph --open`（扫 src/bin/scripts 的 import，生成交互 HTML：核心枢纽/god-file/邻居高亮；只读源码，便于管理项目）· `--json` |
+| 项目模块依赖图谱 | `weflow-cli project-graph --open`（扫 src/bin/scripts 的 import，生成交互 HTML；只读源码）· **Agent 维护用** `--impact <模块>`（改前查传递影响面）· `--deps <模块>`（直接依赖/被依赖）· `--summary`（结构概览）· `--json` |
 | 第二大脑助手 | `weflow-cli assistant start` · `status` · `log` · `stop` |
 | 终端里跟助手对话 | `weflow-cli agent "…"`（一次性）· `agent`（交互）· `--json --trace` · `--dry-run`（与微信共享记忆/场景，配额按进程独立；不需登录微信） |
 | 本机面板 | `weflow-cli panel`（悬浮窗；`--status` 只看状态，`--ask "…"` 在命令行里问） |

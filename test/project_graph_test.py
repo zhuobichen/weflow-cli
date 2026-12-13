@@ -115,5 +115,57 @@ class CollectTest(unittest.TestCase):
             self.assertEqual(pairs, set(edges))
 
 
+class QueryTest(unittest.TestCase):
+    """Agent 查询入口：定位模块、直接依赖、传递影响面。"""
+
+    def _chain(self, root: pathlib.Path):
+        # a → b → c（a 依赖 b，b 依赖 c）
+        _put(root, 'src/a.ts', "import { x } from './b.js'\n")
+        _put(root, 'src/b.ts', "import { x } from './c.js'\n")
+        _put(root, 'src/c.ts', "export const x = 1\n")
+
+    def test_find_modules_exact_base_substring(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            self._chain(root)
+            nodes, _ = pg.collect(str(root))
+            self.assertEqual(pg.find_modules(nodes, 'src/b.ts'), ['src/b.ts'])
+            self.assertEqual(pg.find_modules(nodes, 'b.ts'), ['src/b.ts'])
+            self.assertEqual(pg.find_modules(nodes, 'b'), ['src/b.ts'])
+            self.assertEqual(pg.find_modules(nodes, 'nope'), [])
+
+    def test_module_deps(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            self._chain(root)
+            nodes, edges = pg.collect(str(root))
+            deps = pg.module_deps(nodes, edges, 'src/b.ts')
+            self.assertEqual(deps['dependsOn'], ['src/c.ts'])
+            self.assertEqual(deps['dependedBy'], ['src/a.ts'])
+
+    def test_transitive_impact_closure(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            self._chain(root)
+            nodes, edges = pg.collect(str(root))
+            imp = pg.transitive_impact(nodes, edges, 'src/c.ts')
+            # 改 c：b 直接依赖、a 间接依赖，都受影响
+            self.assertEqual(imp['directDependents'], ['src/b.ts'])
+            self.assertEqual(imp['transitiveDependents'], ['src/a.ts', 'src/b.ts'])
+            self.assertEqual(imp['impactCount'], 2)
+            # 改 a：没人依赖它，影响面 0
+            self.assertEqual(pg.transitive_impact(nodes, edges, 'src/a.ts')['impactCount'], 0)
+
+    def test_impact_no_self_loop_infinite(self):
+        # 环依赖不死循环：a→b→a
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            _put(root, 'src/a.ts', "import { x } from './b.js'\n")
+            _put(root, 'src/b.ts', "import { x } from './a.js'\n")
+            nodes, edges = pg.collect(str(root))
+            imp = pg.transitive_impact(nodes, edges, 'src/a.ts')
+            self.assertEqual(imp['transitiveDependents'], ['src/b.ts'])  # 不含自身
+
+
 if __name__ == '__main__':
     unittest.main()
