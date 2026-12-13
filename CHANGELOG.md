@@ -20,6 +20,13 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 
 ## Unreleased
 
+- **新增 `weflow-cli storage`：微信数据目录磁盘占用盘点（只读）。** 补一个真实能力缺口——同类工具有
+  「盘点磁盘占用」，本仓没有。用户常问「微信占了多少空间」「删了聊天为什么还占地方」：媒体缓存
+  删会话不删文件（issue #19），大头在 msg/attach、video、file。默认纯文件系统统计（只 stat 文件、
+  不读内容、不打开数据库、不联网），按类别统计（消息库/图片/视频/文件/朋友圈…）；`--top N` 列图片缓存
+  最大的 N 个会话（反查会话名时**只读**打开消息/联系人库，不写），`--json` 给 `weflow-storage/v1`。
+  本机实测 11.0 GB，msg 占 10.2 GB。
+
 ## 1.29.0
 
 > 验证过的微信：**4.2.1.11**（`WECHAT_VERIFIED`）。本版新增导出/汇总能力，均在 Windows 真机实测；

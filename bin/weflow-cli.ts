@@ -44,6 +44,7 @@ import { registerMediaExportCommands } from './commands/media_export.js'
 import { registerEmojiCommands } from './commands/emoji.js'
 import { registerDailyServerCommands } from './commands/daily_server.js'
 import { registerExtrasCommands } from './commands/extras.js'
+import { registerStorageCommands } from './commands/storage.js'
 import { resolvePackageRoot, openLocalUrl, pythonProcessEnv,
          startDetachedDailyReader, defaultDailyDate, resolveTalker, resolveTalkerQuiet,
          runOneExport,
@@ -1559,6 +1560,7 @@ registerAvatarCommands(program)
 registerSyncCommands(program)
 registerContactsCommands(program)
 registerExtrasCommands(program)
+registerStorageCommands(program)
 registerMessagesCommands(program)
 
 registerAgentCommands(program)
