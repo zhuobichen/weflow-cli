@@ -138,6 +138,8 @@ Grouped by what you want to do — jump to your own goal:
 
 `ask` is the natural-language shell over the rest: route → gather evidence → judge → compose → verify. **When it cannot decide, it says so** instead of filling the gap. In the default profile only your question leaves the machine (to pick a route); judging and composing happen locally, and `--profile offline` keeps even the question in.
 
+> **Why Jev for routing**: the assistant uses a decision model (Jev) that **only judges, never generates text** to decide "does this need local data, and which kind" — instead of letting the generating model guess. Measured on 17 questions: **0 routed to a wrong tool**, ~1.3 s per decision, and every uncertain case falls back safely (byte-identical to having it off). Numbers and caveats in [docs/AGENT.md](./docs/AGENT.md) ("Why Jev for routing").
+
 ## How it compares
 
 | | weflow-cli | [Moect](https://github.com/mofan6/Moect) | [WeFlow](https://weflow.top) |
@@ -150,14 +152,28 @@ Grouped by what you want to do — jump to your own goal:
 | MCP / tool interface for AI editors | ✅ 36 tools | ❌ | ❌ |
 | Natural-language Q&A with evidence | ✅ | ❌ | ❌ |
 | Windows | ✅ | ✅ | ✅ |
-| Linux | ✅ verified | ❌ | ✅ |
-| macOS | ✅ working | ✅ | ⚠️ needs sudo (see below) |
+| Linux | ✅ verified | ❌ | ⚠️ official pkg Windows-only; community builds exist |
+| macOS | ✅ verified | ❌ | ⚠️ official pkg Windows-only; site claims multi-platform |
 | GUI | ❌ | ✅ | ✅ |
 | License | MIT | GPL-3.0 | not declared |
+
+> Platform column checked against each project's README / installers (2026-12-13), **deferring to official**: Moect is confirmed **Windows x64 only** (installers are `.exe`/`.zip` only). WeFlow is nuanced — the official repo linked in the table (hicccc77/WeFlow) ships Windows x64 only, but the weflow.top site claims multi-platform and community forks have macOS/Linux builds, so no hard verdict is given. **weflow-cli is the one with all three platforms officially verified working** (see "Platforms and what is verified" below).
 
 **The line is simple**: if you want a **double-clickable GUI**, pick Moect or WeFlow. If you want your chat history to **become data that scripts and AI can call**, pick weflow-cli. We deliberately ship no GUI and spent the effort on usable export formats, the daily report, the knowledge base, and the MCP tool endpoints instead.
 
 > Note: this project is named **weflow-cli**. It is a different project from WeFlow in the table above, with no affiliation.
+
+## Used by
+
+weflow-cli's CLI / JSON output is integrated by other projects as their **WeChat data layer** — not "mentioned in an article", but products built on top of it. All verified at the code level (2026-12 survey):
+
+| Project | How it integrates |
+| --- | --- |
+| [WeChatAgent](https://github.com/sourcepro5/WeChatAgent) (2.3k+ ★) | Bundles weflow-cli as a **built-in component** (`components/weflow-cli/`) |
+| [she-love-me](https://github.com/863401402/she-love-me) (1k+ ★) | WeChat chat romance-analysis Agent Skill; `scripts/convert_weflow_cli.py` **calls weflow-cli to export**, naming it the preferred Windows export entry |
+| [wechat-bridge](https://github.com/zakir300408/wechat-bridge) | **npm dependency** pinned to a `weflow-cli` version; MCP link + gateway |
+
+> This kind of integration is worth more than a review: a review is an opinion, an integration is a dependency. If your project uses weflow-cli too, open an issue and we'll add it.
 
 ## Platforms and what is verified
 

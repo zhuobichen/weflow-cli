@@ -317,6 +317,34 @@ def _months_between(since: str | None, until: str | None) -> set[str] | None:
     return out
 
 
+def talker_hash(talker: str) -> str:
+    """会话 id → `msg/attach/<hash>` 的目录名。
+
+    这是**结构映射**不是猜测：微信 4.x 把每个会话的图片缓存放在
+    `msg/attach/md5(talker)/<YYYY-MM>/Img/`。本机实测 3 个会话（含群、filehelper）
+    的 md5 都与真实目录名一致。所以"聊天删了、图片还在"时，仍能用会话 id 定位残留图片。
+    """
+    return hashlib.md5(talker.encode('utf-8')).hexdigest()
+
+
+def select_dat_files(attach: pathlib.Path, months: set[str] | None,
+                     talker: str | None) -> list[pathlib.Path]:
+    """挑出要解密的 .dat。给了 talker 就只取那个会话的目录。
+
+    返回排序后的列表；talker 目录不存在时返回空列表（调用方据此给出"没有缓存"的提示，
+    而不是静默当成 0 张）。
+    """
+    if talker:
+        base = attach / talker_hash(talker)
+        if not base.is_dir():
+            return []
+        pattern = base.glob('*/Img/*.dat')
+    else:
+        pattern = attach.glob('*/*/Img/*.dat')
+    return sorted(p for p in pattern
+                  if months is None or any(f'{m}' in str(p) for m in months))
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description='导出微信 4.x 本地媒体（解密 .dat 图片 / 复制视频）')
     ap.add_argument('--since', help='起始月份 YYYY-MM（按目录名筛，默认全部）')
@@ -328,6 +356,9 @@ def main() -> int:
     ap.add_argument('--dry-run', action='store_true', help='只统计，不落盘')
     ap.add_argument('--ffmpeg', help='ffmpeg 路径（默认取环境变量 WEFLOW_FFMPEG 或 PATH 里的）')
     ap.add_argument('--no-wxam', action='store_true', help='不解码 WxAM 原图（只解明文缩略图）')
+    ap.add_argument('--talker', help='只导出这一个会话的图片缓存（wxid 或群 id）。'
+                    '用于"聊天已删、图片缓存还在"的残留媒体找回（issue #19）。'
+                    '视频按月份存放、无法按会话归属，给了 --talker 时只导图片')
     ap.add_argument('--json', action='store_true')
     args = ap.parse_args()
 
@@ -344,12 +375,23 @@ def main() -> int:
         return 1
 
     months = _months_between(args.since, args.until)
-    dat_files = sorted(p for p in attach.glob('*/*/Img/*.dat')
-                       if months is None or any(f'{m}' in str(p) for m in months))
+    talker = (args.talker or '').strip() or None
+    dat_files = select_dat_files(attach, months, talker)
+    if talker and not dat_files:
+        # 分清"没有这个会话的缓存目录"与"目录在但这个月没图"：前者多半是 id 不对或从未收过图
+        base = attach / talker_hash(talker)
+        if not base.is_dir():
+            print(f'  [ERROR] 找不到该会话的图片缓存目录（{talker}）。'
+                  '可能 id 不对、从未收过图片，或缓存已被清理。')
+            return 1
     if args.limit:
         dat_files = dat_files[:args.limit]
     video_files = []
-    if not args.no_video and videos.is_dir():
+    video_note = None
+    if talker:
+        # 视频按 <YYYY-MM> 存放、不带会话 id，无法按会话归属——如实说，不假装能筛
+        video_note = '视频按月份存放、无法按会话归属，--talker 模式只导出图片'
+    elif not args.no_video and videos.is_dir():
         video_files = sorted(p for p in videos.glob('*/*.mp4')
                              if months is None or any(m in p.parent.name for m in months))
 
@@ -379,6 +421,10 @@ def main() -> int:
         print(f"  WxAM 解码: {ffmpeg or '未找到 ffmpeg（原图将跳过，只出缩略图）'}")
     if args.dry_run:
         print(f'  .dat {len(dat_files)} 个 | mp4 {len(video_files)} 个')
+        if talker:
+            print(f'  会话: {talker}（图片缓存目录 {talker_hash(talker)}）')
+        if video_note:
+            print(f'  [NOTE] {video_note}')
         print(f'  输出: {root}')
         return 0
 
@@ -475,11 +521,18 @@ def main() -> int:
         'out': str(root),
         'failures': failures[:20],
     }
+    if talker:
+        summary['talker'] = talker
+        summary['attachDir'] = talker_hash(talker)
+    if video_note:
+        summary['videoNote'] = video_note
     if args.json:
         emit(summary)
     else:
         print(f"\n  ✓ 完成：图片 {stats['images']} · 视频 {stats['videos']}"
               f" · 跳过 {stats['skipped']} · {stats['bytes'] / 1024 / 1024:.1f} MB")
+        if video_note:
+            print(f"  [NOTE] {video_note}")
         if stats['wxam_skipped']:
             print(f"  [WARN] {stats['wxam_skipped']} 个是 WxAM 压缩原图，需要第二层解码，未导出")
         if stats['wxam_decoded']:

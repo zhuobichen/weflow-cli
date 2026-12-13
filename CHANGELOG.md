@@ -20,6 +20,12 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 
 ## Unreleased
 
+- **`media-export --talker`：找回"聊天已删、图片缓存还在"的残留图片（issue #19）。** 微信删会话
+  只清消息表，`msg/attach/<md5(会话id)>/` 里的图片缓存不会跟着删。现在给 `media-export` 一个
+  `--talker <昵称/wxid/群id>`，就只解这一个会话的缓存图——会话删了也能用 id 定位（名字则走联系人，
+  删聊天不删联系人）。**视频按月份存放、无法按会话归属，此模式只导图片**，并如实说明；找不到该会话
+  的缓存目录时明确报错，不静默当成 0 张。结构映射（md5）本机实测 3 个会话一致，另有 5 条合成测试。
+
 - **朋友圈归档导出可把图片/视频落盘（`sns export --media`）。** 归档此前只有远程 URL——那些地址
   现在就已经打不开，等于"导出了个看不了的归档"。现在 `--media` 把媒体落到 `<输出>/media/`，
   `index.html` 直接内联显示（相对路径，整目录搬走也不坏）。

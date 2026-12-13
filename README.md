@@ -138,6 +138,8 @@ weflow-cli sessions
 
 `ask` 是这些命令的问答外壳：路由 → 取证据 → 判定 → 组句 → 校验。**判不了就写「看不清」**，没实现的路由直接说没实现，不凑答案。默认档位只有你的问题会出网（用于选路由），判定与组句都在本机；`--profile offline` 连问题也不出去。
 
+> **为什么用 Jev 做路由**：助手用一个只做判断、不生成文本的决策模型（Jev）决定"该不该查本机数据、查哪一种"，而不是让生成模型顺手猜。实测 17 问 **0 次路由到错误工具**、单次判断约 1.3s、任何不确定都安全回退（回退与不开时逐字节一致）。数字与边界见 [docs/AGENT.md「为什么用 Jev 做路由」](./docs/AGENT.md)。
+
 ## 与同类工具怎么选
 
 | | weflow-cli | [Moect](https://github.com/mofan6/Moect) | [WeFlow](https://weflow.top) |
@@ -150,14 +152,28 @@ weflow-cli sessions
 | MCP / 给 AI 编辑器的工具接口 | ✅ 36 个工具 | ❌ | ❌ |
 | 自然语言问答（结果挂证据） | ✅ | ❌ | ❌ |
 | Windows | ✅ | ✅ | ✅ |
-| Linux | ✅ 已验证 | ❌ | ✅ |
-| macOS | ✅ 可用 | ✅ | ⚠️ 需 sudo（见下） |
+| Linux | ✅ 已验证 | ❌ | ⚠️ 官方包仅 Windows；有社区构建 |
+| macOS | ✅ 已验证 | ❌ | ⚠️ 官方包仅 Windows；站点称多平台 |
 | 图形界面 | ❌ | ✅ | ✅ |
 | 许可证 | MIT | GPL-3.0 | 未标注 |
+
+> 平台一栏按对方 README / 安装包核对（2026-12-13），**以官方为准**：Moect 确证仅 **Windows x64**（安装包仅 `.exe`/`.zip`）。WeFlow 情况复杂——对比表链接的官方仓库（hicccc77/WeFlow）安装包仅 Windows x64，但 weflow.top 站点宣称多平台、社区分支有 macOS/Linux 构建，故不下硬结论。**weflow-cli 是三平台都官方实测可用的一方**（见下「平台与验证状态」）。
 
 **一条线分清**：想要**双击就能用的图形界面**，选 Moect / WeFlow；想让聊天记录**变成能被脚本和 AI 调用的数据**，选 weflow-cli。我们不做 GUI，把力气花在了导出格式的可用性、公众号日报、知识库和 MCP 工具接口上。
 
 > 注：本项目的名字是 **weflow-cli**，与上表的 WeFlow 是不同的项目，无隶属关系。
+
+## 谁在用（Used by）
+
+weflow-cli 的 CLI / JSON 输出被别的项目当作**微信数据层**来集成——不是"被文章提了一句"，是别人把产品建在它上面。以下均为代码级核实（2026-12 普查）：
+
+| 项目 | 对接方式 |
+| --- | --- |
+| [WeChatAgent](https://github.com/sourcepro5/WeChatAgent)（2.3k+ ★） | 把 weflow-cli 作为**内置组件**打包（`components/weflow-cli/`） |
+| [she-love-me · 她不一样](https://github.com/863401402/she-love-me)（1k+ ★） | 微信聊天恋爱分析 Agent Skill，`scripts/convert_weflow_cli.py` **调 weflow-cli 导出**，并以其为 Windows 首选导出入口 |
+| [wechat-bridge](https://github.com/zakir300408/wechat-bridge) | **npm 依赖**钉死 `weflow-cli` 版本，MCP 链接 + 网关 |
+
+> 这类集成的价值高于评测：评测是意见，集成是依赖。如果你的项目也在用 weflow-cli，欢迎提 issue 让我们加进来。
 
 ## 平台与验证状态
 

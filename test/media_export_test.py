@@ -205,5 +205,59 @@ class CalibrationTests(unittest.TestCase):
         self.assertIsNone(got)
 
 
+class TalkerFilterTest(unittest.TestCase):
+    """`--talker` 残留媒体找回（issue #19）：按会话 id 的 md5 定位图片缓存目录。
+
+    这是**结构映射**：微信 4.x 把图片放在 `msg/attach/md5(talker)/<YYYY-MM>/Img/`。
+    聊天删了消息表就空了，但缓存目录还在——所以仍能用会话 id 找回残留图片。
+    这里用合成目录树测"筛得对不对"，不读真实微信目录。
+    """
+
+    def _tree(self, root: pathlib.Path, talker: str, months=('2026-11', '2026-12')):
+        h = m.talker_hash(talker)
+        for mo in months:
+            d = root / h / mo / 'Img'
+            d.mkdir(parents=True)
+            (d / 'a_t.dat').write_bytes(b'x')
+            (d / 'b_t.dat').write_bytes(b'y')
+        return h
+
+    def test_hash_is_md5_of_talker(self):
+        self.assertEqual(m.talker_hash('12345678901@chatroom'),
+                         hashlib.md5(b'12345678901@chatroom').hexdigest())
+
+    def test_selects_only_that_talker(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            self._tree(root, 'wxid_aaa')
+            self._tree(root, 'wxid_bbb')
+            got = m.select_dat_files(root, None, 'wxid_aaa')
+            self.assertEqual(len(got), 4)  # 2 个月 × 2 张
+            self.assertTrue(all(m.talker_hash('wxid_aaa') in str(p) for p in got))
+            self.assertFalse(any(m.talker_hash('wxid_bbb') in str(p) for p in got))
+
+    def test_no_talker_takes_all(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            self._tree(root, 'wxid_aaa')
+            self._tree(root, 'wxid_bbb')
+            self.assertEqual(len(m.select_dat_files(root, None, None)), 8)
+
+    def test_month_filter_still_applies_with_talker(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            self._tree(root, 'wxid_aaa')
+            got = m.select_dat_files(root, {'2026-12'}, 'wxid_aaa')
+            self.assertEqual(len(got), 2)
+            self.assertTrue(all('2026-12' in str(p) for p in got))
+
+    def test_missing_talker_dir_returns_empty(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            self._tree(root, 'wxid_aaa')
+            # 不存在的会话 → 空列表（调用方据此提示"没有缓存"，而不是静默 0 张）
+            self.assertEqual(m.select_dat_files(root, None, 'wxid_nobody'), [])
+
+
 if __name__ == '__main__':
     unittest.main()
