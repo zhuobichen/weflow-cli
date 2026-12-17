@@ -1,7 +1,8 @@
 # weflow-cli on Linux
 
-> Last checked: 2026-11-05 · Ubuntu 24.04 / Python 3.12 / Node 22 · WeChat Linux **4.1.13.26**
-> (real login, real data directory).
+> Last checked: 2026-12-17 · Ubuntu 24.04 / Python 3.12 / Node 22 · WeChat Linux **4.1.13.26**
+> and **4.1.13.29** (real logins, real data directory; on 4.1.13.29 `capture-passphrase`
+> captured the passphrase and 20/20 databases passed the page HMAC check).
 
 This page answers the questions people actually ask. Details that are not listed here are
 in the Chinese page [`LINUX.md`](./LINUX.md); the rest of this file is a faithful summary.
@@ -14,7 +15,7 @@ in the Chinese page [`LINUX.md`](./LINUX.md); the rest of this file is a faithfu
 weflow-cli export "Contact A" html        # also markdown / json / txt / excel / csv
 ```
 
-Two preconditions: WeChat Linux 4.x (verified on 4.1.13.26) and **one login authorization**
+Two preconditions: WeChat Linux 4.x (verified on 4.1.13.26 and 4.1.13.29) and **one login authorization**
 to obtain the shared passphrase (see below). Output goes to `~/.weflow-cli/output/`;
 nothing is written back into the WeChat directory.
 
@@ -81,6 +82,7 @@ directory belongs to root, so the last one wins.
 
 ```
 Verified:   Ubuntu 24.04 + WeChat Linux 4.1.13.26 (20 of 21 databases passed page checks)
+Also:       WeChat Linux 4.1.13.29 (real login; capture-passphrase 20/20 DBs passed)
 Not tested: other distributions (Debian / Fedora / Arch), Windows ARM, WeChat 4.2+
 ```
 
