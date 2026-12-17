@@ -18,8 +18,13 @@ purpose** - a hand-written "latest is X" is exactly the claim that goes stale he
 
 All notable user-facing changes are recorded here. This project follows [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 1.34.0
 
+> 验证过的微信：**4.2.1.11**（`WECHAT_VERIFIED`）。另 Linux 微信 **4.1.13.29** 真机登录实测（`capture-passphrase` 捕获成功、20/20 个库过首页 HMAC、sessions/messages 实读）；**4.1.13.26** 上会话/消息/日报实跑。
+
+- **`storage` 加快照差分（`--save` / `--diff`，取长补短 wxkit）。** `--save <path>` 把本次盘点存成快照；
+  `--diff <旧快照>` 输出总量/分类/会话三个维度的增量（新增类别也算增量、按绝对值降序），回答"和上次比
+  微信多占了多少、主要多了哪些"。只读，不写微信数据目录。
 - **`search_messages` 的零命中现在带覆盖率与「未命中不能证明这件事没有发生」的说明。** 底层早就算好了
   微信全文索引的 `coverage`（全库消息行里的索引覆盖比例；默认只覆盖带文本的消息，建过本地补充索引后会把
   纯媒体/文件也纳入），但助手工具组装返回文本时曾把它整个丢掉：零命中只回一句「没有命中」，读的人容易当成
@@ -29,9 +34,6 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 - **Linux 微信 4.1.13.29 支持 `capture-passphrase`（issue #25）。** 此前只收录了 4.1.13.26 的断点偏移，
   4.1.13.29 会直接报「还没有验证过断点偏移」。现已加上 4.1.13.29 的调用点（官方 x86_64 deb，
   Build ID `893653ac…`，与 issue 报的一致），并**真机登录实测通过**：20/20 个库通过首页 HMAC 校验。
-- **`storage` 加快照差分（`--save` / `--diff`，取长补短 wxkit）。** `--save <path>` 把本次盘点存成快照；
-  `--diff <旧快照>` 输出总量/分类/会话三个维度的增量（新增类别也算增量、按绝对值降序），回答"和上次比
-  微信多占了多少、主要多了哪些"。只读，不写微信数据目录。
 
 ## 1.33.0
 
