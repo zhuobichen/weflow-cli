@@ -1863,6 +1863,7 @@ test('search_messages 缺 query 报错；命中渲染、空命中如实说', asy
   assert.equal(await run('search_messages', {}), '(缺少 query 参数)')
   const calls = stubScript(JSON.stringify({
     success: true, scannedTables: 3,
+    coverage: { indexed: 740, total: 1000, percent: 74, note: '纯媒体不在索引里' },
     hits: [{ time: 1700000000, displayName: '甲', kind: 'private', text: '部署方案定了' }],
   }))
   const out = await run('search_messages', { query: '部署', limit: 10 })
@@ -1870,8 +1871,42 @@ test('search_messages 缺 query 报错；命中渲染、空命中如实说', asy
   assert.ok(calls[0].args.includes('--query') && calls[0].args.includes('部署'))
   assert.match(out, /命中 1 条/)
   assert.match(out, /部署方案定了/)
+  // 覆盖率必须跟着结果一起出去，而且不能把它说成"本次查询的召回率"
+  assert.match(out, /索引覆盖 740\/1000 条消息（74%）/)
+  assert.match(out, /不是本次查询的召回率/)
+
+  // 零命中带覆盖率：不能只说"没有命中"，要说明没找到 ≠ 不存在
+  stubScript(JSON.stringify({
+    success: true, hits: [],
+    coverage: { indexed: 740, total: 1000, percent: 74, note: '纯媒体不在索引里' },
+  }))
+  const miss = await run('search_messages', { query: '不存在词' })
+  assert.match(miss, /没有命中/)
+  assert.match(miss, /索引覆盖 740\/1000/)
+  assert.match(miss, /未命中不能证明这件事没有发生/)
+
+  // 覆盖数据缺失（旧脚本/统计失败）：明说"覆盖未知"，不得退化成只有一句"没有命中"
   stubScript(JSON.stringify({ success: true, hits: [] }))
-  assert.match(await run('search_messages', { query: '不存在词' }), /没有命中/)
+  const unknown = await run('search_messages', { query: '不存在词' })
+  assert.match(unknown, /没有命中/)
+  assert.match(unknown, /覆盖未知/)
+  assert.match(unknown, /未命中不能证明这件事没有发生/)
+
+  // 启用补充索引时，纯媒体/文件已被本地索引覆盖：不能再说"不在索引里"，与 Python 口径一致
+  stubScript(JSON.stringify({
+    success: true, hits: [],
+    coverage: { indexed: 150, total: 1000, percent: 100, note: '已启用补充索引：文本来自微信 FTS，纯媒体/文件来自本地索引' },
+  }))
+  const supplemented = await run('search_messages', { query: '不存在词' })
+  assert.match(supplemented, /索引覆盖 150\/1000/)
+  assert.doesNotMatch(supplemented, /不在微信全文索引里/)
+
+  // total 缺失但 percent 在场（旧/畸形 payload）：与 Python 一致走「覆盖未知」
+  stubScript(JSON.stringify({
+    success: true, hits: [],
+    coverage: { indexed: 0, total: null, percent: 100, note: 'x' },
+  }))
+  assert.match(await run('search_messages', { query: '不存在词' }), /覆盖未知/)
 })
 
 test('web_search 缺 query 报错；HTTP 非 200 如实说限流；200 渲染结果', async () => {

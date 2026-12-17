@@ -8,7 +8,7 @@ import { resolveOutputRoot } from '../utils/outputRoot.js'
 import { configService } from './configService.js'
 import type {
   DailyStatsResult, DraftReplyPreview, DraftReplyResult, ReadDocumentResult, ReadImageResult,
-  ReplyDebtPreview, ReplyDebtResult, RouteCardsResult, SearchMessagesResult,
+  ReplyDebtPreview, ReplyDebtResult, RouteCardsResult, SearchMessagesCoverage, SearchMessagesResult,
   SemanticSearchResult, TodoListMeta, TodoMutationResult, WikiLintResult,
 } from '../types/pythonOutputs.js'
 import { runPythonJson } from './pythonBridge.js'
@@ -274,6 +274,32 @@ export function boundedToolInteger(value: unknown, fallback: number, maximum: nu
     throw new ToolInputError(`${field} 必须是 1-${maximum} 的整数`)
   }
   return parsed
+}
+
+/**
+ * 把 search_messages 的 coverage 渲染成一行可信度说明，附在**每一次**返回结果后面。
+ *
+ * 为什么必须渲染：底层（`scripts/search_messages.py`）早就算好了"微信自带全文索引覆盖了
+ * 多少条消息"，但这里组装返回文本时曾把 `coverage` 整个丢掉——零命中只回一句「没有命中」，
+ * 读的人（以及模型）很容易把它当成「这件事没发生过」。这是"没查到"与"不存在"的混淆。
+ *
+ * 三件事必须同时说清：
+ *   1. 覆盖率是**全库索引**的比例，不是本次查询的召回率；
+ *   2. 纯媒体消息（图片/语音/视频/文件内容）不在微信全文索引里；
+ *   3. 拿不到覆盖数据时是「覆盖未知」，同样不能下否定结论。
+ * **永远不宣称「已完整检索」**：percent=100% 也仅说明"消息行都有索引文本"。
+ */
+export function searchCoverageNote(cov: SearchMessagesCoverage | undefined): string {
+  if (!cov || typeof cov !== 'object' || cov.percent == null || cov.total == null) {
+    return '覆盖未知：本次没有拿到全库索引覆盖率，未命中不能证明这件事没有发生。'
+  }
+  // 启用本地补充索引时，纯媒体/文件正是被它覆盖的（note 里写着「已启用补充索引」）。
+  // 这句判断与 Python 的 `_coverage_caveat()` 对齐——否则同一份 coverage 两边说法相反。
+  const media = String(cov.note || '').includes('补充索引')
+    ? ''
+    : '：纯媒体消息（图片/语音/视频/文件）不在微信全文索引里'
+  return `索引覆盖 ${cov.indexed ?? 0}/${cov.total} 条消息（${cov.percent}%）${media}；`
+    + '这是全库索引覆盖率，不是本次查询的召回率——未命中不能证明这件事没有发生。'
 }
 
 export function resolveUniqueTalker(name: string, sessions: TalkerCandidate[]): string {
@@ -1083,8 +1109,10 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
           return `(检索失败：${String(result.data?.error || result.error || '未知').slice(0, 120)})`
         }
         const hits = Array.isArray(result.data.hits) ? result.data.hits : []
+        // 可信度说明跟着结果一起交出去（零命中也要带）：底层算好了覆盖率，这里不能丢。
+        const coverageNote = searchCoverageNote(result.data.coverage)
         if (!hits.length) {
-          return '(没有命中。这条只匹配字面词；同义改写请用 search_chats 或 search_semantic)'
+          return [`(没有命中。这条只匹配字面词；同义改写请用 search_chats 或 search_semantic)`, coverageNote].join('\n')
         }
         const lines = hits.map((h: any, i: number) => {
           const when = h.time ? new Date(h.time * 1000).toISOString().slice(0, 16).replace('T', ' ') : '?'
@@ -1094,7 +1122,7 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
         })
         const head = `命中 ${hits.length} 条 · 扫描 ${result.data.scannedTables} 表 / `
           + `${result.data.scannedRows} 行 / ${result.data.elapsedMs} ms`
-        return [head, ...lines].join('\n')
+        return [head, ...lines, coverageNote].join('\n')
       }
       case 'search_chats': {
         HANDLED_TOOL_NAMES.add('search_chats')

@@ -29,6 +29,24 @@ class TermsTest(unittest.TestCase):
         self.assertEqual(sm._terms('   '), [])
 
 
+class CoverageCaveatTests(unittest.TestCase):
+    """零命中的输出必须带上覆盖率与"没找到 ≠ 不存在"的提醒。
+
+    coverage 是全库 FTS 覆盖率，不是本次查询的召回率；percent=100 也不该说"完整检索"。
+    """
+
+    def test_full_coverage_still_does_not_claim_complete_retrieval(self):
+        line = sm._coverage_caveat({'indexed': 1000, 'total': 1000, 'percent': 100.0, 'note': 'x'})
+        self.assertNotIn('完整', line)
+        self.assertIn('不是本次查询的召回率', line)
+        self.assertIn('未命中不能证明', line)
+
+    def test_unknown_coverage_is_named(self):
+        line = sm._coverage_caveat({'indexed': 0, 'total': None, 'percent': None})
+        self.assertIn('覆盖未知', line)
+        self.assertIn('未命中不能证明', line)
+
+
 class TimeTest(unittest.TestCase):
     def test_relative_days(self):
         self.assertEqual(sm._since_to_epoch('30d', now=1_000_000), 1_000_000 - 30 * 86400)

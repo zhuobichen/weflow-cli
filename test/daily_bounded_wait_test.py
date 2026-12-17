@@ -73,6 +73,45 @@ class TimeoutCoercionTests(unittest.TestCase):
         self.assertEqual(JevClient('key', timeout=30).timeout, 30)
 
 
+class MissingResponseTests(unittest.TestCase):
+    """没拿到模型响应时要带原因抛出去，不能让 None 流进正则解析。
+
+    2026-12-11 实测：1034 篇 × 10 并发超出 240s 的默认预算，408 篇被判"没拿到响应"，
+    但主循环把 None 直接交给 `re.search`，熔断日志的"首个错误"变成
+    `TypeError: expected string or bytes-like object, got 'NoneType'`——与真正的原因无关，
+    排障时被引到错误方向。空串更隐蔽：`re.search` 不报错，会被当成成功、留下 0 字摘要。
+    """
+
+    def test_missing_response_points_at_the_real_cause(self):
+        with self.assertRaises(RuntimeError) as ctx:
+            biz_daily._require_model_response((None, None))
+        self.assertIn('没拿到模型响应', str(ctx.exception))
+
+    def test_empty_response_is_a_failure_not_a_zero_length_summary(self):
+        with self.assertRaises(ValueError) as ctx:
+            biz_daily._require_model_response(('   ', None))
+        self.assertIn('空响应', str(ctx.exception))
+
+    def test_a_call_error_is_re_raised_unchanged(self):
+        err = RuntimeError('boom')
+        with self.assertRaises(RuntimeError) as ctx:
+            biz_daily._require_model_response((None, err))
+        self.assertIs(ctx.exception, err)
+
+    def test_a_normal_response_passes_through(self):
+        self.assertEqual(biz_daily._require_model_response(('【摘要】x', None)), '【摘要】x')
+
+    def test_budget_timeout_maps_to_a_timeout_error_with_the_budget(self):
+        from unittest.mock import patch
+
+        articles = [{'title': 'T', 'account_name': 'A', 'fetched_md': '正文' * 200}]
+        with patch.object(biz_daily, '_run_bounded', return_value={0: None}):
+            results = biz_daily._summarise_articles_parallel(articles, 'deepseek', 'k')
+        self.assertIsNone(results[0][0])
+        self.assertIsInstance(results[0][1], TimeoutError)
+        self.assertIn('预算', str(results[0][1]))
+
+
 class SpeedBudgetTests(unittest.TestCase):
     """等待与并发的取值区间（EXP-051）。
 

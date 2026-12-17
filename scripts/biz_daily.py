@@ -955,6 +955,12 @@ def _summarise_articles_parallel(articles, engine, api_key, workers=SUMMARY_WORK
         value = raw.get(index)
         if isinstance(value, tuple) and len(value) == 3:
             results[index] = (value[1], value[2])
+        elif value is None:
+            # 总预算里没等到：不是"响应为空"，是"没拿到响应"。必须带上原因，
+            # 否则主循环会拿 None 去 re.search，报成 TypeError——2026-12-11 实测：
+            # 1034 篇 × 10 并发超出 240s，熔断日志的"首个错误"变成一句与真因无关的正则报错。
+            results[index] = (None, TimeoutError(
+                '摘要没在并发总预算内返回（%ss）' % AI_BATCH_BUDGET_S))
         else:
             results[index] = (None, value)
 
@@ -964,6 +970,29 @@ def _summarise_articles_parallel(articles, engine, api_key, workers=SUMMARY_WORK
     print(f'  摘要完成 {ok}/{len(jobs)} 篇，耗时 {time.time() - started:.1f}s'
           f'（{workers} 并发；串行约需 {len(jobs) * SUMMARY_SECONDS_PER_ARTICLE:.0f}s）')
     return results
+
+
+def _require_model_response(pair):
+    """把并发阶段交回来的 `(response, error)` 变成解析能用的字符串。
+
+    三种"没结果"分开说，**都要带原因抛出去**（主循环原有的 except 照旧走兜底）：
+      · 调用阶段出错 → 原样抛出那个异常；
+      · 预算内没返回 / 响应丢失（response is None）→ 说"没拿到模型响应"；
+      · 返回了空字符串/空白 → 说"空响应"。
+    否则 None 会流进 `re.search`，抛出一句与真因无关的 TypeError——
+    2026-12-11 实测时熔断日志的"首个错误"正是它，而不是真正的预算超时。
+    空串更隐蔽：`re.search` 不会报错，会被当作成功、留下 0 字摘要。
+    """
+    response, call_error = pair
+    if call_error is not None:
+        # 调用是并发阶段做的，异常在那里被捕获了。这里重新抛出，
+        # 让下面原有的 `except` 接管——兜底行为与串行版本一致。
+        raise call_error
+    if response is None:
+        raise RuntimeError('没拿到模型响应（并发预算内未返回或响应丢失）')
+    if not str(response).strip():
+        raise ValueError('模型返回空响应（没有可解析的内容）')
+    return response
 
 
 TOPIC_PROMPT = f"""对文章分类、深度摘要、打标签，并评估与读者的相关度。
@@ -1941,11 +1970,9 @@ def main():
                 summary_attempts += 1
                 try:
                     category_hint = a.get('source_category', '')
-                    response, call_error = prefetched[i]
-                    if call_error is not None:
-                        # 调用是并发阶段做的，异常在那里被捕获了。这里重新抛出，
-                        # 让下面原有的 `except` 接管——兜底行为与串行版本一致。
-                        raise call_error
+                    # 缺响应 / 空响应在这里就带原因抛出去（而不是让 None 流进正则），
+                    # 这样 first_failure 与熔断日志拿到的是真因。
+                    response = _require_model_response(prefetched[i])
                     if category_hint:
                         a['topic'] = category_hint
                         a['tags'] = [category_hint]

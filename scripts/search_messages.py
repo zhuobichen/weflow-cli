@@ -165,6 +165,25 @@ def coverage(config, conn, tables) -> dict:
     }
 
 
+def _coverage_caveat(cov: dict) -> str:
+    """把 coverage 说成一句人话，包括"没拿到"这一档。
+
+    零命中不等于"这件事没发生"：这套索引只覆盖带文本的消息（纯媒体不在其中），
+    而且 percent 是**全库索引**的比例，不是本次查询的召回率。无论有没有命中，
+    输出里都要带这句；拿不到覆盖数据时明说"覆盖未知"。
+    **永远不写"已完整检索"**——percent 到 100% 也只说明消息行都有索引文本。
+    """
+    cov = cov or {}
+    percent = cov.get('percent')
+    if percent is None or cov.get('total') is None:
+        return '覆盖未知：统计不到全库索引覆盖率，未命中不能证明这件事没有发生。'
+    note = str(cov.get('note') or '')
+    media = '' if '补充索引' in note else '，纯媒体消息（图片/语音/视频/文件）不在其中'
+    return ('索引覆盖 %d/%d 条消息（%.1f%%%s）；这是全库索引覆盖率，不是本次查询的召回率，'
+            '未命中不能证明这件事没有发生。'
+            % (cov.get('indexed') or 0, cov['total'], percent, media))
+
+
 def search(conn, terms, since_epoch, until_epoch, limit, all_words=False, sort_by='time'):
     """在各 FTS 分表里按子串查，合并后按时间倒序取前 limit 条。"""
     cur = conn.cursor()
@@ -529,14 +548,12 @@ def main() -> int:
 
     if not hits:
         print('没有命中。检索只匹配字面词（同义改写请用 search_chats / search_semantic）。')
+        # 零命中不等于"没发生过"：零命中时更要带上覆盖率，否则会被读成"确实没有"。
+        print(_coverage_caveat(cov))
         return 0
-    cov_line = ''
-    if cov.get('percent') is not None:
-        suffix = '' if '补充索引' in str(cov.get('note', '')) else '，纯媒体不在其中'
-        cov_line = ' ｜ 索引覆盖 %d/%d（%.1f%%%s）' % (
-            cov['indexed'], cov['total'], cov['percent'], suffix)
-    print('命中 %d 条（扫描 %d 表 / %d 行 / %d ms%s）' % (
-        len(hits), len(tables), scanned, payload['elapsedMs'], cov_line))
+    print('命中 %d 条（扫描 %d 表 / %d 行 / %d ms）' % (
+        len(hits), len(tables), scanned, payload['elapsedMs']))
+    print(_coverage_caveat(cov))
     for h in hits:
         ts = time.strftime('%Y-%m-%d %H:%M', time.localtime(h['time'])) if h['time'] else '?'
         print('  %s  %-12s  %s' % (ts, h['displayName'][:12], h['snippet'][:60]))

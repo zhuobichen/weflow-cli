@@ -76,7 +76,8 @@
 | EXP-046 | 补 `opinion_timeline` / `generate_review` 测试 | 2026-12-01 | 结论：11 条（5+6），钉住 frontmatter 解析 / 四种跳过规则 / 摘要截断；Python 1605 → 1616 passed。踩坑：heredoc 里的 `\n` 被 JSON 层吃成真换行，改用 write 工具 + `chr(10)` 拼 |
 | EXP-047 | 日报 README 标题全是 `---` | 2026-12-02 | 结论：`classify_daily` 重建 README 时用 `fh.readline()` 取标题，而这批 md 第一行是 frontmatter 的 `---` → **整份日报条目全空**。**对照才发现**：`--no-ai` 那版标题正常（跳过 classify），带 AI 那版全 `---`。抽成 `extract_title_from_file`（frontmatter → `# ` → 文件名），5 条测试钉住 |
 | EXP-050 | 判断失败时的兜底质量 | 2026-12-08 | 结论：Jev 全失败 → 全部落 `DEFAULT_TOPIC='学术'`，学术目录里塞满「烟花厂爆炸」「高速起火」。修法：四层兜底（人工类别 → 来源先验 → 关键词 → 真不知道）。**真实数据校准**（12-07 的 1004 篇，把既有主题抹掉再还原）：share 0.6 → 79.8%，0.5 → **79.9%**（兜底类 185→103 篇），0.4 → 78.6%；兜底类用「新闻」比「学术」高 8.4 个点（那批真实主题：新闻 103 / 政治 22 / 文学 21 / 学术 19 / 投资 12 / AI 8）。**顺带算的账**：先验能"跳过判断"的只有 7%（74/1004），每天省 $0.008——所以不该为省钱做硬规则，该做的是失败兜底 |
-| EXP-049 | 日报 AI 阶段无限挂住 | 2026-12-08 | 结论：上游"接受连接但不回字节"，`urlopen(timeout=120)` 没兜住（py-spy 同一栈 >10 分钟），`pool.map`/`as_completed` 无超时 → 主线程永远等，1002 篇的日报卡死三次。修法：`_run_bounded()` 给整批一个总预算（默认 900s，`WEFLOW_AI_BATCH_BUDGET_S` 可调），到点按失败处理；`AIEngine`/`JevClient` 拒绝 `timeout=None/0`；`daily_mail` 加 `.mail_sent[-label].json` 幂等标记 + `--force`（那天重跑发了四封）。**教训**：为了绕开卡死打的临时 stub 会让分类全落默认主题「学术」，看起来像"分类器退化"——临时补丁必须写明并立刻撤销 |
+| EXP-049 | 日报 AI 阶段无限挂住 | 2026-12-08 | 结论：上游"接受连接但不回字节"，`urlopen(timeout=120)` 没兜住（py-spy 同一栈 >10 分钟），`pool.map`/`as_completed` 无超时 → 主线程永远等，1002 篇的日报卡死三次。修法：`_run_bounded()` 给整批一个总预算（默认 240s，`WEFLOW_AI_BATCH_BUDGET_S` 可调），到点按失败处理；`AIEngine`/`JevClient` 拒绝 `timeout=None/0`；`daily_mail` 加 `.mail_sent[-label].json` 幂等标记 + `--force`（那天重跑发了四封）。**教训**：为了绕开卡死打的临时 stub 会让分类全落默认主题「学术」，看起来像"分类器退化"——临时补丁必须写明并立刻撤销 |
+| EXP-051 | `search_messages` 零命中丢掉覆盖率 + 缺模型响应报成 TypeError | 2026-12-17 | 结论：底层 `coverage()` 算出 `indexed/total/percent/note` 并放进 payload，但 assistant 工具组装文本时**整个丢掉**（零命中只回「没有命中」）；`search_messages` 的 CLI 文本零命中分支也把覆盖率丢了。同一轮还修了 `biz_daily` 的误导报错：预算超时留下 `(None, None)`，主循环只判 `call_error`，`response=None` 流进 `re.search` → 熔断日志「首个错误」变成 `TypeError: expected string…`（12-11 实测，真因是 240s 预算）。空串还会被当作成功、留下 0 字摘要。修法：Python `_coverage_caveat()` / TS `searchCoverageNote()`（零命中与命中都带，拿不到数据说「覆盖未知」，永不说「已完整检索」）；`biz_daily` 加 `_require_model_response()` 把三种缺响应分开带原因抛出；补 Python/TS 测试 |
 | EXP-048 | 日报只收每篇群发的第一篇 | 2026-12-06 | 结论：`extract_article_info` 只取第一个 `<title>`/`<url>`，而一次群发带 1–8 篇（`<appmsg><url>` 第一篇 + `<mmreader><category><item>` 其余篇）。生产库实测 **12-05：285 → 849 篇（2.62x）**、**12-03：533 → 1,645 篇（2.65x）**。同时 `LIKE 'gh_%'` 漏掉「南方周末」等非 `gh_` 前缀的号（每天约 80 篇）。**三次纠错**：① 先以为只解析 item 就够 → 实测丢顶层那篇（531 而非 850）；② 早先用「整条 XML 里的 URL 数」当基准，得 848，与结构化解析的 853/850 对上才算确认；③ 架构计数测试失败是它自己 `--write` 写回 ARCHITECTURE.md，不是我的改动引入的；④ **发布后又发现自己的修复引入了重复**：顶层与 item 第一篇是同一篇、只有 `chksm` 不同，按整条 url 去重算成两篇 → 12-05 多出 318 条（845 vs 真实 527）。改用 `__biz|mid|idx` 当身份键，1.27.2 修复 |
 
 ---
@@ -2841,3 +2842,47 @@ def extract_title_from_file(content: str, stem: str = '') -> str:
 
 **边界**：修的是 README 的**标题取自哪里**；`classify_daily` 的其它步骤（广告清洗、深度摘要、
 行动建议）没动，也没测。
+
+---
+
+## EXP-051 · `search_messages` 零命中丢掉覆盖率 + 缺模型响应报成 TypeError（2026-12-17）
+
+**触发**：独立评审的两条发现。
+
+1. `scripts/search_messages.py:99` 的 `coverage()` 已算出微信自带全文索引的
+   `indexed/total/percent/note` 并写进 `--json`（`:519`）；`assistantToolDefs.ts:241–242`
+   也向模型承诺「返回体会带 coverage 说明实际覆盖了多少」。但
+   `assistantTools.ts:1085–1097` 组装返回文本时**整个丢掉**了这个字段，零命中只回
+   「(没有命中。…)」——「没查到」被读成「不存在」。
+2. `biz_daily.py` 的 `_summarise_articles_parallel()` 在并发预算超时后把该篇记成
+   `(None, None)`；主循环只判 `call_error is not None`，于是 `None` 流进
+   `re.search(..., None)`，熔断日志的「首个错误」变成
+   `TypeError: expected string or bytes-like object, got 'NoneType'`。**12-11 实测**
+   真因是 1034 篇 × 10 并发超出 240s 默认预算（408/1034 降级 39% 触发熔断）。
+   同类问题：空串响应会被 `re.search` 放行、记为成功并留下 0 字摘要。
+
+**排查/核对**：`src/types/pythonOutputs.ts:50` 把 coverage 声明为必填，但运行期可能
+缺省（旧脚本、统计失败）：渲染层必须先处理「覆盖未知」。`search_messages` 的
+Python 文本零命中分支也在算 `cov_line` 之前就 `return 0` 了，同样丢。覆盖率是
+**全库索引覆盖**，与 `since/until/scope/talker` 无关；`scannedRows` 会被
+`LIMIT limit*8` 截断，不能拿来算召回率。
+
+**修复**：
+- `scripts/search_messages.py` 新增 `_coverage_caveat()`，零命中与命中都打印；拿不到
+  `percent/total` 时说「覆盖未知」，永远不写「已完整检索」。
+- `src/services/assistantTools.ts` 新增导出的 `searchCoverageNote()`，`search_messages`
+  的零命中与命中分支都把说明附上（旧返回体没有 coverage 时走「覆盖未知」）。
+- `scripts/biz_daily.py` 新增 `_require_model_response()`：把并发阶段交回的
+  `(response, error)` 里「调用异常 / 没拿到响应 / 空响应」三种情况都带原因抛出；
+  `_summarise_articles_parallel()` 的预算超时改为 `(None, TimeoutError('摘要没在并发总预算内返回（240s）'))`。
+- 测试：`test/search_messages_test.py`（2 条）、`test/daily_bounded_wait_test.py`（5 条）、
+  `test/assistant-tools-branches.test.ts`（命中/零命中带覆盖率、覆盖未知三条断言）。
+- 顺带订正 `EXP-049` 那一行：默认预算是 240s，原文写的 900s 与代码不符。
+
+**验证**：Python `search_messages_test / daily_bounded_wait_test / biz_daily_parallel_test`：
+**102 passed, 14 subtests passed**；TS `assistant-tools-branches.test.ts`：**116 pass / 0 fail**（本机，`TEMP` 指向可写目录）。
+
+**教训**：底层有字段、类型声明有、工具描述甚至写了承诺，不等于上层会把它交出去。
+只断言 `/没有命中/` 的测试恰好把「说明丢失」放了过去——断言要钉住「读到的人能据此判断结论强度」。
+
+**Agent 版本**：`agent-v1.0.20`（工具返回文本变化，patch）。

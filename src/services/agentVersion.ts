@@ -14,8 +14,8 @@
  * 单一真相源：`capabilities --json` 从这里读，用户与脚本都能查询当前安装的版本。
  */
 export const AGENT_VERSION = {
-  version: '1.0.19',
-  released: '2026-12-09',
-  note: '「我有几个联系人」给准确人数（通讯录按 @chatroom / gh_ / @openim 拆开，'
-    + '只剩人计入）；list_sessions 超限时给可操作的下一步。',
+  version: '1.0.20',
+  released: '2026-12-17',
+  note: 'search_messages 的返回文本补上覆盖率与"没找到≠不存在"的说明（零命中同样带）；'
+    + '此前底层算好的 coverage 被组装文本时丢掉了。',
 } as const
