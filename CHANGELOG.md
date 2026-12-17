@@ -20,6 +20,10 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 
 ## Unreleased
 
+## 1.33.0
+
+> 验证过的微信：**4.2.1.11**（`WECHAT_VERIFIED`）。本版修 issue #24 三处并新增语音原音频导出，Windows 真机实测。
+
 - **`export --media` 现在带语音原音频（SILK→WAV）。** 语音是 SILK v3，浏览器/ffmpeg 都播不了，此前导出只有
   `[语音]` 或转写文字。现在 `--media`（md/json/txt/excel）把语音解码成 16kHz 单声道 WAV 落盘到
   `<会话>_assets/voice_<id>_<hash>.wav`（pilk，与转写 pass 同款解码器），md 写成指向该 wav 的链接（文字"语音原音频"）、
