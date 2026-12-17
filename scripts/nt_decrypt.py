@@ -2715,11 +2715,15 @@ def main():
                     pass
         elif key_enc and salt:
             mode = 'key'
-            raw = f"x'{_plain(key_enc)}{salt}'"
+            plain_key = _plain(key_enc)
+            # issue #24：原来拿单对 ntKey/ntSalt 试所有库，只有种子库 salt 匹配→
+            # 报"1/20 可读、密钥可能不对"，即使 dbKeyMap 已扫全。改成和真实读库路
+            # 一致：按每库自己的 salt 查 dbKeyMap（derive_database_key），回退单对。
             for item in dbs:
                 path = item['path'] if isinstance(item, dict) else item
                 try:
-                    conn, _ = connect_nt_db(path, _plain(key_enc), salt)
+                    k, s = derive_database_key(path, plain_key, salt)
+                    conn, _ = connect_nt_db(path, k, s)
                     conn.execute('SELECT count(*) FROM sqlite_master').fetchone()
                     conn.close()
                     matched += 1

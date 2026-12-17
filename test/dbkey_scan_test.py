@@ -241,5 +241,25 @@ class DeriveUncoveredTest(unittest.TestCase):
         self.assertEqual(verified[self.SALT]['how'], 'masked-literal')
 
 
+class ConsoleDecodeTest(unittest.TestCase):
+    """issue #24：PYTHONUTF8=1 下 tasklist 的 GBK 表头不能靠 text=True locale 解码。"""
+
+    def test_gbk_header_decodes_and_ascii_fields_survive(self):
+        csv = ('"映像名称","PID","会话名","会话#","内存使用"\n'
+               '"Weixin.exe","1234","Console","1","1,234 K"\n').encode('gbk')
+        out = ds._decode_console_bytes(csv)
+        self.assertIsInstance(out, str)
+        self.assertIn('Weixin.exe', out)   # ASCII 字段在任何码页下都存活
+        self.assertIn('1234', out)
+
+    def test_none_and_empty_safe(self):
+        self.assertEqual(ds._decode_console_bytes(None), '')
+        self.assertEqual(ds._decode_console_bytes(b''), '')
+
+    def test_utf8_ascii_also_fine(self):
+        out = ds._decode_console_bytes(b'"Weixin.exe","42"\n')
+        self.assertIn('Weixin.exe', out)
+
+
 if __name__ == '__main__':
     unittest.main()

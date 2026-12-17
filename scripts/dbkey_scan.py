@@ -79,14 +79,31 @@ def _setup_api():
     k.CloseHandle.argtypes = [wt.HANDLE]
 
 
+def _decode_console_bytes(raw: bytes) -> str:
+    """把控制台程序（tasklist 等）的输出按 OEM 码页解码。
+
+    不能靠 `subprocess(text=True)` 的 locale 解码：`PYTHONUTF8=1` 会把它改成 UTF-8，
+    而中文 Windows 的 tasklist 表头是 GBK，解码失败会让取 pid 链路报错（issue #24）。
+    这里按 OEM 码页（中文 Windows=cp936）`errors='replace'` 解码——我们只解析 ASCII
+    字段（映像名/PID），表头乱码不影响；再兜底 utf-8 与 None。
+    """
+    raw = raw or b''
+    try:
+        cp = 'cp%d' % ctypes.windll.kernel32.GetOEMCP()
+        return raw.decode(cp, errors='replace')
+    except Exception:
+        return raw.decode('utf-8', errors='replace')
+
+
 def find_weixin_pids():
     """按工作集从大到小返回 Weixin.exe 的 pid（主进程通常最大）。"""
     import subprocess
     try:
-        out = subprocess.run(['tasklist', '/FI', 'IMAGENAME eq Weixin.exe', '/FO', 'CSV'],
-                             capture_output=True, text=True, timeout=20).stdout
+        raw = subprocess.run(['tasklist', '/FI', 'IMAGENAME eq Weixin.exe', '/FO', 'CSV'],
+                             capture_output=True, timeout=20).stdout
     except Exception:
         return []
+    out = _decode_console_bytes(raw)
     pids = []
     for line in out.splitlines():
         parts = [x.strip('"') for x in line.split('","')]
@@ -512,6 +529,13 @@ def main():
         result['keyMasked'] = key[:6] + '…' + key[-4:]
         if not args.show_key:
             result.pop('key', None)
+        # 带上解析出的真实路径：--save 据此补 ntDbPath/wxid，不依赖配置里
+        # dbPath/wxid 是否已设、dbPath 语义是根还是 db_storage（issue #24）。
+        result['dbStorage'] = str(storage)
+        result['wxid'] = storage.parent.name
+        msg0 = storage / 'message' / 'message_0.db'
+        if msg0.exists():
+            result['messageDb'] = str(msg0)
         emit(result)
         return
     emit(result)

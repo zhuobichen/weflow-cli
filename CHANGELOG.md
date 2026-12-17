@@ -20,6 +20,17 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 
 ## Unreleased
 
+- **修 `dbkey --scan` 在 `PYTHONUTF8=1` 下报 `'NoneType'…splitlines`（issue #24）。** 取 Weixin pid 原来靠
+  `subprocess(text=True)` 的 locale 解码；`PYTHONUTF8=1` 把它改成 UTF-8，而中文 Windows 的 tasklist
+  表头是 GBK，解码失败使取 pid 链路出错。改为读 bytes 后按控制台 OEM 码页 `errors='replace'` 解码并兜底 None。
+- **`dbkey --scan --save` 现在顺带补 `ntDbPath`/`wxid`/`contactDbPath`（issue #24）。** 原来只在
+  `dbPath && wxid` 都已设、且 dbPath 语义是数据根时才 join 出 message_0.db；只设 dbPath 没设 wxid
+  （或 dbPath 已含账号/db_storage）时推不出，`sessions` 回退旧布局 MSG0.db 报"连接失败"。现在优先用
+  扫描解析出的真实 db_storage/message_0.db 路径补位（只填空值，不覆盖已有配置）。
+- **修 `check` 的"只有 1/20 库可读——密钥可能不对"误导（issue #24）。** `key-status` 原来拿单对
+  ntKey/ntSalt 试所有库，只有种子库 salt 匹配→1/20，即使 dbKeyMap 已扫全。改成和真实读库路一致：
+  按每库自己的 salt 查 dbKeyMap（derive_database_key），dbKeyMap 扫全时如实报 20/20。
+
 ## 1.32.0
 
 > 验证过的微信：**4.2.1.11**（`WECHAT_VERIFIED`）。本版把模块依赖图谱做成 Agent 维护工具，只读源码、不涉微信数据读取。

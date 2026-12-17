@@ -23,8 +23,11 @@ test('扫到的密钥要补 ntDbPath，否则读库分支不会启动', () => {
   const fn = BIN.slice(BIN.indexOf('function applyScannedKeys'))
   assert.ok(fn.includes("configService.set('dbKeyMap'"), '没有写 dbKeyMap')
   assert.ok(fn.includes("configService.set('ntDbPath'"), '没有补 ntDbPath：扫完仍然读不出库')
-  assert.ok(fn.includes("'message', 'message_0.db'"), 'ntDbPath 的推导路径不对')
+  assert.ok(fn.includes('ntPathsFromScan'), 'ntDbPath 推导应走 ntPathsFromScan（issue #24：只设 dbPath 没设 wxid 也要补）')
   assert.ok(fn.includes('!configService.get'), '补位应当只在为空时写，不覆盖用户已有配置')
+  // 推导字面量重构后在 helper 里（key-map-merge.test.ts 另有行为单测），在这里钉住路径形状
+  const helper = readFileSync(join(ROOT, 'src/utils/keyMapMerge.ts'), 'utf8')
+  assert.ok(helper.includes("'message', 'message_0.db'"), 'ntDbPath 的推导路径不对')
 })
 
 test('sns capture-key 先扫描，再考虑 Hook', () => {

@@ -15,7 +15,7 @@ import { dbPathService } from '../src/core/dbPathService.js'
 import { keyService } from '../src/core/keyService.js'
 import { NtCore } from '../src/core/ntCore.js'
 import { configService } from '../src/services/configService.js'
-import { mergeKeyMap } from '../src/utils/keyMapMerge.js'
+import { mergeKeyMap, ntPathsFromScan } from '../src/utils/keyMapMerge.js'
 import { redactForReport } from '../src/services/diagnosticReport.js'
 import { nextSteps, renderDiagnosticReport } from '../src/services/diagnosticReport.js'
 import { chatService } from '../src/services/chatService.js'
@@ -1870,18 +1870,14 @@ function applyScannedKeys(r: any): number {
     configService.set('ntSalt', String(r.primary.salt))
     configService.set('ntKey', String(r.primary.key))
   }
-  const dbPath = configService.get('dbPath')
-  const wxid = configService.get('wxid')
-  if (dbPath && wxid) {
-    if (!configService.get('ntDbPath')) {
-      const msg0 = join(dbPath, wxid, 'db_storage', 'message', 'message_0.db')
-      if (existsSync(msg0)) configService.set('ntDbPath', msg0)
-    }
-    if (!configService.get('contactDbPath')) {
-      const contact = join(dbPath, wxid, 'db_storage', 'contact', 'contact.db')
-      if (existsSync(contact)) configService.set('contactDbPath', contact)
-    }
-  }
+  // 优先用扫描解析出的真实路径补 ntDbPath/wxid/contactDbPath（issue #24，见 ntPathsFromScan）。
+  const fill = ntPathsFromScan(r, {
+    wxid: configService.get('wxid'), ntDbPath: configService.get('ntDbPath'),
+    contactDbPath: configService.get('contactDbPath'), dbPath: configService.get('dbPath'),
+  }, existsSync, join)
+  if (fill.wxid) configService.set('wxid', fill.wxid)
+  if (fill.ntDbPath) configService.set('ntDbPath', fill.ntDbPath)
+  if (fill.contactDbPath) configService.set('contactDbPath', fill.contactDbPath)
   // 联系人库走的是 contactKey/contactSalt 这条独立路径，**不查 dbKeyMap**：
   // 少了这两个字段，contacts 与 sessions 的昵称会静默退回成 wxid/群 id。
   if (!configService.get('contactKey') || !configService.get('contactSalt')) {
@@ -2004,8 +2000,7 @@ program
         const r = JSON.parse(line)
         if (opts.json) {
           if (opts.save && r.ok && r.keys) {
-            const { mergeKeyMap: mergeKeys2 } = await import('../src/utils/keyMapMerge.js')
-            configService.set('dbKeyMap', JSON.stringify(mergeKeys2(configService.get('dbKeyMap'), r.keys)))
+            applyScannedKeys(r)
           }
           console.log(JSON.stringify(r, null, 2))
           if (!r.ok) process.exit(1)
