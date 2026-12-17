@@ -2774,6 +2774,33 @@ def write_assets(out_dir, file_prefix, formatted, assets_dir=''):
             'bytes': size,
         }
 
+    # 语音原音频：SILK v3 浏览器/ffmpeg 都播不了，解码成 16kHz 单声道 WAV 落盘（pilk，
+    # 与转写 pass 同款解码器）。WAV 浏览器原生可播。只在 pilk 可用且已加载 voice map 时做；
+    # 解不出/没有 payload 的计入 unavailable，不静默当成"这条没有语音"。
+    voice_written = 0
+    voice_unavailable = 0
+    if _WECHAT_VOICE and VOICE_STATE.get('map'):
+        for item in formatted:
+            if item.get('local_type') != 34:
+                continue
+            lid = item.get('local_id')
+            blob = VOICE_STATE['map'].get(lid)
+            if not blob:
+                voice_unavailable += 1
+                continue
+            name = 'voice_%s_%s.wav' % (lid, hashlib.md5(blob[:64]).hexdigest()[:8])
+            path = os.path.join(assets, name)
+            if not os.path.exists(path):
+                if not wechat_voice.decode_silk(blob, path):
+                    voice_unavailable += 1
+                    continue
+                voice_written += 1
+            manifest['%s:%s' % (lid, item.get('create_time'))] = {
+                'path': os.path.relpath(path, out_dir).replace('\\', '/'),
+                'kind': 'voice',
+            }
+    voice_written_total = sum(1 for r in manifest.values() if r.get('kind') == 'voice')
+
     # `written` 数的是**合并后清单里真实存在的文档条目**（第二遍跑同一目录时它不为 0，而新拷贝是 0）；
     # `copied` 才是"这次新拷了几个"。两个都写出来，免得读清单的人把后者当前者。
     file_written_total = sum(1 for record in manifest.values() if record.get('kind') == 'file')
@@ -2783,9 +2810,11 @@ def write_assets(out_dir, file_prefix, formatted, assets_dir=''):
     with open(manifest_path, 'w', encoding='utf-8') as fh:
         json.dump({'schema': 'weflow-media-manifest/v2', 'messages': manifest,
                    'documents': {'written': file_written_total, 'copied': file_written,
-                                 'unavailable': file_unavailable}},
+                                 'unavailable': file_unavailable},
+                   'voice': {'written': voice_written_total, 'decoded': voice_written,
+                             'unavailable': voice_unavailable}},
                   fh, ensure_ascii=False, indent=2)
-    return os.path.basename(os.path.normpath(assets)), manifest, written + file_written
+    return os.path.basename(os.path.normpath(assets)), manifest, written + file_written + voice_written
 
 
 def _markdown_link_target(rel):
@@ -2864,6 +2893,10 @@ def write_markdown(out_dir, file_prefix, formatted, assets_dir=''):
                                if ord(ch) >= 32 and ord(ch) != 127)
                 text = text.replace('[', '&#91;').replace(']', '&#93;')
                 body = keep + '[%s](%s)' % (text, _markdown_link_target(rel))
+            elif rel and kind == 'voice':
+                # 语音原音频（SILK→WAV）：markdown 不能内嵌音频，写成链接指向可播的 wav。
+                keep = '' if (not body or body.startswith('[语音')) else body + chr(10) + chr(10)
+                body = keep + '[语音原音频](%s)' % _markdown_link_target(rel)
             elif rel:
                 body = ('' if (not body or body == '[图片]') else body + chr(10) + chr(10)) \
                     + '![图片](%s)' % _markdown_link_target(rel)

@@ -214,6 +214,12 @@ Wiki compilation (`compile_wiki` aggregates `[[concept]]` links into Vault pages
 
 **54 of 125** voice messages carry text that used to be a placeholder; the ones still missing are counted and printed, and `--transcribe-voice` fills them locally (the cache is the progress, so an interrupted run resumes);
 
+**voice ORIGINAL audio is now exportable too (2026-12-17)**: `export --media` decodes SILK v3 → 16kHz mono WAV
+(`pilk`, same decoder as the transcript pass) into `<talker>_assets/voice_<id>_<hash>.wav` — browsers play WAV
+natively, SILK they cannot. md links it as a WAV link labeled "语音原音频", json carries `mediaKind:'voice'`, and the manifest
+gains `voice{written,decoded,unavailable}` (undecodable/absent clips counted, not silently dropped). Measured on a
+real conversation: 20/20 clips decoded. Original-audio export and the transcript pass are independent.
+
 **the graph is also kept free of duplicate nodes by `wiki compile --merge-duplicates`** (74 groups merged, 80 pages removed, and 98 links that pointed at the removed names still resolve through `aliases` - see D-053);
 
 **most of the article line's pages were never written by a model** - `wiki compile --pages-from-cards` assembles a page from material the cards already carry (the definition is the card's own `desc`, the related concepts are the other concepts from the same article, the source is that article) and marks it `summary_by: card`. That label is deliberate and is not the same as "no model was involved": the `desc` line was written by `article_notes`, so the quality is that line's quality, and a few read as meta-descriptions of where the term appeared rather than as definitions. 17,383 pages at ¥0; the model-based route was priced at ¥31 and rejected, because every one of those concepts is mentioned by exactly one article (D-054);

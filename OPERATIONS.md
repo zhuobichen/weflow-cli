@@ -262,6 +262,12 @@ weflow-cli export "联系人A" json --output ./output
 `written`（清单里叫 `documents.copied`）才是"这次新拷了几个"，别把后者当成前者的成绩。
 另外 `--media` 配 `html` 不生效（HTML 不写文档本体），CLI 会提示一句而不是静默忽略。
 
+**语音原音频也随 `--media` 导出（SILK→WAV）**。语音在 `media_*.db` 里是 SILK v3，浏览器与 ffmpeg 都播不了，
+所以导出把它解码成 16kHz 单声道 WAV（`pilk`，与转写 pass 同款解码器）落到 `<会话>_assets/voice_<id>_<hash>.wav`——
+WAV 浏览器原生可播。`md` 写成指向 wav 的链接（文字"语音原音频"），`json` 该条带 `mediaKind:'voice'`，清单顶部多
+`voice{written,decoded,unavailable}` 计数；没下载过/解不出的语音如实计 `unavailable`，不静默当成"没有语音"。
+转写（文字）仍是另一条独立可续跑的 pass（`wechat_voice`/`voice_transcribe`），与原音频导出互不依赖。
+
 ### 打成一个 ZIP（可加密）
 
 ```bash

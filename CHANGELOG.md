@@ -20,6 +20,11 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 
 ## Unreleased
 
+- **`export --media` 现在带语音原音频（SILK→WAV）。** 语音是 SILK v3，浏览器/ffmpeg 都播不了，此前导出只有
+  `[语音]` 或转写文字。现在 `--media`（md/json/txt/excel）把语音解码成 16kHz 单声道 WAV 落盘到
+  `<会话>_assets/voice_<id>_<hash>.wav`（pilk，与转写 pass 同款解码器），md 写成指向该 wav 的链接（文字"语音原音频"）、
+  json 带 `mediaKind:'voice'`；manifest 增 `voice{written,decoded,unavailable}` 计数，解不出的如实计 unavailable。
+  真机实测 20 条语音全部解出（WAV 浏览器原生可播）。
 - **修 `dbkey --scan` 在 `PYTHONUTF8=1` 下报 `'NoneType'…splitlines`（issue #24）。** 取 Weixin pid 原来靠
   `subprocess(text=True)` 的 locale 解码；`PYTHONUTF8=1` 把它改成 UTF-8，而中文 Windows 的 tasklist
   表头是 GBK，解码失败使取 pid 链路出错。改为读 bytes 后按控制台 OEM 码页 `errors='replace'` 解码并兜底 None。

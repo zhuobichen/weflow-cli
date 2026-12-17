@@ -29,7 +29,7 @@ export function registerExportCommands(program: Command): void {
     .option('--json', '输出机器可读的导出结果，不改变导出文件格式')
     .option('--non-interactive', '禁止交互选择；匹配不唯一时返回错误')
     .option('--full-images', '使用原图而非微信缓存缩略图（更清晰，但导出慢数倍）')
-    .option('--media', 'json/txt/excel 导出时一并抽出图片与文档（落盘到 <输出>/<会话>_assets，并在导出物里给出相对路径）')
+    .option('--media', 'json/txt/excel/md 导出时一并抽出图片、文档与语音原音频（SILK→WAV），落盘到 <输出>/<会话>_assets 并在导出物里给出相对路径')
     .option('--zip', '导出完成后打成一个 ZIP（只含本次产物，不含输出目录里其它会话）')
     .option('--password <pw>', '与 --zip 一起用：WinZip AES-256 加密（需要 Python 包 pyzipper）')
     .action(async (talkerInput: string, format: string, opts) => {

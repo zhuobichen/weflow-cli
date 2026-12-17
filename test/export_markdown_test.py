@@ -109,5 +109,54 @@ class MarkdownExportTests(unittest.TestCase):
             self.assertIn('![图片](', md)
 
 
+class VoiceAssetTest(unittest.TestCase):
+    """语音原音频导出（SILK→WAV）：write_assets 落 wav + manifest voice + md 链接。
+
+    桩掉 decode_silk（真 SILK 解码靠 pilk，另在真机验），这里钉接线与计数口径。
+    """
+
+    def setUp(self):
+        import wechat_voice as wv
+        self.wv = wv
+        self.tmp = tempfile.mkdtemp(prefix='voice-asset-')
+        self.orig = (eh.VOICE_STATE['map'], eh._WECHAT_VOICE, wv.decode_silk)
+        eh.VOICE_STATE['map'] = {7: b'fake-silk-bytes'}
+        eh._WECHAT_VOICE = True
+
+    def tearDown(self):
+        eh.VOICE_STATE['map'], eh._WECHAT_VOICE, self.wv.decode_silk = self.orig
+        import shutil
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _fmt(self):
+        return [{'local_id': 7, 'create_time': 1700000000, 'local_type': 34,
+                 'display': '[语音 3″]', 'is_self': False, 'sender': '甲'}]
+
+    def test_voice_wav_written_manifest_and_md_link(self):
+        def ok(blob, wav_path):
+            with open(wav_path, 'wb') as f:
+                f.write(b'RIFF0000WAVEfmt ')
+            return True
+        self.wv.decode_silk = ok
+        md_path, _, written, _ = eh.write_markdown(self.tmp, 't', self._fmt())
+        md = open(md_path, encoding='utf-8').read()
+        self.assertIn('[语音原音频](', md)
+        self.assertIn('.wav)', md)
+        man = json.load(open(Path(self.tmp) / 't_assets' / 'manifest.json', encoding='utf-8'))
+        self.assertEqual(man['voice']['written'], 1)
+        self.assertEqual(man['voice']['decoded'], 1)
+        self.assertEqual(man['messages']['7:1700000000']['kind'], 'voice')
+        self.assertGreaterEqual(written, 1)
+
+    def test_voice_decode_fail_counted_unavailable_not_silent(self):
+        self.wv.decode_silk = lambda blob, wav_path: False
+        md_path, _, _, _ = eh.write_markdown(self.tmp, 't', self._fmt())
+        md = open(md_path, encoding='utf-8').read()
+        self.assertNotIn('[语音原音频](', md)
+        man = json.load(open(Path(self.tmp) / 't_assets' / 'manifest.json', encoding='utf-8'))
+        self.assertEqual(man['voice']['unavailable'], 1)
+        self.assertEqual(man['voice']['written'], 0)
+
+
 if __name__ == '__main__':
     unittest.main()

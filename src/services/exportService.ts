@@ -37,10 +37,10 @@ const execFileAsync = promisify(execFile)
  * 一遍必然与它漂移。读不到就返回空表：那说明还没跑过 md/`--media` 导出，行为与从前一致。
  */
 export interface MediaRecord {
-  /** 相对输出目录的路径；`kind: 'file'` 时指向 `files/` 下的文档。 */
+  /** 相对输出目录的路径；`kind: 'file'` 时指向 `files/` 下的文档；`kind: 'voice'` 时指向解码后的 wav。 */
   path: string
-  kind: 'image' | 'file'
-  /** 文档的原始文件名（图片没有）。 */
+  kind: 'image' | 'file' | 'voice'
+  /** 文档的原始文件名（图片/语音没有）。 */
   name?: string
 }
 
@@ -71,7 +71,7 @@ export function readMediaManifest(outputDir: string, talker: string): Record<str
         normalized[key] = { path: value, kind: 'image' }
       } else if (value && typeof value === 'object' && typeof (value as MediaRecord).path === 'string') {
         const record = value as MediaRecord
-        normalized[key] = { ...record, kind: record.kind === 'file' ? 'file' : 'image' }
+        normalized[key] = { ...record, kind: record.kind === 'file' ? 'file' : record.kind === 'voice' ? 'voice' : 'image' }
       }
     }
     return normalized
@@ -87,6 +87,16 @@ function getPackageRoot(): string {
 function mediaLabel(record: MediaRecord | undefined): string {
   if (!record) return ''
   return record.kind === 'file' ? `${record.name || record.path} (${record.path})` : record.path
+}
+
+/** txt/csv 共用的"媒体→内容"：file 换文档引用、image 换图片引用、voice 保留语音文字再附 wav 路径。 */
+function mediaContent(m: { parsedContent?: unknown; rawContent?: unknown }, media: MediaRecord): string {
+  if (media.kind === 'file') return `[文件: ${mediaLabel(media)}]`
+  if (media.kind === 'voice') {
+    const text = String(m.parsedContent || m.rawContent || '[语音]')
+    return `${text} [语音原音频: ${media.path}]`
+  }
+  return `[图片: ${media.path}]`
 }
 
 export class ExportService {
@@ -140,7 +150,7 @@ export class ExportService {
         // 有清单就把 `[图片]` / `[文件] 名字` 换成能直接打开的引用，没有就保持原样
         const media = mediaFor(mediaMap, m)
         const content = media
-          ? (media.kind === 'file' ? `[文件: ${mediaLabel(media)}]` : `[图片: ${media.path}]`)
+          ? mediaContent(m, media)
           : (m.parsedContent || m.rawContent || '')
         return `[${time}] ${sender}: ${content}`
       })
@@ -177,7 +187,7 @@ export class ExportService {
         const sender = m.isSend ? '我' : (m.senderUsername || talker)
         const media = mediaFor(mediaMap, m)
         const content = media
-          ? (media.kind === 'file' ? `[文件: ${mediaLabel(media)}]` : `[图片: ${media.path}]`)
+          ? mediaContent(m, media)
           : (m.parsedContent || m.rawContent || '')
         rows.push([time, sender, String(m.localType ?? ''), content])
       }

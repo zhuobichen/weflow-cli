@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { exportService } from '../src/services/exportService.js'
@@ -80,6 +80,40 @@ test('CSV export: BOM + RFC 4180 quoting + English header (2026-12-09)', async (
     assert.ok(text.includes('"a,b ""quoted"""'), `引号/逗号要按 RFC 4180 转义，实际：${lines[1]}`)
     // 换行被包在引号里 —— 所以"两行内容"在文件里是 3 个物理行 + 1 个空尾行
     assert.ok(text.includes('"第一行\n第二行"'), '内容里的换行必须留在引号内')
+  } finally {
+    chatService.getMessagesInRange = original
+    rmSync(output, { recursive: true, force: true })
+  }
+})
+
+test('TXT/CSV 消费 voice 清单：保留语音文字+附 wav，不当图片（issue #24 语音导出复审 P2）', async () => {
+  const output = mkdtempSync(join(tmpdir(), 'weflow-export-voice-'))
+  const original = chatService.getMessagesInRange
+  const messages: Message[] = [
+    {
+      localId: 7, serverId: 's7', localType: 34, createTime: 1_700_000_000, isSend: 0,
+      senderUsername: 'synthetic-sender', content: '', rawContent: '', parsedContent: '[语音 3″]',
+    },
+  ]
+  try {
+    const assets = join(output, 'synthetic-session_assets')
+    mkdirSync(assets, { recursive: true })
+    writeFileSync(join(assets, 'manifest.json'), JSON.stringify({
+      schema: 'weflow-media-manifest/v2',
+      messages: { '7:1700000000': { path: 'synthetic-session_assets/voice_7_ab12cd34.wav', kind: 'voice' } },
+    }))
+    chatService.getMessagesInRange = async () => messages
+    const txt = await exportService.exportTxt('synthetic-session', output, 100)
+    assert.equal(txt.success, true)
+    const txtText = readFileSync(txt.path!, 'utf8')
+    assert.ok(txtText.includes('[语音 3″]'), 'txt 保留语音文字')
+    assert.ok(txtText.includes('voice_7_ab12cd34.wav'), 'txt 附 wav 路径')
+    assert.ok(!txtText.includes('[图片:'), 'voice 不能落成 [图片: …wav]')
+    const csv = await exportService.exportCsv('synthetic-session', output, 100)
+    assert.equal(csv.success, true)
+    const csvText = readFileSync(csv.path!, 'utf8')
+    assert.ok(csvText.includes('[语音 3″]') && csvText.includes('voice_7_ab12cd34.wav'), 'csv 同样保留文字+wav')
+    assert.ok(!csvText.includes('[图片:'), 'csv voice 不能当图片')
   } finally {
     chatService.getMessagesInRange = original
     rmSync(output, { recursive: true, force: true })

@@ -20,7 +20,7 @@
 | 目标 | 命令 |
 | --- | --- |
 | 浏览 | `weflow-cli sessions` · `messages <联系人>` · `contacts` |
-| 导出 | `weflow-cli export <联系人> <json\|txt\|html\|excel\|markdown\|csv>` |
+| 导出 | `weflow-cli export <联系人> <json\|txt\|html\|excel\|markdown\|csv>` · `--media` 一并落盘图片/文档/语音原音频（SILK→WAV）到 `<会话>_assets` |
 | 联系人导出 | `weflow-cli contacts --export csv\|md\|json --out <目录>`（产物不含 wxid） |
 | 同步检查点 | `weflow-cli sync run <联系人> --since <日期>` · `sync status` · `sync verify` · `sync cursor-probe`（离稳定增量游标还差什么） |
 | 媒体精确定位 | `weflow-cli media --md5 <前缀>` · `--type image\|file\|video`（读 `hardlink.db`，md5 直接对到本地路径，不扫目录） |
