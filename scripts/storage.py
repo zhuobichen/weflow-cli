@@ -171,19 +171,97 @@ def _print_human(d: dict) -> None:
             print(f'    {human(r["bytes"]):>10}  {r.get("name", r["hash"])}')
 
 
+def diff_snapshots(base: dict, cur: dict) -> dict:
+    """两次盘点的差分：总量/分类/会话三个维度的增量（wxkit storage diff 的同款思路）。"""
+    def by_name(rows):
+        return {r['name']: r for r in rows or []}
+
+    def by_hash(rows):
+        return {r['hash']: r for r in rows or []}
+
+    cats = []
+    b_cat, c_cat = by_name(base.get('categories')), by_name(cur.get('categories'))
+    for name in sorted(set(b_cat) | set(c_cat)):
+        b = b_cat.get(name, {}).get('bytes', 0)
+        c = c_cat.get(name, {}).get('bytes', 0)
+        cats.append({'name': name, 'base': b, 'cur': c, 'delta': c - b})
+    cats.sort(key=lambda r: -abs(r['delta']))
+
+    talkers = []
+    b_t, c_t = by_hash(base.get('topTalkers')), by_hash(cur.get('topTalkers'))
+    for h in sorted(set(b_t) | set(c_t)):
+        b = b_t.get(h, {}).get('bytes', 0)
+        c = c_t.get(h, {}).get('bytes', 0)
+        talkers.append({'hash': h, 'name': c_t.get(h, b_t.get(h, {})).get('name', h),
+                        'base': b, 'cur': c, 'delta': c - b})
+    talkers.sort(key=lambda r: -abs(r['delta']))
+
+    return {
+        'schema': 'weflow-storage-diff/v1',
+        'baseSavedAt': base.get('savedAt'),
+        'totalBase': base.get('totalBytes', 0),
+        'totalCur': cur.get('totalBytes', 0),
+        'totalDelta': cur.get('totalBytes', 0) - base.get('totalBytes', 0),
+        'filesDelta': cur.get('totalFiles', 0) - base.get('totalFiles', 0),
+        'categories': cats,
+        'talkers': talkers,
+    }
+
+
+def _print_diff(d: dict) -> None:
+    sign = '+' if d['totalDelta'] >= 0 else '-'
+    print(f'与上次盘点相比：{sign}{human(abs(d["totalDelta"]))}（{d["filesDelta"]:+d} 个文件）')
+    print(f'  上次 {human(d["totalBase"])} → 现在 {human(d["totalCur"])}')
+    print('  分类增量（绝对值降序）：')
+    for c in d['categories'][:8]:
+        if c['delta'] == 0:
+            continue
+        print(f'    {c["name"]:<14} {c["delta"]:+,} B')
+    growers = [t for t in d['talkers'] if t['delta'] != 0][:8]
+    if growers:
+        print('  会话增量：')
+        for t in growers:
+            print(f'    {t["delta"]:+,} B  {t["name"]}')
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description='微信数据目录磁盘占用盘点（只读）')
     ap.add_argument('--top', type=int, default=0, help='图片缓存最大的 N 个会话（0=不列）')
     ap.add_argument('--json', action='store_true')
+    ap.add_argument('--save', metavar='PATH', help='把本次盘点存成快照 JSON（供下次 --diff 对比）')
+    ap.add_argument('--diff', metavar='BASELINE', help='与一份旧快照对比，输出增量（只读）')
     args = ap.parse_args()
 
     try:
-        data, meta = collect(max(0, args.top))
+        data, meta = collect(max(0, args.top) or (20 if args.diff else 0))
     except Exception as e:  # noqa: BLE001
         return fail('盘点失败：%s' % e, code='STORAGE_SCAN_FAILED')
     if data is None:
         return fail('没配置 dbPath/wxid 或找不到账号目录：先运行 weflow-cli init',
                     code='STORAGE_NO_CONFIG', detail=meta)
+
+    if args.save:
+        import datetime
+        snap = {'schema': 'weflow-storage-snapshot/v1',
+                'savedAt': datetime.datetime.now().astimezone().isoformat(timespec='seconds'),
+                **data}
+        with open(args.save, 'w', encoding='utf-8') as fh:
+            json.dump(snap, fh, ensure_ascii=False, indent=2)
+        print(f'快照已存：{args.save}')
+        return 0
+
+    if args.diff:
+        try:
+            with open(args.diff, encoding='utf-8') as fh:
+                base = json.load(fh)
+        except (OSError, ValueError) as e:
+            return fail(f'读不了基线快照 {args.diff}：{e}', code='STORAGE_BAD_BASELINE')
+        d = diff_snapshots(base, data)
+        if args.json:
+            emit(d)
+        else:
+            _print_diff(d)
+        return 0
 
     payload = {'schema': SCHEMA, **data}
     if args.json:

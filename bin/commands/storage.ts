@@ -16,11 +16,15 @@ export function registerStorageCommands(program: Command): void {
     .description('微信数据目录磁盘占用盘点（只读，不写不联网）：按类别统计；--top 列图片缓存最大的会话（反查名字时只读开库）')
     .option('--top <number>', '图片缓存最大的 N 个会话（0=不列）', '0')
     .option('--json', '输出 JSON 格式（weflow-storage/v1）')
+    .option('--save <path>', '把本次盘点存成快照 JSON（供下次 --diff 对比）')
+    .option('--diff <baseline>', '与一份旧快照对比，输出总量/分类/会话增量（只读）')
     .action(async (opts) => {
       const top = parseCliInteger(opts.top, 'top', 0, 1000, opts.json)
       const args: string[] = []
       if (top > 0) args.push('--top', String(top))
       if (opts.json) args.push('--json')
+      if (opts.save) args.push('--save', String(opts.save))
+      if (opts.diff) args.push('--diff', String(opts.diff))
 
       await runPythonCli('storage.py', args, {
         json: !!opts.json,

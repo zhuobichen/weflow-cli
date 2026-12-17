@@ -20,6 +20,10 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 
 ## Unreleased
 
+- **`storage` 加快照差分（`--save` / `--diff`，取长补短 wxkit）。** `--save <path>` 把本次盘点存成快照；
+  `--diff <旧快照>` 输出总量/分类/会话三个维度的增量（新增类别也算增量、按绝对值降序），回答"和上次比
+  微信多占了多少、主要多了哪些"。只读，不写微信数据目录。
+
 ## 1.33.0
 
 > 验证过的微信：**4.2.1.11**（`WECHAT_VERIFIED`）。本版修 issue #24 三处并新增语音原音频导出，Windows 真机实测。

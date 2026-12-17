@@ -107,5 +107,40 @@ class CollectTest(unittest.TestCase):
         self.assertEqual(meta['error'], 'no-account-dir')
 
 
+class DiffTest(unittest.TestCase):
+    """快照差分（取长补短 wxkit storage diff）：总量/分类/会话增量。"""
+
+    def _snap(self, total, cats, talkers):
+        return {'totalBytes': total, 'totalFiles': 10, 'categories': cats, 'topTalkers': talkers}
+
+    def test_diff_totals_and_categories(self):
+        base = self._snap(1000, [{'name': 'msg', 'bytes': 800}, {'name': 'db_storage', 'bytes': 200}], [])
+        cur = self._snap(1500, [{'name': 'msg', 'bytes': 1200}, {'name': 'db_storage', 'bytes': 200},
+                                {'name': 'cache', 'bytes': 100}], [])
+        d = st.diff_snapshots(base, cur)
+        self.assertEqual(d['totalDelta'], 500)
+        by = {c['name']: c['delta'] for c in d['categories']}
+        self.assertEqual(by['msg'], 400)
+        self.assertEqual(by['db_storage'], 0)
+        self.assertEqual(by['cache'], 100)  # 新增类别也算增量
+        self.assertEqual(d['categories'][0]['name'], 'msg')  # 绝对值降序
+
+    def test_diff_talkers_growth(self):
+        base = self._snap(100, [], [{'hash': 'h1', 'name': '甲', 'bytes': 100}])
+        cur = self._snap(300, [], [{'hash': 'h1', 'name': '甲', 'bytes': 250},
+                                   {'hash': 'h2', 'name': '乙', 'bytes': 50}])
+        d = st.diff_snapshots(base, cur)
+        by = {t['hash']: t['delta'] for t in d['talkers']}
+        self.assertEqual(by['h1'], 150)
+        self.assertEqual(by['h2'], 50)
+
+    def test_diff_shrink_negative(self):
+        base = self._snap(1000, [{'name': 'msg', 'bytes': 1000}], [])
+        cur = self._snap(400, [{'name': 'msg', 'bytes': 400}], [])
+        d = st.diff_snapshots(base, cur)
+        self.assertEqual(d['totalDelta'], -600)
+        self.assertEqual(d['categories'][0]['delta'], -600)
+
+
 if __name__ == '__main__':
     unittest.main()
