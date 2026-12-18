@@ -148,6 +148,33 @@ def validate(passphrase_hex: str, db_dir: Path) -> tuple[int, int, str]:
     return ok, total, first
 
 
+def _has_hits(log_path: Path) -> bool:
+    try:
+        return log_path.exists() and log_path.stat().st_size > 0
+    except OSError:
+        return False
+
+
+def _brief_stderr(proc) -> str:
+    """调试器提前退出时，取前两行 stderr（为什么没挂上/没在等）。"""
+    try:
+        err = (proc.stderr.read() if proc.stderr else '') or ''
+    except Exception:
+        err = ''
+    lines = [ln.strip() for ln in err.splitlines() if ln.strip()]
+    return ' / '.join(lines[:2])[:240]
+
+
+def _settle(proc, seconds: float = 3.0) -> str | None:
+    """等调试器稳定下来：还在跑（已挂上、在等命中）→ None；提前退出 → 退出原因。"""
+    end = time.time() + seconds
+    while time.time() < end:
+        if proc.poll() is not None:
+            return _brief_stderr(proc) or f'退出码 {proc.returncode}'
+        time.sleep(0.1)
+    return None
+
+
 def capture(timeout: int, log_path: Path, allow_sudo: bool = True) -> str:
     """挂调试器，等一次登录，返回捕获到的口令（hex）。"""
     pid = find_wechat_pid()
@@ -174,36 +201,64 @@ def capture(timeout: int, log_path: Path, allow_sudo: bool = True) -> str:
     print(f'  等待最多 {timeout} 秒…', flush=True)
 
     # 先普通身份试；被 Yama 挡住时（非子进程需要 CAP_SYS_PTRACE）自动用 sudo 重试。
-    # 用户端只该扫码——权限这一步不该让他知道。
     def _spawn(cmd):
         return subprocess.Popen(cmd, stdout=subprocess.DEVNULL,
                                 stderr=subprocess.PIPE, text=True, encoding='utf-8',
                                 errors='replace')
 
     base_cmd = ['gdb', '-p', str(pid), '-x', str(script_path), '-batch']
-    proc = _spawn(base_cmd)
-    time.sleep(3)
-    if proc.poll() is not None and not (log_path.exists() and log_path.stat().st_size):
-        err = (proc.stderr.read() if proc.stderr else '') or ''
-        if allow_sudo and ('ptrace' in err.lower() or 'permission' in err.lower()
-                           or 'Operation not permitted' in err):
-            print('  权限不足，改用 sudo 重试…', flush=True)
+    try:
+        proc = _spawn(base_cmd)
+    except FileNotFoundError:
+        raise SystemExit('没有找到 gdb；请先安装（如 sudo apt install gdb）')
+    early = _settle(proc)
+    if early is not None and not _has_hits(log_path):
+        low = early.lower()
+        permission = ('ptrace' in low or 'permission' in low
+                      or 'operation not permitted' in low)
+        if not (allow_sudo and permission):
+            raise SystemExit(
+                '  调试器在等登录之前就退出了：' + early
+                + ('' if not permission else
+                   '\n  ptrace 权限不足：可用 sudo 运行本命令，或加 --no-sudo 看原始报错'))
+        print('  权限不足，改用 sudo 重试…', flush=True)
+        try:
             proc = _spawn(['sudo', '-n'] + base_cmd)
+        except FileNotFoundError:
+            raise SystemExit('没有找到 sudo；请用 root 运行本命令，或加 --no-sudo')
+        early = _settle(proc)
+        if early is not None and ('password' in early.lower() or 'terminal' in early.lower()):
+            # `sudo -n` 需要已缓存的凭据；交互终端里改试普通 sudo（它自己在 /dev/tty 问密码）
+            if sys.stdin.isatty():
+                print('  sudo 需要密码——请在终端输入一次（不想提权请加 --no-sudo）', flush=True)
+                proc = _spawn(['sudo'] + base_cmd)
+                early = _settle(proc)
+            else:
+                early = '需要 sudo 密码，但当前不是交互终端（先 `sudo -v` 再重试，或用 root 运行）'
+        if early is not None:
+            raise SystemExit('  调试器在等登录之前就退出了（sudo）：' + early)
+
+    exit_reason = None
     deadline = time.time() + timeout
     while time.time() < deadline:
-        if log_path.exists() and log_path.stat().st_size > 0:
+        if _has_hits(log_path):
             break
         if proc.poll() is not None:
+            exit_reason = _brief_stderr(proc) or f'退出码 {proc.returncode}'
             break
         time.sleep(0.5)
-    proc.terminate()
-    try:
-        proc.wait(timeout=5)
-    except subprocess.TimeoutExpired:
-        proc.kill()
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
 
     if not log_path.exists():
-        raise SystemExit('调试器没有记录到任何命中（登录可能没触发）')
+        if exit_reason:
+            raise SystemExit('  调试器在等登录之前就退出了：' + exit_reason)
+        raise SystemExit(f'  等待 {timeout} 秒没有记录到命中'
+                         '（登录可能没触发——口令只在退出登录 → 重新登录时派生）')
 
     counts: dict[str, int] = {}
     for line in log_path.read_text(encoding='utf-8', errors='replace').splitlines():

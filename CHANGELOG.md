@@ -18,6 +18,14 @@ purpose** - a hand-written "latest is X" is exactly the claim that goes stale he
 
 All notable user-facing changes are recorded here. This project follows [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- **修 `capture-passphrase` 在 `sudo` 需要密码时直接报「没有记录到任何命中（登录可能没触发）」。**
+  自动 `sudo` 重试用的是 `sudo -n`（只靠已缓存的凭据）；没有缓存时 sudo 立即退出，等待循环跟着结束，
+  用户根本没机会输入密码或去登录，看到的却是「登录可能没触发」。现在：交互终端下会提示输入一次
+  sudo 密码再等登录；非交互终端直接说明需要先 `sudo -v`；调试器提前退出时打印 `gdb`/`sudo` 的
+  原始原因（如 `ptrace: Operation not permitted`、`sudo: a password is required`），不再误报（issue #25）。
+
 ## 1.34.0
 
 > 验证过的微信：**4.2.1.11**（`WECHAT_VERIFIED`）。另 Linux 微信 **4.1.13.29** 真机登录实测（`capture-passphrase` 捕获成功、20/20 个库过首页 HMAC、sessions/messages 实读）；**4.1.13.26** 上会话/消息/日报实跑。

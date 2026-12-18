@@ -38,7 +38,11 @@ WeChat databases, and neither changes client state.
 
 Reading, querying, exporting and daily reports **do not**. Only *capturing the passphrase*
 attaches to the running client, which Yama restricts for ordinary users — weflow-cli then
-retries once with `sudo` and says so. To forbid that:
+retries once with `sudo` and says so. When `sudo` needs a password it asks once in the
+terminal; in a non-interactive terminal it says "needs a sudo password" instead of hanging —
+run `sudo -v` first and retry. If the debugger exits before the login, the error now shows
+what `gdb`/`sudo` actually said (ptrace permission, `sudo` password, ...) instead of a
+misleading "login probably didn't trigger". To forbid that:
 
 ```bash
 weflow-cli capture-passphrase --no-sudo   # fail instead of escalating
