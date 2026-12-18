@@ -18,17 +18,19 @@ purpose** - a hand-written "latest is X" is exactly the claim that goes stale he
 
 All notable user-facing changes are recorded here. This project follows [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 1.35.0
 
+> 验证过的微信：**4.2.1.11**（`WECHAT_VERIFIED`）。本版新增专题空间（本地、不调模型）并修 `capture-passphrase` 的 sudo 重试；Linux 4.1.13.29 真机登录实测通过（20/20 库）。
+
+- **专题空间：按「一件正在推进的事」汇集信息（`weflow-cli topic`）。** 不再按数据来源分别去查：建一个专题（名称 + 关键词，
+  可限定会话），`topic scan` 从聊天全文索引、公众号日报、微信收藏、待办里把相关内容关联进来，只存来源引用（`ref`）与
+  命中原因（`why`），不复制原始数据、不联网、不调模型；增量去重（`dismiss` 过的不再加回），`topic show --new`
+  只列自上次查看以来的新增。助手新增 `list_topics` / `topic_scan` / `get_topic` 三个工具（agent-v1.1.0）。
 - **修 `capture-passphrase` 在 `sudo` 需要密码时直接报「没有记录到任何命中（登录可能没触发）」。**
   自动 `sudo` 重试用的是 `sudo -n`（只靠已缓存的凭据）；没有缓存时 sudo 立即退出，等待循环跟着结束，
   用户根本没机会输入密码或去登录，看到的却是「登录可能没触发」。现在：交互终端下会提示输入一次
   sudo 密码再等登录；非交互终端直接说明需要先 `sudo -v`；调试器提前退出时打印 `gdb`/`sudo` 的
   原始原因（如 `ptrace: Operation not permitted`、`sudo: a password is required`），不再误报（issue #25）。
-- **专题空间：按「一件正在推进的事」汇集信息（`weflow-cli topic`）。** 不再按数据来源分别去查：建一个专题（名称 + 关键词，
-  可限定会话），`topic scan` 从聊天全文索引、公众号日报、微信收藏、待办里把相关内容关联进来，只存来源引用（`ref`）与
-  命中原因（`why`），不复制原始数据、不联网、不调模型；增量去重（`dismiss` 过的不再加回），`topic show --new`
-  只列自上次查看以来的新增。助手新增 `list_topics` / `topic_scan` / `get_topic` 三个工具（agent-v1.1.0）。
 
 ## 1.34.0
 
