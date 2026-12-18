@@ -48,6 +48,17 @@
 | 内容类型汇总 | `weflow-cli extras money`（转账/红包：收付几笔、给了谁）· `extras mini`（小程序分享）· `extras files`（文件/聊天记录卡片）；均 `--days N --json`，只读本地 |
 | 本机判断层 | `weflow-cli decide --request <file> --dry-run` · `--yes` |
 
+## 专题空间
+
+| 目标 | 命令 |
+| --- | --- |
+| 建一个专题 | `weflow-cli topic create "数学建模竞赛" --keywords 数学建模,校赛 --talkers 队友A,建模群` |
+| 看所有专题 | `weflow-cli topic list` |
+| 汇集一次（增量；看过的、dismiss 过的不再收） | `weflow-cli topic scan` · `topic scan "数学建模竞赛"` |
+| 看专题内容 / 只看自上次查看以来的新增 | `weflow-cli topic show "数学建模竞赛"` · `topic show "数学建模竞赛" --new`（看完标已读） |
+| 纠正错误归类 | `weflow-cli topic dismiss "数学建模竞赛" 3`（序号或 key） |
+| 暂停 / 恢复 / 归档 / 删除 | `weflow-cli topic status "数学建模竞赛" paused` · `topic delete "数学建模竞赛" --yes` |
+
 ## 公众号与阅读
 
 | 目标 | 命令 |

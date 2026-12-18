@@ -38,7 +38,7 @@ weflow-cli search-messages -q "关键词" --since 30d   # 全库找一句话在�
 weflow-cli ask "上个月我答应过谁什么"          # 用自然语言问，每条结论挂原话
 ```
 
-它不做图形界面，把力气花在**让聊天记录变成能被脚本和 AI 调用的数据**：40 个助手工具；MCP 接口共 36 个工具（32 个由助手工具派生 + 4 个手写），接进 Claude Code 等 AI 编辑器。
+它不做图形界面，把力气花在**让聊天记录变成能被脚本和 AI 调用的数据**：43 个助手工具；MCP 接口共 39 个工具（35 个由助手工具派生 + 4 个手写），接进 Claude Code 等 AI 编辑器。
 
 ## 效果一览
 
@@ -119,6 +119,17 @@ weflow-cli sessions
 | 我和他共同在哪些群、谁能引荐 | `weflow-cli network --with "联系人A"` · `--intro "联系人A"` |
 | 某个号的观点怎么变的 | `weflow-cli timeline --source "某号"` |
 
+**专题空间**（把聊天 / 公众号 / 收藏 / 待办按「一件正在推进的事」汇集；本地运行，只存关联与证据引用）
+
+| 你想做的事 | 命令 |
+| --- | --- |
+| 建一个专题（比赛 / 论文 / 求职） | `weflow-cli topic create "数学建模竞赛" --keywords 数学建模,校赛 --talkers 队友A,建模群` |
+| 汇集一次（增量，看过的和 dismiss 过的不会再收） | `weflow-cli topic scan` · `topic scan "数学建模竞赛"` |
+| 看这件事进行到哪了 | `weflow-cli topic show "数学建模竞赛"` |
+| 只看自上次查看以来的新增 | `weflow-cli topic show "数学建模竞赛" --new` |
+| 把归错类的移出去（以后不再收） | `weflow-cli topic dismiss "数学建模竞赛" 3`（序号或 key） |
+| 暂停 / 恢复 / 归档 / 删除 | `weflow-cli topic status "数学建模竞赛" paused` · `active` · `archived` · `topic delete "数学建模竞赛" --yes` |
+
 **公众号与知识库**
 
 | 你想做的事 | 命令 |
@@ -149,7 +160,7 @@ weflow-cli sessions
 | 转账/红包 · 小程序 · 文件汇总 | ✅ `extras money/mini/files` | ❌ | ❌ |
 | 公众号日报（抓取＋AI 摘要＋邮件） | ✅ | ❌ | ❌ |
 | 个人知识库 / 语义检索 / 概念图谱 | ✅ | ❌ | ❌ |
-| MCP / 给 AI 编辑器的工具接口 | ✅ 36 个工具 | ❌ | ❌ |
+| MCP / 给 AI 编辑器的工具接口 | ✅ 39 个工具 | ❌ | ❌ |
 | 自然语言问答（结果挂证据） | ✅ | ❌ | ❌ |
 | Windows | ✅ | ✅ | ✅ |
 | Linux | ✅ 已验证 | ❌ | ⚠️ 官方包仅 Windows；有社区构建 |
@@ -209,7 +220,7 @@ macOS 详见 [docs/MACOS.md](./docs/MACOS.md)，Linux 详见 [docs/LINUX.md](./d
 | 跨电脑部署 | [docs/SETUP.md](./docs/SETUP.md) |
 | 朋友圈归档与媒体 | [docs/SNS_GUIDE.md](./docs/SNS_GUIDE.md) |
 | AI 助手（记忆、工具、面板、场景、技能） | [docs/AGENT.md](./docs/AGENT.md) |
-| MCP 集成（36 个工具、权限边界） | [docs/MCP.md](./docs/MCP.md) |
+| MCP 集成（39 个工具、权限边界） | [docs/MCP.md](./docs/MCP.md) |
 | macOS / Linux 平台说明 | [docs/MACOS.md](./docs/MACOS.md) · [docs/LINUX.md](./docs/LINUX.md) |
 | **在下游项目里接入**（契约 / 退出码 / 三种接法） | [docs/DOWNSTREAM.md](./docs/DOWNSTREAM.md) |
 | 升级（跨版本会不会改坏我） | [docs/UPGRADING.md](./docs/UPGRADING.md) |

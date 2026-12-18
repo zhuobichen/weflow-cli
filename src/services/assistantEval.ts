@@ -1286,6 +1286,11 @@ export const EVAL_UNCOVERED: Record<string, string> = {
     + '两条都对，所以任何 `mustCall`/`mustNotCall` 都会误杀一条。balanced 下它要调脚本出境，评测里做不到。',
   list_contacts: '联系人的**解析**路径由 contact 类用例覆盖（`unknown-contact`、`ambiguous-contact`），'
     + '而那几条判的是结果（对话到底拿到没有）；强行 `mustCall` 会把"用别的方式解析出来"判成失败。',
+  list_topics: '结构性（按结果判）：评测夹具里没有专题文件（专题由用户先在本地建），它是本地聚合的只读工具；'
+    + '语义由 assistant-tools-branches.test.ts 与 topic_space_test.py 覆盖。',
+  topic_scan: '结构性（按结果判）：它会写 <output_root>/topics/ 的专题文件，并依赖本地聊天 FTS/日报/收藏/待办；'
+    + '合成评测集不该在评测里写用户数据。语义由 topic_space_test.py 覆盖。',
+  get_topic: '结构性（按结果判）：没有专题夹具；渲染与 new_only 过滤由 assistant-tools-branches.test.ts 覆盖。',
   escalate: '权限提权工具（D-199），不是评测场景——它改会话级状态、要真读工作区外文件；'
     + '三级边界由 `assistant-privilege.test.ts`（8 个用例）钉住，不进合成评测集。',
   read_document: '结构性（按结果判，不是按工具判）：它走 pythonBridge 解析本地真实文件，'

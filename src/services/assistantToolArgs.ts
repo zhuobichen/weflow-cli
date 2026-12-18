@@ -134,3 +134,15 @@ export function resetToolArgsIndexForTest(): void {
   schemaIndex = null
 }
 
+/** 工具参数校验失败（executeTool 外层把它转成「(参数错误: …)」）。 */
+export class ToolInputError extends Error {}
+
+/** 可选的整数参数：缺省给 fallback，否则必须在 [1, maximum]；字段名进报错（EXP-030）。 */
+export function boundedToolInteger(value: unknown, fallback: number, maximum: number, field = 'limit'): number {
+  if (value === undefined || value === null || value === '') return fallback
+  const parsed = Number(value)
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > maximum) {
+    throw new ToolInputError(`${field} 必须是 1-${maximum} 的整数`)
+  }
+  return parsed
+}

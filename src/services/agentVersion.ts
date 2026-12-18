@@ -14,8 +14,8 @@
  * 单一真相源：`capabilities --json` 从这里读，用户与脚本都能查询当前安装的版本。
  */
 export const AGENT_VERSION = {
-  version: '1.0.20',
-  released: '2026-12-17',
-  note: 'search_messages 的返回文本补上覆盖率与"没找到≠不存在"的说明（零命中同样带）；'
-    + '此前底层算好的 coverage 被组装文本时丢掉了。',
+  version: '1.1.0',
+  released: '2026-12-18',
+  note: '新增专题空间工具：list_topics / topic_scan / get_topic —— 按"一件正在进行的事"'
+    + '跨聊天/公众号/收藏/待办汇集信息；本地增量、每条带证据引用。',
 } as const

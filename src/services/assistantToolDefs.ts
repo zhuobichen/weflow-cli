@@ -723,4 +723,47 @@ export const TOOL_DEFS: ToolDef[] = [
       },
     },
   },
+  {
+    type: 'function',
+    function: {
+      name: 'list_topics',
+      description: '列出用户的「专题」——围绕一件正在推进的事（比赛/论文/求职等）建立的本地空间；'
+        + '返回 id、名称、状态、条数与未读（自上次查看以来）数量。'
+        + '用户问"我有哪些专题""我最近在忙的事"或想了解某个专题时先看这个；专题可跨聊天/公众号/收藏/待办。',
+      parameters: { type: 'object', properties: {} },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'topic_scan',
+      description: '扫描专题：从本地聊天 FTS/补充索引、公众号日报、收藏、待办里把新出现的内容关联进来。'
+        + '增量去重（已关联或用户 dismiss 过的不再收），只在本地更新专题文件（<output_root>/topics/），不联网。'
+        + '给 topic 只扫一个；不给则扫所有 active 专题。',
+      parameters: {
+        type: 'object',
+        properties: {
+          topic: { type: 'string', description: '专题名或 id（省略 = 全部 active 专题）' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_topic',
+      description: '读一个专题的内容：按时间倒序返回条目（来源 chat/article/todo/favorite、时间、标题、摘要、'
+        + '关联原因 why）。只读，不改已读状态。'
+        + '要回答"我的某件事最近有什么进展"：先 topic_scan，再调本工具 new_only=true 看自上次查看以来的新增。',
+      parameters: {
+        type: 'object',
+        properties: {
+          topic: { type: 'string', description: '专题名或 id' },
+          new_only: { type: 'boolean', description: '只看未读（自上次查看以来）' },
+          limit: { type: 'number', description: '最多返回多少条（默认 30，上限 100）' },
+        },
+        required: ['topic'],
+      },
+    },
+  },
 ]

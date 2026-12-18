@@ -64,6 +64,7 @@ import { registerContactsCommands } from './commands/contacts.js'
 import { registerAvatarCommands } from './commands/avatar.js'
 import { registerLedgerCommands } from './commands/ledger.js'
 import { registerScanCommands } from './commands/scan.js'
+import { registerTopicCommands } from './commands/topic.js'
 import { resolvePackageRoot as resolvePackageRootFrom } from '../src/utils/packageRoot.js'
 import { resolveOutputRoot } from '../src/utils/outputRoot.js'
 import { WechatMessageService } from '../src/services/wechatMessageService.js'
@@ -1564,6 +1565,7 @@ registerExtrasCommands(program)
 registerStorageCommands(program)
 registerProjectGraphCommands(program)
 registerMessagesCommands(program)
+registerTopicCommands(program)
 
 registerAgentCommands(program)
 

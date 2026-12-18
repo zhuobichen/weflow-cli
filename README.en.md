@@ -38,7 +38,7 @@ weflow-cli search-messages -q "keyword" --since 30d   # find where something was
 weflow-cli ask "what did I promise last month"  # ask in plain language; every claim carries its source
 ```
 
-It ships no GUI on purpose. The effort goes into **making chat history into data that scripts and AI can call**: 40 assistant tools; the MCP interface serves 36 tools (32 derived from the assistant table + 4 hand-written), plugging into Claude Code and other AI editors.
+It ships no GUI on purpose. The effort goes into **making chat history into data that scripts and AI can call**: 43 assistant tools; the MCP interface serves 39 tools (35 derived from the assistant table + 4 hand-written), plugging into Claude Code and other AI editors.
 
 ## At a glance
 
@@ -119,6 +119,17 @@ Grouped by what you want to do — jump to your own goal:
 | Shared groups, and who could introduce us | `weflow-cli network --with "Contact A"` · `--intro "Contact A"` |
 | How a publication's stance changed over time | `weflow-cli timeline --source "some account"` |
 
+**Topic space** (collect chat / official accounts / favorites / todos under one thing you are working on; local only, stores references rather than copies)
+
+| What you want to do | Command |
+| --- | --- |
+| Create a topic (a competition / thesis / job search) | `weflow-cli topic create "Math modeling contest" --keywords mathmodeling --talkers TeammateA,TeamGroup` |
+| Gather once (incremental; seen and dismissed items are not re-added) | `weflow-cli topic scan` · `topic scan "Math modeling contest"` |
+| See where the thing stands | `weflow-cli topic show "Math modeling contest"` |
+| Only what changed since you last looked | `weflow-cli topic show "Math modeling contest" --new` |
+| Drop a wrongly associated item (never re-added) | `weflow-cli topic dismiss "Math modeling contest" 3` (index or key) |
+| Pause / resume / archive / delete | `weflow-cli topic status "Math modeling contest" paused` · `active` · `archived` · `topic delete "Math modeling contest" --yes` |
+
 **Official accounts and knowledge base**
 
 | What you want to do | Command |
@@ -149,7 +160,7 @@ Grouped by what you want to do — jump to your own goal:
 | Transfers, red packets, mini-programs, files | ✅ `extras money/mini/files` | ❌ | ❌ |
 | Daily report of official accounts (fetch + AI digest + mail) | ✅ | ❌ | ❌ |
 | Personal knowledge base / semantic search / concept graph | ✅ | ❌ | ❌ |
-| MCP / tool interface for AI editors | ✅ 36 tools | ❌ | ❌ |
+| MCP / tool interface for AI editors | ✅ 39 tools | ❌ | ❌ |
 | Natural-language Q&A with evidence | ✅ | ❌ | ❌ |
 | Windows | ✅ | ✅ | ✅ |
 | Linux | ✅ verified | ❌ | ⚠️ official pkg Windows-only; community builds exist |
@@ -209,7 +220,7 @@ Full navigation (organised as "I want to do X → read Y", covering all docs) is
 | Cross-machine setup | [docs/SETUP.md](./docs/SETUP.md) (Chinese) |
 | Moments archiving and media | [docs/SNS_GUIDE.md](./docs/SNS_GUIDE.md) (Chinese) |
 | The AI assistant (memory, tools, panel, scenes, skills) | [docs/AGENT.md](./docs/AGENT.md) |
-| MCP integration (36 tools, permission boundaries) | [docs/MCP.md](./docs/MCP.md) |
+| MCP integration (39 tools, permission boundaries) | [docs/MCP.md](./docs/MCP.md) |
 | macOS / Linux platform notes | [docs/MACOS.md](./docs/MACOS.md) · [docs/LINUX.en.md](./docs/LINUX.en.md) |
 | **Build on top of it** (contracts / exit codes / three integration paths) | [docs/DOWNSTREAM.md](./docs/DOWNSTREAM.md) |
 | Upgrading (will a new version break me?) | [docs/UPGRADING.md](./docs/UPGRADING.md) |

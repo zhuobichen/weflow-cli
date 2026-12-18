@@ -152,6 +152,9 @@ client-local config that is not in version control.
 | `wechat.check_skills` | Report skill problems: unreadable frontmatter, cross-directory collisions, non-conforming ids, disabled skills. | Skill directories (`skillDirs` config) |
 | `wechat.list_contacts` | List contact names from the local address book. **Names only** - no `wxid`, alias or other local identifiers. | Decrypted WeChat database |
 | `wechat.lint_wiki` | Knowledge-base health check: broken links, orphan pages, empty pages, duplicate titles. Read-only; changes nothing. | Vault Wiki output |
+| `wechat.list_topics` | List topic spaces (one thing the user is working on) with status, item count and unread count. | `<output_root>/topics/` |
+| `wechat.topic_scan` | Incrementally associate new chat / official-account / favourite / todo items with a topic (or all active topics). Local only; writes the topic file under `<output_root>/topics/`. | Decrypted WeChat FTS index, `output/biz-daily/`, favourites DB, `~/.weflow-cli/todos.json` |
+| `wechat.get_topic` | Read a topic's items: source, time, title, snippet, and why it was matched. Read-only; does not change read state. | `<output_root>/topics/` |
 
 This table lists the tools shipped today; `weflow-cli mcp-config` prints the authoritative list for the
 installed version. **`wechat.look_at_image` is deliberately not on it**: that tool works by handing the image to

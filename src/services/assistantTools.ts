@@ -40,6 +40,9 @@ import type { ToolDef } from './assistantToolDefs.js'
 export { TOOL_DEFS } from './assistantToolDefs.js'
 // 技能组实现已搬到 assistantToolSkills（方向 5）
 import { checkSkillsTool, listSkillsTool, readSkillTool } from './assistantToolSkills.js'
+import { listTopicsTool, readTopicTool, scanTopicsTool } from './assistantToolTopics.js'
+import { ToolInputError, boundedToolInteger } from './assistantToolArgs.js'
+export { boundedToolInteger } from './assistantToolArgs.js'
 export type { ToolDef } from './assistantToolDefs.js'
 import {
   VAULT_LINE_LABELS, conceptBrief, conceptNeighbors, conceptSubgraph, findConceptPage, lineLabelOf, pageBody, relatedNames, safeConceptFile, sourceLinks, stripFrontmatter, toolLine, vaultDirs, vaultLineId, vaultLineLabel, vaultRoot, wikiIndexPath,
@@ -256,8 +259,6 @@ interface TalkerCandidate {
   displayName?: string | null
 }
 
-class ToolInputError extends Error {}
-
 /**
  * 把待办 id 露给模型。**不露出来它就指不到具体哪一条**——`set_todo_status` 只能靠 id
  * 或唯一的任务文字定位，而任务文字常常是长句、几条之间又很像。
@@ -267,14 +268,6 @@ function idTag(t: any): string {
   return t?.id ? ` [id: ${t.id}]` : ''
 }
 
-export function boundedToolInteger(value: unknown, fallback: number, maximum: number, field = 'limit'): number {
-  if (value === undefined || value === null || value === '') return fallback
-  const parsed = Number(value)
-  if (!Number.isInteger(parsed) || parsed < 1 || parsed > maximum) {
-    throw new ToolInputError(`${field} 必须是 1-${maximum} 的整数`)
-  }
-  return parsed
-}
 
 /**
  * 把 search_messages 的 coverage 渲染成一行可信度说明，附在**每一次**返回结果后面。
@@ -1997,6 +1990,15 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
         if (!d?.ok) return `(读取失败: ${String(d?.error ?? '未知').slice(0, 200)})`
         const where = name && d.found_path ? `\n（按文件名定位到: ${d.found_path}）` : ''
         return `已解析 ${display}（${d.format}，${d.chars} 字符${d.truncated ? '，已截断' : ''}）${where}:\n${d.text}`
+      }
+      case 'list_topics': {
+        HANDLED_TOOL_NAMES.add('list_topics'); return await listTopicsTool()
+      }
+      case 'topic_scan': {
+        HANDLED_TOOL_NAMES.add('topic_scan'); return await scanTopicsTool(args)
+      }
+      case 'get_topic': {
+        HANDLED_TOOL_NAMES.add('get_topic'); return await readTopicTool(args)
       }
       default:
         return `(未知工具: ${name})`

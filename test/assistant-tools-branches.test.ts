@@ -1,7 +1,7 @@
 /**
  * 助手工具的**分支**执行。
  *
- * 覆盖到哪：**全部 40 个工具分支都被执行过**（与 `TOOL_DEFS` 一致）——23 个在本文件，`save_memory` 在
+ * 覆盖到哪：**全部 43 个工具分支都被执行过**（与 `TOOL_DEFS` 一致）——23 个在本文件，`save_memory` 在
  * `assistant-service.test.ts`（它只碰记忆，和整条消息链路一起测更贴近实际），
  * `list_skills` / `read_skill` 在 `assistant-skills.test.ts`（要和技能目录的夹具一起测），
  * 2026-09-29 新加的 10 个（联网/只读/待办状态）与 `get_daily_report` 在
@@ -1851,6 +1851,7 @@ test('escalate 设置/收回会话文件权限，非法 level 如实报错', asy
 
 // ------------------------------------------------ answer_directly / search_messages / web_search
 // / read_file / read_document（补齐此前未被执行的分支，让"all 40 tool branches"成真）
+// 2026-12-18：新增 3 个专题工具（list_topics / topic_scan / get_topic），"all 43 tool branches"。
 
 test('answer_directly 记录"不用查"的判断理由，无 reason 也给出出口', async () => {
   const out = await run('answer_directly', { reason: '只是问候' })
@@ -1954,4 +1955,44 @@ test('read_document 缺 path/name 报错；按名定位失败如实说；path �
     assert.match(ok, /已解析/)
     assert.match(ok, /内容丙/)
   } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('topic 工具：list_topics / topic_scan / get_topic 的渲染与过滤', async () => {
+  assert.match(await run('get_topic', {}), /缺少 topic 参数/)
+  // 还没有专题 → 给出建法，而不是一句空话
+  stubScript(JSON.stringify({ success: true, topics: [] }))
+  assert.match(await run('list_topics', {}), /还没有专题/)
+  stubScript(JSON.stringify({ success: true, topics: [
+    { id: 'math', name: '数学建模', status: 'active', total: 3, newCount: 1 },
+  ] }))
+  const list = await run('list_topics', {})
+  assert.match(list, /数学建模/)
+  assert.match(list, /未读 1 条/)
+
+  // topic_scan：把 topic 名字转给脚本，渲染新增数 / 来源分布 / 坏来源提醒
+  const calls = stubScript(JSON.stringify({ success: true, results: [
+    { id: 'math', name: '数学建模', new: 2, total: 5,
+      bySource: { chat: 1, article: 1 }, errors: ['favorite: 收藏库未配置'] },
+  ] }))
+  const scan = await run('topic_scan', { topic: '数学建模' })
+  assert.ok(calls[0].args.includes('scan') && calls[0].args.includes('数学建模'))
+  assert.match(scan, /新增 2 条/)
+  assert.match(scan, /chat\+1/)
+  assert.match(scan, /部分来源不可用/)
+
+  // get_topic：new_only 只保留未读（不靠参数改状态）；limit 用统一校验
+  stubScript(JSON.stringify({ success: true, topic: {
+    id: 'math', name: '数学建模', status: 'active', total: 2, newCount: 1,
+    lastScanAt: '2026-12-18T00:00:00+08:00', items: [
+      { key: 'chat:a', source: 'chat', title: '队友A', text: '数据清洗做完了',
+        when: 1766000000, why: '聊天关键词「数学建模」', read: false },
+      { key: 'article:b', source: 'article', title: '文章', text: '摘要',
+        when: 1765900000, why: '公众号文章关键词「数学建模」', read: true },
+    ],
+  } }))
+  const got = await run('get_topic', { topic: '数学建模', new_only: true })
+  assert.match(got, /数据清洗做完了/)
+  assert.match(got, /为什么关联/)
+  assert.doesNotMatch(got, /\[article\]/, 'new_only 只给未读条目')
+  assert.match(await run('get_topic', { topic: '数学建模', limit: 0 }), /参数错误/)
 })
