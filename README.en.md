@@ -149,6 +149,23 @@ Grouped by what you want to do — jump to your own goal:
 
 `ask` is the natural-language shell over the rest: route → gather evidence → judge → compose → verify. **When it cannot decide, it says so** instead of filling the gap. In the default profile only your question leaves the machine (to pick a route); judging and composing happen locally, and `--profile offline` keeps even the question in.
 
+**Connect over MCP (Claude Code / Cursor / Claude Desktop)**
+
+`weflow-cli mcp-config` prints a ready-to-paste entry (or write it with `--output .mcp.json --yes`):
+
+```json
+{
+  "mcpServers": {
+    "weflow": {
+      "command": "npx",
+      "args": ["-y", "weflow-mcp"]
+    }
+  }
+}
+```
+
+**Verify**: restart the client and ask "how many conversations do I have?" — it should return the real count (the tool list shows `wechat.list_sessions` and the rest). Full inventory and permission boundaries: [docs/MCP.md](./docs/MCP.md). Do not use `npx -y weflow-cli` as the command — with no arguments it starts the interactive menu, not the MCP server.
+
 > **Why Jev for routing**: the assistant uses a decision model (Jev) that **only judges, never generates text** to decide "does this need local data, and which kind" — instead of letting the generating model guess. Measured on 17 questions: **0 routed to a wrong tool**, ~1.3 s per decision, and every uncertain case falls back safely (byte-identical to having it off). Numbers and caveats in [docs/AGENT.md](./docs/AGENT.md) ("Why Jev for routing").
 
 ## How it compares

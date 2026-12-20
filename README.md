@@ -149,6 +149,23 @@ weflow-cli sessions
 
 `ask` 是这些命令的问答外壳：路由 → 取证据 → 判定 → 组句 → 校验。**判不了就写「看不清」**，没实现的路由直接说没实现，不凑答案。默认档位只有你的问题会出网（用于选路由），判定与组句都在本机；`--profile offline` 连问题也不出去。
 
+**接 MCP（Claude Code / Cursor / Claude Desktop 通用）**
+
+`weflow-cli mcp-config` 输出的就是可直接粘贴的配置（也可以 `--output .mcp.json --yes` 写入文件）：
+
+```json
+{
+  "mcpServers": {
+    "weflow": {
+      "command": "npx",
+      "args": ["-y", "weflow-mcp"]
+    }
+  }
+}
+```
+
+**验证**：重启客户端后问一句「我有几个会话」——应返回本机真实的会话数（工具列表里能看到 `wechat.list_sessions` 等）。完整工具清单与权限边界见 [docs/MCP.md](./docs/MCP.md)。别把 command 写成 `npx -y weflow-cli`（无参数启动的是交互菜单，不是 MCP 服务）。
+
 > **为什么用 Jev 做路由**：助手用一个只做判断、不生成文本的决策模型（Jev）决定"该不该查本机数据、查哪一种"，而不是让生成模型顺手猜。实测 17 问 **0 次路由到错误工具**、单次判断约 1.3s、任何不确定都安全回退（回退与不开时逐字节一致）。数字与边界见 [docs/AGENT.md「为什么用 Jev 做路由」](./docs/AGENT.md)。
 
 ## 与同类工具怎么选
