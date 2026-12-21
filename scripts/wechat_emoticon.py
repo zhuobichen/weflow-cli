@@ -344,6 +344,14 @@ def _encode_animated_gif(source, target):
         return False
 
 
+def _wxgf_hevc_payload(data):
+    """Strip the variable-length wxgf container header up to the first H.265 NAL start code."""
+    nal = data.find(b'\x00\x00\x00\x01', 4)
+    if nal < 0:
+        nal = data.find(b'\x00\x00\x01', 4)
+    return data[nal:] if nal >= 0 else data[4:]
+
+
 def decode_wxgf(data):
     """A `wxgf` payload as image bytes (animated GIF or PNG), or b''.
 
@@ -366,7 +374,7 @@ def decode_wxgf(data):
     tmp_dir = None
     try:
         with tempfile.NamedTemporaryFile(suffix='.hevc', delete=False) as fh:
-            fh.write(data[4:])
+            fh.write(_wxgf_hevc_payload(data))
             tmp_in = fh.name
         tmp_dir = tempfile.mkdtemp(prefix='weflow-wxgf-')
         # Probe the frame count cheaply: all frames, no scaling.

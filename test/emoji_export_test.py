@@ -106,6 +106,28 @@ class DecodeFileTest(unittest.TestCase):
         self.assertEqual((data, mime), (b'', ''))
 
 
+class WxgfPayloadTest(unittest.TestCase):
+    def setUp(self):
+        import wechat_emoticon as we
+        self.we = we
+
+    def test_wechat4_33byte_header_strips_to_4byte_nal(self):
+        raw = b'wxgf' + b'\x11' * 29 + b'\x00\x00\x00\x01\x40\x01'
+        self.assertEqual(self.we._wxgf_hevc_payload(raw), b'\x00\x00\x00\x01\x40\x01')
+
+    def test_strips_to_3byte_nal_start_code(self):
+        raw = b'wxgf' + b'\x22' * 12 + b'\x00\x00\x01\x40\x01'
+        self.assertEqual(self.we._wxgf_hevc_payload(raw), b'\x00\x00\x01\x40\x01')
+
+    def test_legacy_4byte_header_unchanged(self):
+        raw = b'wxgf\x00\x00\x00\x01\x40\x01'
+        self.assertEqual(self.we._wxgf_hevc_payload(raw), b'\x00\x00\x00\x01\x40\x01')
+
+    def test_no_nal_marker_falls_back_after_magic(self):
+        raw = b'wxgfabcdef'
+        self.assertEqual(self.we._wxgf_hevc_payload(raw), b'abcdef')
+
+
 class IndexHtmlTest(unittest.TestCase):
     def setUp(self):
         self.tmp = pathlib.Path(tempfile.mkdtemp(prefix='emoji-idx-'))
