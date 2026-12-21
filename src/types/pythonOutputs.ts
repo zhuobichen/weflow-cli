@@ -176,6 +176,8 @@ export interface ReadImageResult {
   width?: number
   height?: number
   reason?: string
+  /** 取不到时的补充说明（例如「取缩略图密钥需要微信在运行」） */
+  hint?: string
   error?: string
 }
 

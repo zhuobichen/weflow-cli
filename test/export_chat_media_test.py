@@ -377,3 +377,26 @@ class EmojiExportTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+class ScanAccountMediaFileIdFilterTests(unittest.TestCase):
+    def test_file_id_filter_indexes_only_that_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            account = Path(directory)
+            talker = 'wxid_example'
+            md5 = hashlib.md5(talker.encode()).hexdigest()
+            img_dir = account / 'msg' / 'attach' / md5 / '2026-01' / 'Img'
+            img_dir.mkdir(parents=True)
+            fid, other = 'e' * 32, 'f' * 32
+            png = bytes([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) + bytes(32)
+            (img_dir / f'{fid}_t.dat').write_bytes(png)
+            (img_dir / f'{other}_t.dat').write_bytes(png)
+            all_map = export.scan_account_media(str(account), '', talker)
+            self.assertIn(f'md5:{fid}', all_map)
+            self.assertIn(f'md5:{other}', all_map)
+            only = export.scan_account_media(str(account), '', talker, file_id=fid)
+            self.assertIn(f'md5:{fid}', only)
+            self.assertNotIn(f'md5:{other}', only)
+
+
+if __name__ == '__main__':
+    unittest.main()

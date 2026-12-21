@@ -25,6 +25,7 @@ import { createWeFlowEnvelope } from '../src/services/messageContract.js'
 import { resolveHttpOptions } from './httpConfig.js'
 import { startHttpServer } from './http.js'
 import { canonicalToolName, exposeToolName, resolveToolSeparator } from './toolNaming.js'
+import { readImageForMcp } from './readImageTool.js'
 
 // ---- 微信公众号文章抓取 ----
 
@@ -256,6 +257,22 @@ export function buildServer(): Server {
           required: ['contact'],
         },
       },
+      {
+        name: 'wechat.read_image',
+        description: '按会话 + 消息 local_id（或磁盘文件名里的 file_id）取一条聊天消息里的图片（只读本机；以 MCP image 内容块直接返回，不导出整段会话）。'
+          + 'local_id 与 file_id 二选一；带 verify:true 时先核对 file_id 被本会话的图片消息引用（默认不查消息行）。'
+          + '取不到时会说明原因（本机没有副本 / 微信没在运行所以看不到）。',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            contact: { type: 'string', description: '会话 ID，或唯一匹配的会话名称' },
+            local_id: { type: 'number', description: '消息的 local_id（wechat.export_messages 或助手消息里的编号）；与 file_id 二选一' },
+            file_id: { type: 'string', description: '磁盘文件名里的 file_id（32 位十六进制；也可传 <hex>.dat / <hex>_t.dat 或路径，只取文件名里的那串）；与 local_id 二选一' },
+            verify: { type: 'boolean', description: '仅用于 file_id：先核对这个 file_id 被本会话的图片消息引用（默认 false，不查消息行）；local_id 本身已定位到消息' },
+          },
+          required: ['contact'],
+        },
+      },
       // ---- 本地微信数据 (与 weflow-cli assistant / 微信 bot 共享工具层) ----
       ...ASSISTANT_TOOLS,
       ...pluginTools.map(tool => ({
@@ -335,6 +352,10 @@ export function buildServer(): Server {
 
         case 'wechat.export_messages': {
           return { content: [{ type: 'text', text: await exportMessagesForMcp(args) }] }
+        }
+
+        case 'wechat.read_image': {
+          return await readImageForMcp(args, resolveMcpTalker)
         }
 
         default: {

@@ -3,7 +3,9 @@
  *
  * 为什么单独钉 README：architecture-counts 守的是 ARCHITECTURE.md，但用户第一眼看的是
  * README。2026-12-07 审核发现 README 写"39 个工具"而代码已是 40，且 MCP 数把"派生 32"
- * 当成了"MCP 总数"（实际服务面 36 = 32 派生 + 4 手写）——计数漂了没有任何东西会红。
+ * 当成了"MCP 总数"（实际服务面 36 = 32 派生 + 4 手写）——计数漂了没有任何东西会红（历史例子）。
+ *
+ * 现在的口径：助手 43 个；MCP 服务面 40 = 35 派生 + 5 手写。
  *
  * 口径：
  *   助手工具 = TOOL_DEFS.length（40）
@@ -22,9 +24,9 @@ import { TOOL_DEFS, MCP_TOOL_DEFS } from '../src/services/assistantTools.js'
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const read = (name: string) => readFileSync(join(ROOT, name), 'utf8')
 
-// 手写 wechat.* 工具数：tool-registry.test.ts 断言 handWritten.length === 4。
+// 手写 wechat.* 工具数：tool-registry.test.ts 断言 handWritten.length === 5。
 // 那几条工具没有助手 counterpart，不在 MCP_TOOL_DEFS 里，但确实经 MCP 服务。
-const HAND_WRITTEN = 4
+const HAND_WRITTEN = 5
 const SERVED = MCP_TOOL_DEFS.length + HAND_WRITTEN
 
 function claim(text: string, re: RegExp, what: string): number {

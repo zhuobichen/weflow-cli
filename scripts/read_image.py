@@ -2,6 +2,7 @@
 """取一张聊天图片：本机解密、缩小、给出 base64（给助手的 `look_at_image` 用）。
 
 用法: read_image.py --talker <username> --local-id <id> [--json]
+      read_image.py --talker <username> --file-id <32hex> [--verify] [--json]   # 按磁盘文件名定位；--verify 才查消息归属
 
 输出（JSON 在最后一行）:
   {"success": true, "b64": "...", "mime": "image/jpeg", "width": 720, "height": 431, ...}
@@ -28,6 +29,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import sys
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -57,8 +59,9 @@ def _fail(message):
     return 1
 
 
-def _cache_path(talker, local_id):
-    return os.path.join(CACHE_DIR, hashlib.md5(talker.encode()).hexdigest(), '%d.json' % local_id)
+def _cache_path(talker, key):
+    # local_id 路径的缓存文件名保持 `<id>.json` 不变；file_id 路径用 `file_<hex>.json`
+    return os.path.join(CACHE_DIR, hashlib.md5(talker.encode()).hexdigest(), '%s.json' % key)
 
 
 def _read_cache(path):
@@ -107,34 +110,142 @@ def _passphrase(config):
     return ''
 
 
+def _normalize_file_id(value):
+    """把 file_id 的常见写法归一成 32 位小写 hex；认不出返回空串。
+
+    接受：裸 32 位 hex（任意大小写）、`<hex>.dat`、`<hex>_t.dat`（以及 `_h/_b/_c` 后缀）、
+    带目录的路径（只看文件名）。不接受其它形状。
+    """
+    raw = os.path.basename(str(value or '').strip().replace('\\', '/')).lower()
+    raw = re.sub(r'\.dat$', '', raw)
+    raw = re.sub(r'[._][thbc]$', '', raw)
+    return raw if re.fullmatch(r'[0-9a-f]{32}', raw) else ''
+
+
+def _attach_file_present(account_dir, talker, file_id):
+    """只看文件名（不解码）：本会话的 attach/缓存目录里有没有这个 file_id 的文件。"""
+    md5 = hashlib.md5(talker.encode()).hexdigest()
+    roots = [os.path.join(account_dir, 'msg', 'attach', md5)]
+    cache_root = os.path.join(account_dir, 'cache')
+    try:
+        for month in sorted(os.listdir(cache_root)):
+            d = os.path.join(cache_root, month, 'Message', md5)
+            if os.path.isdir(d):
+                roots.append(d)
+    except OSError:
+        pass
+    pattern = re.compile(r'%s(?:[._][thbc])?\.dat$' % re.escape(file_id), re.IGNORECASE)
+    for root in roots:
+        if not os.path.isdir(root):
+            continue
+        for _current, _dirs, files in os.walk(root):
+            for name in files:
+                if pattern.match(name.lower()):
+                    return True
+    return False
+
+
 def main():
     parser = argparse.ArgumentParser(description='取一张聊天图片')
     parser.add_argument('--talker', required=True, help='会话的 username（不是显示名）')
-    parser.add_argument('--local-id', required=True, type=int, help='消息的 local_id')
+    parser.add_argument('--local-id', type=int, default=None, help='消息的 local_id（与 --file-id 二选一）')
+    parser.add_argument('--file-id', default='', help='磁盘文件名里的 file_id（32 位 hex，可带 .dat/_t.dat 后缀或路径；与 --local-id 二选一）')
+    parser.add_argument('--verify', action='store_true',
+                        help='仅与 --file-id 一起用：核对这个 file_id 被本会话的图片消息引用（默认不查消息行）')
     parser.add_argument('--json', action='store_true', help='输出 JSON（本脚本只输出 JSON）')
     args = parser.parse_args()
 
-    cache_file = _cache_path(args.talker, args.local_id)
-    cached = _read_cache(cache_file)
-    if cached:
-        cached['cached'] = True
-        emit(cached)
-        return 0
+    raw_file_id = str(args.file_id or '').strip()
+    has_local = args.local_id is not None
+    has_file = bool(raw_file_id)
+    if has_local == has_file:
+        return _fail('--local-id 与 --file-id 必须二选一')
+    file_id = _normalize_file_id(raw_file_id) if has_file else ''
+    if has_file and not file_id:
+        return _fail('--file-id 必须是 32 位十六进制（可带 .dat / _t.dat 后缀）')
+
+    verify = bool(args.verify) and has_file
+    cache_key = args.local_id if has_local else 'file_%s' % file_id
+    cache_file = _cache_path(args.talker, cache_key)
+    if not verify:      # 要核对归属时不走缓存短路（缓存里没有归属信息）
+        cached = _read_cache(cache_file)
+        if cached:
+            cached['cached'] = True
+            emit(cached)
+            return 0
 
     config = _utils.load_config()
     db_path = config.get('ntDbPath') or ''
     if not db_path or not os.path.exists(db_path):
         return _fail('配置里没有可用的 ntDbPath')
+    account_dir = os.path.dirname(os.path.dirname(os.path.dirname(db_path)))
+    cache_dir = os.path.join(account_dir, 'cache')
+    own_wxid = E.clean_account_wxid(config.get('wxid', ''))
+
+    if file_id:
+        # file_id 路径：磁盘文件名本身就是索引（msg/attach/<md5(会话)>/<YYYY-MM>/Img/<file_id>_t.dat），
+        # 不必先查消息行。只在**本会话**的 attach/缓存目录里按文件名筛出那一个文件（scan_account_media
+        # 的 file_id 参数；按 talker 收窄），不读数据库密钥；要解码 V2 缩略图仍需微信运行时派生出的
+        # 本地密钥（微信关着时就"看不到"）。
+        image_map = E.scan_account_media(account_dir, own_wxid, args.talker, file_id=file_id)
+        if verify:
+            # 可选的消息级归属校验（默认关）：file_id 必须被本会话的**图片消息**引用
+            # （消息正文里的 md5，或 message_resource.db 的 packed_info 映射），否则不交付。
+            try:
+                key_hex = _utils.decrypt_lock(config.get('ntKey', ''))
+            except Exception as exc:
+                return _fail('解不出数据库密钥: %s' % exc)
+            salt = config.get('ntSalt', '')
+            passphrase = _passphrase(config)
+            try:
+                messages = E.fetch_messages_from_shards(db_path, key_hex, salt, args.talker, '', passphrase)
+            except Exception as exc:
+                return _fail('读消息失败: %s' % exc)
+            resource_map = {}
+            try:
+                resource_map = E.load_resource_media_map(account_dir, key_hex, salt, messages,
+                                                         image_map, passphrase)
+            except Exception:
+                resource_map = {}
+            referenced = set()
+            for row in messages:
+                if int(row[2] or 0) != 3:
+                    continue
+                try:
+                    referenced.update(E.extract_media_md5s(row[8] or ''))
+                except Exception:
+                    pass
+                referenced.update(resource_map.get('server:%s' % (row[1] or 0)) or [])
+            if file_id not in referenced:
+                return _ok({'reason': '本会话的图片消息里没有引用这个 file_id'})
+        hit = image_map.get('md5:%s' % file_id)
+        if not hit:
+            hint = ''
+            try:
+                if E.resolve_v2_media_key(account_dir, own_wxid) is None:
+                    hint = ('取缩略图密钥需要微信在运行；微信关着时这类图会看不到，'
+                            '这不是"本机没有这张图"')
+            except Exception:
+                pass
+            if _attach_file_present(account_dir, args.talker, file_id):
+                return _ok({'reason': '找到了这个 file_id 的文件，但解不开'
+                                      '（可能不是图片、文件过大，或需要微信运行来解码 V2 缩略图）',
+                            'hint': hint})
+            return _ok({'reason': '这个会话的附件里没有这个 file_id 的图片', 'hint': hint})
+        b64, mime = E.shrink_embedded(hit, max_side=MAX_SIDE, force=True)
+        width, height = _dimensions(b64)
+        payload = {'b64': b64, 'mime': mime or 'image/jpeg', 'bytes': len(b64),
+                   'width': width, 'height': height, 'cached': False}
+        _write_cache(cache_file, payload)
+        emit(dict(success=True, **payload))
+        return 0
+
     try:
         key_hex = _utils.decrypt_lock(config.get('ntKey', ''))
     except Exception as exc:
         return _fail('解不出数据库密钥: %s' % exc)
     salt = config.get('ntSalt', '')
     passphrase = _passphrase(config)
-
-    account_dir = os.path.dirname(os.path.dirname(os.path.dirname(db_path)))
-    cache_dir = os.path.join(account_dir, 'cache')
-    own_wxid = E.clean_account_wxid(config.get('wxid', ''))
 
     try:
         messages = E.fetch_messages_from_shards(db_path, key_hex, salt, args.talker, '', passphrase)

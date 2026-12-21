@@ -6,7 +6,7 @@ one of two things, and they are not equivalent:
 
 1. **In-repo** - add the capability to this source tree (fork + PR). Every recipe below is about this path, and each
    one lists the places you must touch **and the test that will catch you if you miss one**.
-2. **Out-of-process** - call the project from a program you keep elsewhere, through **MCP** (`mcp-server/`, **39 tools served**: 35 derived from the assistant's 43-tool table minus the 8 in `MCP_EXCLUDED`, plus four hand-written `wechat.*` ones - the table in `docs/MCP.md` is the list, and `test/tool-registry.test.ts` fails if it drifts)
+2. **Out-of-process** - call the project from a program you keep elsewhere, through **MCP** (`mcp-server/`, **40 tools served**: 35 derived from the assistant's 43-tool table minus the 8 in `MCP_EXCLUDED`, plus five hand-written `wechat.*` ones - the table in `docs/MCP.md` is the list, and `test/tool-registry.test.ts` fails if it drifts)
    or the CLI's `--json` surface. This is the only boundary that exists for code that does not live in this repository.
 
 > **Counts below are dated snapshots.** Numbers marked "as of 2026-10-xx" are measurements taken then, not current

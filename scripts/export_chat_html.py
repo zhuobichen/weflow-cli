@@ -462,13 +462,17 @@ def scan_nt_cache(nt_cache_dir, talker, account_dir='', own_wxid=''):
     return image_map
 
 
-def scan_account_media(account_dir, own_wxid='', talker=''):
+def scan_account_media(account_dir, own_wxid='', talker='', file_id=''):
     """Index image resources stored outside a conversation cache directory.
 
     Scoped to `talker` whenever it is known. Walking the whole account means
     stat-ing and probing ~20k files (and 255-way XOR on every non-image), which
     dominated export time; a conversation only ever needs its own media.
+    `file_id` (optional, 32-hex) limits indexing to files whose name carries that
+    id (single-image lookup by on-disk file name, issue #29) - still inside the
+    talker-scoped roots, so the conversation boundary is unchanged.
     """
+    wanted = (file_id or '').strip().lower()
     image_map = {}
     v2_key = resolve_v2_media_key(account_dir, own_wxid)
     if talker:
@@ -494,6 +498,8 @@ def scan_account_media(account_dir, own_wxid='', talker=''):
             continue
         for current_root, _, files in os.walk(root):
             for fname in files:
+                if wanted and wanted not in extract_media_md5s(fname):
+                    continue
                 path = os.path.join(current_root, fname)
                 try:
                     stat = os.stat(path)

@@ -20,6 +20,13 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 
 ## Unreleased
 
+- **MCP 新增 `wechat.read_image`：按会话 + 消息 `local_id` 或磁盘文件名里的 `file_id`（32 位十六进制）取一张聊天图片（issue #29 第 2 点）。** 直接以 MCP
+  `image` 内容块返回（base64 + mimeType），不用再为看一张图去导出整段会话的 `--media --full-images`；
+  解码/定位复用 `scripts/read_image.py`（`read_image.py` 也新增了 `--file-id`，与 `--local-id` 二选一），只读本机、不出网；
+  `file_id` 接受裸 32 位 hex，也接受带 `.dat` / `_t.dat` 后缀或路径的写法（归一后只看文件名）；
+  按 file_id 查时只解码匹配的那一个文件，并区分「本机没有这个 file_id」与「找到了文件但解不开」；
+  可选 `verify: true`（仅 file_id，默认关）先核对 file_id 被本会话的图片消息引用（消息正文 md5 / message_resource.db）；
+  取不到时说明原因（本机没有副本 / 找到了但解不开 / 微信没在运行）。工具名同样受 `WEFLOW_MCP_TOOL_SEP=_` 下划线模式映射（`wechat_read_image`）。
 - **MCP 工具名可选下划线形式（issue #29）。** 一些严格客户端（Gemini / Antigravity）要求工具名满足
   `^[a-zA-Z0-9_-]+$`，`wechat.*` 的点号会让整组被禁用。给客户端配置加
   `"env": { "WEFLOW_MCP_TOOL_SEP": "_" }`（或 `WEFLOW_MCP_TOOL_STYLE=underscore`）即可把同一批工具

@@ -38,7 +38,7 @@ weflow-cli search-messages -q "keyword" --since 30d   # find where something was
 weflow-cli ask "what did I promise last month"  # ask in plain language; every claim carries its source
 ```
 
-It ships no GUI on purpose. The effort goes into **making chat history into data that scripts and AI can call**: 43 assistant tools; the MCP interface serves 39 tools (35 derived from the assistant table + 4 hand-written), plugging into Claude Code and other AI editors.
+It ships no GUI on purpose. The effort goes into **making chat history into data that scripts and AI can call**: 43 assistant tools; the MCP interface serves 40 tools (35 derived from the assistant table + 5 hand-written), plugging into Claude Code and other AI editors.
 
 ## At a glance
 
@@ -179,7 +179,7 @@ Grouped by what you want to do — jump to your own goal:
 | Transfers, red packets, mini-programs, files | ✅ `extras money/mini/files` | ❌ | ❌ |
 | Daily report of official accounts (fetch + AI digest + mail) | ✅ | ❌ | ❌ |
 | Personal knowledge base / semantic search / concept graph | ✅ | ❌ | ❌ |
-| MCP / tool interface for AI editors | ✅ 39 tools | ❌ | ❌ |
+| MCP / tool interface for AI editors | ✅ 40 tools | ❌ | ❌ |
 | Natural-language Q&A with evidence | ✅ | ❌ | ❌ |
 | Windows | ✅ | ✅ | ✅ |
 | Linux | ✅ verified | ❌ | ⚠️ official pkg Windows-only; community builds exist |
@@ -239,7 +239,7 @@ Full navigation (organised as "I want to do X → read Y", covering all docs) is
 | Cross-machine setup | [docs/SETUP.md](./docs/SETUP.md) (Chinese) |
 | Moments archiving and media | [docs/SNS_GUIDE.md](./docs/SNS_GUIDE.md) (Chinese) |
 | The AI assistant (memory, tools, panel, scenes, skills) | [docs/AGENT.md](./docs/AGENT.md) |
-| MCP integration (39 tools, permission boundaries) | [docs/MCP.md](./docs/MCP.md) |
+| MCP integration (40 tools, permission boundaries) | [docs/MCP.md](./docs/MCP.md) |
 | macOS / Linux platform notes | [docs/MACOS.md](./docs/MACOS.md) · [docs/LINUX.en.md](./docs/LINUX.en.md) |
 | **Build on top of it** (contracts / exit codes / three integration paths) | [docs/DOWNSTREAM.md](./docs/DOWNSTREAM.md) |
 | Upgrading (will a new version break me?) | [docs/UPGRADING.md](./docs/UPGRADING.md) |

@@ -6592,6 +6592,7 @@ program
       ['wechat.fetch_article', '抓取公众号文章'],
       ['wechat.search_public', '搜索全网公众号文章'],
       ['wechat.export_messages', '按稳定数据契约读取会话消息'],
+      ['wechat.read_image', '按会话+消息编号读取单张聊天图片'],
     ]
     const { MCP_TOOL_DEFS } = await import('../src/services/assistantTools.js')
     const all = [

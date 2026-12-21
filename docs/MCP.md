@@ -149,6 +149,7 @@ client-local config that is not in version control.
 | `wechat.list_themes` | List available article themes. | None |
 | `wechat.fetch_article` | Fetch and convert a public WeChat article. | Network access |
 | `wechat.search_public` | Search public WeChat articles. | Network access |
+| `wechat.read_image` | Read **one** chat image by conversation + message `local_id`, or by the on-disk `file_id` (32 hex) found in that conversation's attach files, and return it as an MCP `image` content block (no whole-conversation `--media` export). Local only; `local_id` and `file_id` are mutually exclusive; `file_id` accepts bare 32-hex or a filename/path carrying it (`<hex>.dat` / `<hex>_t.dat`). Optional `verify: true` (with `file_id` only, default off) first checks that some image message of that conversation references the file id via its content md5 or `message_resource.db` mapping. When it cannot, it explains why (no local copy, no image message references it, a file found but undecodable, vs the client not running). | Decrypted WeChat database |
 | `wechat.list_sessions` | List recent chat sessions with last-message snippets. | Decrypted WeChat database |
 | `wechat.get_messages` | Read recent messages with one contact. | Decrypted WeChat database |
 | `wechat.search_favorites` | Search WeChat favorites (official-account articles, notes, links). | Decrypted WeChat database |
