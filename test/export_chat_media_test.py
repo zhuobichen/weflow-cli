@@ -165,6 +165,32 @@ class EmojiExportTests(unittest.TestCase):
             decoded = export.decode_wechat_media(container[:64], path, key)
             self.assertEqual(decoded, (plaintext, 'image/png'))
 
+    def test_v2_media_skips_empty_ilink_kvcomm_and_finds_net_kvcomm(self):
+        from Crypto.Cipher import AES
+        from Crypto.Util import Padding
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as directory:
+            account = Path(directory) / 'wxid_example_ab12'
+            media_dir = account / 'msg/attach/chat/2026-09/Img'
+            ilink_kv = Path(directory) / 'ilink/kvcomm'
+            net_kv = Path(directory) / 'net/kvcomm'
+            media_dir.mkdir(parents=True)
+            ilink_kv.mkdir(parents=True)
+            net_kv.mkdir(parents=True)
+            code = 513
+            (net_kv / f'key_{code}_test.statistic').write_bytes(b'')
+            media_md5 = '2' * 32
+            plaintext = b'\x89PNG\r\n\x1a\n' + b'synthetic-image-payload'
+            aes_key = hashlib.md5(f'{code}wxid_example'.encode()).hexdigest()[:16].encode('ascii')
+            encrypted = AES.new(aes_key, AES.MODE_ECB).encrypt(Padding.pad(plaintext, 16))
+            container = struct.pack('<6sLLx', export.V2_MAGIC, len(plaintext), 0) + encrypted
+            (media_dir / f'{media_md5}_t.dat').write_bytes(container)
+
+            with patch.object(export, 'kvcomm_dirs', return_value=[ilink_kv, net_kv]):
+                key = export.resolve_v2_media_key(account, 'wxid_example_ab12')
+            self.assertEqual(key, (code & 0xff, aes_key))
+
     def test_app_card_with_cached_cover_keeps_cdata_link(self):
         content = (
             '<appmsg><title><![CDATA[Bilibili example]]></title>'

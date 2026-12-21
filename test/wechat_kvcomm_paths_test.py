@@ -98,7 +98,7 @@ class CallerWiringTests(unittest.TestCase):
 
     def test_export_chat_html_uses_shared_resolver(self):
         import export_chat_html
-        self.assertIs(export_chat_html.first_kvcomm_dir, wx.first_kvcomm_dir)
+        self.assertIs(export_chat_html.kvcomm_dirs, wx.kvcomm_dirs)
 
     def test_media_export_kvcomm_dirs_matches_platform_resolution(self):
         """`media_export._kvcomm_dirs()` 是 `kvcomm_dirs()` 的薄包装，不能各自维护一份。"""
