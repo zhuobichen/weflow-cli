@@ -166,6 +166,8 @@ Grouped by what you want to do — jump to your own goal:
 
 **Verify**: restart the client and ask "how many conversations do I have?" — it should return the real count (the tool list shows `wechat.list_sessions` and the rest). Full inventory and permission boundaries: [docs/MCP.md](./docs/MCP.md). Do not use `npx -y weflow-cli` as the command — with no arguments it starts the interactive menu, not the MCP server.
 
+> Strict clients (tool names limited to letters, digits and underscores, e.g. Gemini / Antigravity): add `"env": { "WEFLOW_MCP_TOOL_SEP": "_" }` to the entry and the same tools are exposed as `wechat_list_sessions` (the default stays `wechat.list_sessions`).
+
 > **Why Jev for routing**: the assistant uses a decision model (Jev) that **only judges, never generates text** to decide "does this need local data, and which kind" — instead of letting the generating model guess. Measured on 17 questions: **0 routed to a wrong tool**, ~1.3 s per decision, and every uncertain case falls back safely (byte-identical to having it off). Numbers and caveats in [docs/AGENT.md](./docs/AGENT.md) ("Why Jev for routing").
 
 ## How it compares

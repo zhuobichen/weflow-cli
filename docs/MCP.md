@@ -66,6 +66,29 @@ else the package's `output/` when writable, else `~/.weflow-cli/output`). On a g
 the package directory is root-owned, so both CLI writes and MCP reads resolve to the home fallback —
 they stay in sync.
 
+## Strict clients: underscore tool names
+
+Some clients (Gemini / Antigravity, for example) only accept tool names matching `^[a-zA-Z0-9_-]+$` and
+disable the whole `wechat.*` group because of the dot. Set one environment variable to expose the same
+tools as `wechat_*` instead - the tool table, arguments and behavior are unchanged:
+
+```json
+{
+  "mcpServers": {
+    "weflow": {
+      "command": "npx",
+      "args": ["-y", "weflow-mcp"],
+      "env": { "WEFLOW_MCP_TOOL_SEP": "_" }
+    }
+  }
+}
+```
+
+`WEFLOW_MCP_TOOL_STYLE=underscore` is equivalent; the default stays `wechat.*`. Plugin tools
+(`plugin.<id>.<tool>`) are not renamed by this switch. The mapping is implemented in
+`mcp-server/toolNaming.ts` and pinned by `test/mcp-tool-naming.test.ts` (pure mapping plus a live
+stdio `tools/list` + call).
+
 ## HTTP transport (opt-in)
 
 The server speaks **stdio by default** and stays that way unless you ask for the other transport. Adding `--http`

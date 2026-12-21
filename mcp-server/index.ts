@@ -24,6 +24,7 @@ import { chatService } from '../src/services/chatService.js'
 import { createWeFlowEnvelope } from '../src/services/messageContract.js'
 import { resolveHttpOptions } from './httpConfig.js'
 import { startHttpServer } from './http.js'
+import { canonicalToolName, exposeToolName, resolveToolSeparator } from './toolNaming.js'
 
 // ---- 微信公众号文章抓取 ----
 
@@ -193,6 +194,8 @@ export function buildServer(): Server {
     { name: 'weflow-mcp', version: '1.0.0' },
     { capabilities: { tools: {} } }
   )
+  // 工具名分隔符：默认 '.'（wechat.*）；严格客户端设 WEFLOW_MCP_TOOL_SEP=_ 用 wechat_*（issue #29）。
+  const toolSep = resolveToolSeparator(process.env)
 
   // **插件工具是动态的**：`plugin.<id>.<tool>` 由本机已启用的插件决定，没有插件时这一项为空，
   // 所以默认行为与加入插件机制前逐字相同。一个起不来的插件只会让它自己那几条消失，
@@ -204,8 +207,7 @@ export function buildServer(): Server {
     } catch {
       pluginTools = []
     }
-    return ({
-    tools: [
+    const tools = [
       {
         name: 'wechat.search_articles',
         description: '搜索知识库文章（可按关键词/主题/日期过滤）',
@@ -261,12 +263,13 @@ export function buildServer(): Server {
         description: tool.description,
         inputSchema: tool.inputSchema as any,
       })),
-    ],
-    })
+    ].map(tool => ({ ...tool, name: exposeToolName(tool.name, toolSep) }))
+    return { tools }
   })
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
-    const { name, arguments: args = {} } = request.params
+    const { name: requestedName, arguments: args = {} } = request.params
+    const name = canonicalToolName(requestedName, toolSep)
 
     try {
       switch (name) {

@@ -10,7 +10,7 @@ on disk the whole time, at
     msg/attach/<md5(会话)>/<YYYY-MM>/Img/<file_id>_t.dat      (缩略图)
 
 `file_id` is not an md5 of the image and does not appear in the message XML -
-it comes from `message_resource.db`, see `load_file_ids`.
+it is resolved from `message_resource.db` (see `export_chat_html.load_resource_media_map`).
 
 Container (V2, the only variant seen on 4.x):
 
@@ -74,49 +74,6 @@ def sniff(data):
         if data.startswith(magic):
             return mime
     return ''
-
-
-def load_file_ids(resource_db, master_key, talker):
-    """{(message_local_id, create_time): file_id} for one conversation.
-
-    `packed_info` is a small protobuf carrying the on-disk file id as a
-    32-character hex string; that string is not derivable from the message, so
-    the mapping has to come from this table.
-    """
-    import re
-    try:
-        from nt_keys import derive_db_key
-        from nt_common import connect_readonly
-    except ImportError:
-        return {}
-
-    if not resource_db or not os.path.isfile(resource_db) or not master_key:
-        return {}
-    try:
-        salt = open(resource_db, 'rb').read(16).hex()
-        key = derive_db_key(master_key, resource_db)
-        conn, cur = connect_readonly(resource_db, f"x'{key}{salt}'")
-        chat_id = None
-        for rowid, user_name in cur.execute('SELECT rowid, user_name FROM ChatName2Id'):
-            if user_name == talker:
-                chat_id = rowid
-                break
-        if chat_id is None:
-            conn.close()
-            return {}
-        out = {}
-        cur.execute('''SELECT message_local_id, message_create_time, packed_info
-                       FROM MessageResourceInfo WHERE chat_id = ?''', (chat_id,))
-        for lid, ts, packed in cur.fetchall():
-            if isinstance(packed, str):
-                packed = packed.encode('latin-1', 'ignore')
-            m = re.search(rb'[0-9a-f]{32}', packed or b'')
-            if m:
-                out[(lid, ts)] = m.group(0).decode()
-        conn.close()
-        return out
-    except Exception:
-        return {}
 
 
 def shrink(data, mime, max_side=720, quality=82):

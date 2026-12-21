@@ -41,7 +41,6 @@ IMPORT_TO_PACKAGE = {
 ALLOWED_UNDECLARED = {
     'faster_whisper': '语音转写，可选',
     'imageio_ffmpeg': '表情/视频抽帧，可选',
-    'nt_keys': '第三方 NT 密钥提取，可选',
     'pilk': '语音格式转换，可选',
     'psutil': '3.x 密钥提取辅助，可选',
     'pywxdump': '3.x 密钥提取，可选',

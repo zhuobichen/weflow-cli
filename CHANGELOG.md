@@ -18,6 +18,16 @@ purpose** - a hand-written "latest is X" is exactly the claim that goes stale he
 
 All notable user-facing changes are recorded here. This project follows [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- **MCP 工具名可选下划线形式（issue #29）。** 一些严格客户端（Gemini / Antigravity）要求工具名满足
+  `^[a-zA-Z0-9_-]+$`，`wechat.*` 的点号会让整组被禁用。给客户端配置加
+  `"env": { "WEFLOW_MCP_TOOL_SEP": "_" }`（或 `WEFLOW_MCP_TOOL_STYLE=underscore`）即可把同一批工具
+  暴露成 `wechat_*`，默认仍是 `wechat.*`；插件工具名不受影响。
+- **删除死代码 `wechat_image.load_file_ids`（issue #28）。** 它导入不存在的 `nt_keys` 模块、从未被任何
+  地方调用（实际的图片定位走 `export_chat_html.load_resource_media_map` + 扫盘），已删除并修正模块注释；
+  测试里 `nt_keys` 的「可选依赖」白名单条目一并移除。
+
 ## 1.35.0
 
 > 验证过的微信：**4.2.1.11**（`WECHAT_VERIFIED`）。本版新增专题空间（本地、不调模型）并修 `capture-passphrase` 的 sudo 重试；Linux 4.1.13.29 真机登录实测通过（20/20 库）。
