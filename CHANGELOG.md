@@ -18,7 +18,9 @@ purpose** - a hand-written "latest is X" is exactly the claim that goes stale he
 
 All notable user-facing changes are recorded here. This project follows [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 1.36.0
+
+> 验证过的微信：**4.2.1.11**（`WECHAT_VERIFIED`）。本版新增 MCP 单图按需读取（`wechat.read_image`）与 MCP 工具名下划线模式、删除死代码；不涉及新的微信版本验证，沿用上一版基线。
 
 - **MCP 新增 `wechat.read_image`：按会话 + 消息 `local_id` 或磁盘文件名里的 `file_id`（32 位十六进制）取一张聊天图片（issue #29 第 2 点）。** 直接以 MCP
   `image` 内容块返回（base64 + mimeType），不用再为看一张图去导出整段会话的 `--media --full-images`；
