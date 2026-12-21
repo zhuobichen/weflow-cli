@@ -51,7 +51,7 @@ BUILTIN_EMOJI_DIR = os.path.join(os.path.dirname(__file__), '..', 'resources', '
 # rather than hand-maintained: adding a PNG named after the face is enough.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _cli import emit  # noqa: E402  方向 4：统一信封（必须晚于 sys.path.insert）
-from _wxpaths import first_kvcomm_dir  # noqa: E402  （kvcomm 的平台差异见该模块注释）
+from _wxpaths import kvcomm_dirs  # noqa: E402  （kvcomm 的平台差异见该模块注释）
 try:
     import wechat_emoji
     BUILTIN_EMOJI_MAP = {f'[{name}]': name for name in wechat_emoji.IMAGE_FACES}
@@ -606,20 +606,16 @@ def resolve_v2_media_key(account_dir, own_wxid='', kvcomm_dir=''):
     """Derive and verify the local WeChat V2 image key without persisting it."""
     if not account_dir:
         return None
-    if not kvcomm_dir:
-        # 平台差异（Windows %APPDATA% / macOS 沙箱容器）由 _wxpaths 统一解析；
-        # 一个都不存在时返回空串，让下面的 listdir 走 OSError 分支（= 解不出来），
-        # 而不是拿一条相对路径去误判成"客户端换了算法"。
-        found = first_kvcomm_dir()
-        kvcomm_dir = str(found) if found else ''
-    try:
-        codes = sorted({
-            int(match.group(1))
-            for name in os.listdir(kvcomm_dir)
-            if (match := re.fullmatch(r'key_(\d+)_.+\.statistic', name, re.IGNORECASE))
-        })
-    except (OSError, ValueError):
-        return None
+    candidate_dirs = [str(kvcomm_dir)] if kvcomm_dir else [str(p) for p in kvcomm_dirs(only_existing=True)]
+    codes_set = set()
+    for d in candidate_dirs:
+        try:
+            for name in os.listdir(d):
+                if (match := re.fullmatch(r'key_(\d+)_.+\.statistic', name, re.IGNORECASE)):
+                    codes_set.add(int(match.group(1)))
+        except (OSError, ValueError):
+            continue
+    codes = sorted(codes_set)
     if not codes:
         return None
 
