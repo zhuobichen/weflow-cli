@@ -75,6 +75,24 @@ class ReadDocumentTest(unittest.TestCase):
         self.assertIn('正文', d['text'])
         self.assertNotIn('evil()', d['text'])
 
+    def test_html_without_bs4_still_strips_scripts(self):
+        # 回归：CI/发布物里不一定装了 BeautifulSoup；降级路径也必须整块去掉
+        # script/style/noscript，不能把脚本正文当正文（曾因正则写法转义出控制字符踩过）。
+        p = self.dir / 'fallback.html'
+        p.write_text('<html><script>evil()</script><style>.x{color:red}</style>'
+                     '<body><p>正文</p></body></html>', encoding='utf-8')
+        blocker = self.dir / 'bs4.py'
+        blocker.write_text('raise ImportError("bs4 blocked by test")\n', encoding='utf-8')
+        env = os.environ.copy()
+        env['PYTHONPATH'] = str(self.dir) + os.pathsep + env.get('PYTHONPATH', '')
+        r = subprocess.run([sys.executable, str(SCRIPT), '--path', str(p), '--json'],
+                           capture_output=True, timeout=60, env=env)
+        d = json.loads(r.stdout.decode('utf-8', 'replace'))
+        self.assertTrue(d['ok'], d.get('error'))
+        self.assertIn('正文', d['text'])
+        self.assertNotIn('evil()', d['text'])
+        self.assertNotIn('color:red', d['text'])
+
     def test_xls(self):
         try:
             import xlrd

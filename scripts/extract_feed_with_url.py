@@ -2,6 +2,8 @@
 # -*- coding: utf-8 -*-
 """从微信进程内存提取带 URL 的公众号文章（detailInfo.ContentUrl + showName/Digest）。
 
+已由 scripts/feed_memory.py（只读主进程内存 + 历史页多篇 + 本地留存）取代；本脚本保留供兼容/调试。
+
 数据形状（实测 2026-11-27，PID 2212 Weixin.exe）：
   {\\\"AppMsgId\\\":N,\\\"DateTime\\\":T,\\\"detailInfo\\\":{\\\"ContentUrl\\\":\\\"http://mp.weixin.qq.com/s?...\\\",
    \\\"Digest\\\":\\\"...\\\",...},\\\"showName\\\":\\\"公众号名\\\"}

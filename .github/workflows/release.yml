@@ -89,14 +89,26 @@ jobs:
           VERSION: ${{ steps.meta.outputs.version }}
         run: |
           if [ "$PUBLISH" = "true" ]; then
-            if curl -fsS --max-time 30 "https://registry.npmjs.org/weflow-cli/$VERSION" >/dev/null 2>&1; then
+            CODE=""
+            for attempt in 1 2 3; do
+              CODE=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 30 "https://registry.npmjs.org/weflow-cli/$VERSION" || true)
+              if [ "$CODE" = "200" ] || [ "$CODE" = "404" ]; then
+                break
+              fi
+              echo "registry check attempt $attempt for weflow-cli@$VERSION returned '$CODE'; retrying..."
+              sleep 5
+            done
+            if [ "$CODE" = "200" ]; then
               echo "weflow-cli@$VERSION already published; skipping npm publish (tag/release only)"
-            else
+            elif [ "$CODE" = "404" ]; then
               if [ -z "$NODE_AUTH_TOKEN" ]; then
                 echo "::error::NPM_TOKEN secret is required to publish"
                 exit 1
               fi
               npm publish --access public
+            else
+              echo "::error::registry check failed for weflow-cli@$VERSION (http: $CODE); refusing to publish without a definite 404"
+              exit 1
             fi
           else
             echo "dry-run: not publishing (push a v* tag, or workflow_dispatch with publish=true)"

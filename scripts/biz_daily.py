@@ -294,53 +294,43 @@ def browser_history_articles(date_str, tz, limit=300):
         return []
 
 
-def feed_memory_articles(date_str, tz, limit=500):
-    """从微信 4.2 的 WMPF 进程内存补读**信息流里的公众号文章**（M-05，见 VERSION_METHODS.md）。
+def feed_memory_articles(date_str, tz, limit=500, persist=True):
+    """从微信 4.2+ 主进程内存补读信息流文章，并合并本地留存（M-05，见 VERSION_METHODS.md）。
 
-    为什么需要：4.2 把订阅号从"会话"改成信息流，推送不再写 `biz_message_0.db`（D-140/D-144），
-    下滑加载的文章只在小程序内存里。实测 2026-11-27：本地库只有 5 篇服务号通知，
-    而内存里有 102 篇带完整 URL 的文章（标题/公众号/时间/链接全有）。
+    为什么需要：4.2 把订阅号从"会话"改成信息流，推送不再写 `biz_message_0.db`（D-140/D-144）。
+    实测 4.2.1.11：主进程内存里有最近同步的推送（2026-12-22 读到 115 篇/76 个号，当天 107 篇；
+    同时本地库只有 18 条服务号通知）。旧脚本只抓到 6 篇——主进程是未转义/不同转义层级的
+    `"sourceUsername":"gh_` 对象，旧的 AppEx 正则匹配不到。
 
     边界（务必读）：
       - **只读**（ReadProcessMemory），不注入、不改微信、不联网；
-      - 这是"信息流里加载过的"，不等于"当天全部推送"——取决于用户打开/滚动过多少；
-      - 只取 mp.weixin.qq.com 的 URL 与目标日期，失败一律返回空（补读不该让日报挂掉）；
-      - **不抓正文**：返回的 digest 可能为空，正文仍要联网抓（D-144，本地库没有正文）。
+      - 读取主进程内存 + 本地留存（默认 `~/.weflow-cli/feed-memory.json`，0600 明文；不要同步网盘/提交）；
+        本次读到的会并入留存，微信重启/内存回收后仍能拿到读到过的；
+      - 仍是"微信同步到内存/你打开滚动过的"，不等于服务端当天全部推送（要全量仍靠外部 RSS/OPML/articles-json）；
+      - 不抓正文：正文仍由日报流水线按 URL 联网抓（D-144，本地库没有正文）。
     """
     try:
-        from extract_feed_with_url import wx_pids, scan, parse
+        from feed_memory import collect_articles
         target = datetime.strptime(date_str, '%Y-%m-%d').date()
-        found = {}
-        for pid, name in wx_pids():
-            for data in scan(pid):
-                for a in parse([data]):
-                    ts = a.get('date_ts') or 0
-                    if not ts:
-                        continue
-                    when = datetime.fromtimestamp(ts, tz=tz)
-                    if when.date() != target:
-                        continue
-                    url = a.get('url', '')
-                    if url and url not in found:
-                        # 内存读出的标题可能混进 NUL/控制字符或跨对象碎片，清洗后再用
-                        a = dict(a)
-                        title = a.get('title', '') or ''
-                        # NUL 之后是内存里的下一个字段（二进制垃圾），先截断再过滤控制字符
-                        title = title.split('\x00')[0]
-                        title = ''.join(ch for ch in title if ord(ch) >= 32 and ch not in '\x7f')
-                        for marker in ('"},{"', '"VideoDuration"', '","VideoDuration', '","ori_content'):
-                            p = title.find(marker)
-                            if p > 0:
-                                title = title[:p]
-                        a['title'] = title.strip()
-                        found[url] = a
+        rows, _meta = collect_articles(persist=persist)
         out = []
-        for url, a in list(found.items())[:limit]:
-            ts = a['date_ts']
-            when = datetime.fromtimestamp(ts, tz=tz)
+        for a in rows:
+            ts = a.get('date_ts') or 0
+            if not ts:
+                continue
+            try:
+                when = datetime.fromtimestamp(ts, tz=tz)
+            except Exception:
+                continue
+            if when.date() != target:
+                continue
+            url = a.get('url') or ''
+            if not url:
+                continue
+            account = a.get('account') or a.get('username') or '(feed-memory)'
             out.append({
-                'account': a.get('account') or '(feed-memory)',
-                'account_name': a.get('account') or '信息流',
+                'account': account,
+                'account_name': account or '信息流',
                 'source_category': '',
                 'title': a.get('title') or url,
                 'digest': a.get('digest', ''),
@@ -350,7 +340,8 @@ def feed_memory_articles(date_str, tz, limit=500):
                 'time': when.strftime('%H:%M'),
                 'timestamp': ts,
             })
-        return out
+        out.sort(key=lambda x: x.get('timestamp') or 0, reverse=True)
+        return out[:limit]
     except Exception as exc:
         # **别静默**：这一段直接决定日报里「信息流」有没有内容；吞掉就是「看起来没有」而不是「读失败了」。
         print(f'[WARN] 信息流读取失败: {exc}', file=sys.stderr)
@@ -1519,8 +1510,10 @@ def main():
                         help='把客户端内嵌浏览器里当天打开过的公众号文章也纳入（4.x 订阅号是网页渲染的，'
                              '这些文章不写消息库）')
     parser.add_argument('--feed-memory', action='store_true',
-                        help='从微信 4.2 WMPF 进程内存补读**信息流里的公众号文章**（M-05）：这些"下滑加载"的文章'
-                             '不写消息库；只读内存、不抓正文。默认关——补读范围取决于用户滚动过多少')
+                        help='从微信 4.2+ 主进程内存补读**信息流里的公众号文章**（M-05）：只读内存、不抓正文，'
+                             '并并入本地留存 ~/.weflow-cli/feed-memory.json；默认关——范围取决于微信同步到内存/你滚动过多少')
+    parser.add_argument('--feed-memory-no-store', action='store_true',
+                        help='与 --feed-memory 配合：不读写本地留存，只用本次内存快照')
     parser.add_argument('--rss-feed', action='append', default=None, metavar='URL',
                         help='外部 RSS/Atom 订阅源（可重复）。微信 4.2.0.11 起绝大多数公众号推送不再落库，'
                              '这一项用标准订阅源补回缺口；只取 mp.weixin.qq.com 且按当天过滤')
@@ -1735,7 +1728,7 @@ def main():
     # 默认关——它补的范围取决于用户滚动/打开过多少，不该默认纳入日报。
     if getattr(args, 'feed_memory', False):
         try:
-            extra = feed_memory_articles(date_str, tz)
+            extra = feed_memory_articles(date_str, tz, persist=not getattr(args, 'feed_memory_no_store', False))
         except Exception:
             extra = []
         if extra:

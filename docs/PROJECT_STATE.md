@@ -629,6 +629,8 @@ few weeks. Each row is an index entry - the measurements and the reasoning live 
 
 **怎样才能验**：Closing the remaining gap needs either the network (login state + unofficial API — out of scope under `AGENTS.md`) or a standard feed. The latter now ships: `--rss-feed` / `output/rss-feeds.json` (D-143) ingests any RSS/Atom bridge, filtered to `mp.weixin.qq.com` and the target date.
 
+**2026-12-22 补记（4.2.1.11，M-05）**：`scripts/feed_memory.py` 改为只读主进程内存读取信息流（方法见 `docs/VERSION_METHODS.md` M-05），并展开历史页多篇；4.2.1.11 实测多次 **102–115 篇、约 73–76 个号**（当天 102–107 篇），同日本地库只有 18 条服务号通知；默认把读到的文章并入本地留存 `~/.weflow-cli/feed-memory.json`（0600 明文，只存标题/公众号/时间/URL/摘要，不含正文），另有 `--watch` 在滚动时合并。`biz_daily --feed-memory` 已改用新脚本。注意：留存从首次运行才开始积累，仍不等于服务端当天全量；要全量继续走 D-143 的 RSS/OPML/articles-json（`--feed-memory` 是 opt-in）。
+
 ### **合并转发**（appmsg 19 的 `recorditem`）在真实数据上的渲染
 
 **为什么这里没验**：**Probed 2026-11-22 the right way, and the answer is "not here".** Two earlier probes returned 0 and both were wrong tooling, not absent data: the body column is `message_content` (plus `compress_content`, zstd), and `local_type` is **64-bit** — quote is `57<<32|49 = 244813135921` (2108 rows on this machine), file is `6<<32|49`. That is why `local_type=10002` and `content LIKE '%refermsg%'` both found nothing. Quotes were then rendered from a real sample (it works; it also showed `displayname` is often the placeholder `.`). Forwards: the only `recorditem` hit is an **empty self-closing `<recorditem />`** inside a file appmsg, so there is still no real merged-forward sample here.

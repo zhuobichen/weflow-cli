@@ -6927,6 +6927,14 @@ ad-hoc 重签；只在 4.2.1 + Ventura(x86_64) 验证过。
 旧值不是合法 JSON 时退回只用新值（一条坏 JSON 不能把功能堵死）、新值为空时不动旧值。
 三处写入（`applyScannedKeys`、`dbkey --scan-macos --save`、`dbkey --scan --json --save`）统一走它。
 
+## D-237 Windows 信息流读取改为只读主进程内存 + 本地留存（M-05，2026-12-22）
+
+**背景**：4.2.1.11 实测 `biz_message_0.db` 只剩服务号/通知（近 10 天每天 10–25 行）；旧脚本从 AppEx 内存只得到 6 篇，而微信主进程内存里有同步到的信息流推送。
+
+**决定**：新增 `scripts/feed_memory.py`：复用仓库既有的只读主进程内存方法（M-03/M-04 的枚举兜底；方法目录见 `docs/VERSION_METHODS.md` M-05），不改微信、不注入、不联网、不操作界面；解析信息流推送与历史页多篇、按 URL 去重。默认并入本地留存 `~/.weflow-cli/feed-memory.json`（0600 明文；`WEFLOW_FEED_MEMORY_STORE` 可改路径，`--no-store` 不读不写，`--watch` 定时合并）。`biz_daily --feed-memory` 改用该脚本。4.2.1.11 实测多次 **102–115 篇、约 73–76 个号**（当天 102–107 篇），同日本地库只有 18 条服务号通知。
+
+**边界**：推送列表仍由微信联网现拉，能读到的是同步到内存/留存里的子集，**不宣称当天全量**；要全量继续走 `--rss-feed`/`--rss-opml`/`--articles-json`。本地留存是明文敏感缓存，不提交、不同步网盘；脚本不含真实数据。
+
 ## D-236 安装脚本 + tag 发布流水线 + 排障/提示词文档（P2-1/P2-3/P2-4，2026-12-22）
 
 **决定**：① 安装脚本只从 `https://registry.npmjs.org` 安装，先检查 Node ≥22.13 / Python ≥3.10，再 `npm install -g weflow-cli` → `weflow-cli setup --json` → `check --json`；支持 `--dry-run`；不下载/执行额外脚本。② `.github/workflows/release.yml`：`v*` tag 或手动 `workflow_dispatch`；要求 package/lock/server.json 版本与 tag 一致，跑文档命令面/TS/Python 测试/`npm pack --dry-run`；发布必须存在 `NPM_TOKEN` secret，dispatch 默认 dry-run；成功后 `gh release create`。③ `docs/COMPATIBILITY.md` 加风险矩阵并链到 SECURITY/FAQ，FAQ/SKILL 加统一排障顺序（`check --json` coverage → `check --report` → COMPATIBILITY → provider/daemon/MCP 检查），`docs/prompts.md` 提供 Agent 提示词示例；不扩写取钥/自动化细节，不做账号安全/兼容性保证。

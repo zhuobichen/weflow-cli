@@ -18,11 +18,25 @@ purpose** - a hand-written "latest is X" is exactly the claim that goes stale he
 
 All notable user-facing changes are recorded here. This project follows [Semantic Versioning](https://semver.org/).
 
+## 1.38.0
+
+> 验证过的微信：**4.2.1.11**（`WECHAT_VERIFIED`）。本版新增 Windows 4.2 订阅号信息流的内存读取与本地留存（M-05）；不涉及新的微信版本验证，沿用上一版基线。
+
+- **Windows 信息流读取补强（M-05）**：新增 `scripts/feed_memory.py`——只读主进程内存读取信息流（方法见 `docs/VERSION_METHODS.md` M-05），支持历史页同次群发多篇展开、按 URL 去重，`--date/--since/--name/--json/--out`；默认并入本地留存 `~/.weflow-cli/feed-memory.json`（0600 明文，只存标题/公众号/时间/URL/摘要，不含正文；`--no-store`/`--watch`；`WEFLOW_FEED_MEMORY_STORE` 可改路径）。`biz_daily --feed-memory` 改用新脚本（旧脚本保留兼容提示）；仍在 4.2.1.11 实测多次 **102–115 篇、约 73–76 个号**（同日本地库只有 18 条服务号通知）。只读、不注入、不联网、不操作界面；覆盖是同步/滚动到内存/留存里的子集，**不等于服务端当天全量**（全量仍靠 RSS/OPML/articles-json）。
+
+## 1.37.1
+
+> 验证过的微信：**4.2.1.11**（`WECHAT_VERIFIED`）。本版为 1.37.0 的发布后跟随修复（Linux CI/测试跨平台、HTML 无 BeautifulSoup 降级、docs/CACHE.md 入库与链接），不涉及新的微信版本验证，沿用上一版基线。
+
+- **跨平台 CI/测试修复（Linux 也绿）**：Linux runner 上暴露的一批既有平台假设已修正——`assistant-privilege` 用写死的 `D:\...` 路径（改为 tmpdir 工作区外路径）、`panel-launch` Electron 二进制名写死 `electron.exe`（按平台取 `electron.exe`/`electron`）、`setup-cli` 断言非 Windows substitutions=0（实际会说明省略 Windows 专用 pymem）、`dbkey_scan` 在非 Windows 跳过（依赖 `ctypes.WinDLL`）、`pay_bill` 在缺可选依赖 openpyxl 时跳过、`route_cards` 卡片测试改用合成 `build_cards`/`count_hits`（不再依赖本机微信库）。
+- **HTML 读取降级修正**：`scripts/read_document.py` 的 `read_html` 在无 BeautifulSoup（ImportError）时，先整块移除 `<script>/<style>/<noscript>` 再剥标签，避免脚本正文被当成文档正文。
+- **文档与发布链**：把被 `docs/README.md` 链接但未入库的 `docs/CACHE.md` 纳入版本库（`.gitignore` 白名单 `!docs/CACHE.md`），并修正其中指向不存在文件的链接（改为 COMMANDS.md/PROJECT_STATE.md）；`release.yml` 在 tag push 时若 npm 版本已存在则跳过 `npm publish`、仍创建 GitHub Release；`actions/*@v7` 的核实说明与 `ci.yml` major 对齐测试入库。
+
 ## 1.37.0
 
 > 验证过的微信：**4.2.1.11**（`WECHAT_VERIFIED`）。本版为生态调研改进（MCP 协议/附件/新消息、导出续传、可逆清理、HTTP API+SSE、daemon 预热、FTS5 增量索引、key provider、年度报告、安装/发布链）与文档/提示词，不涉及新的微信版本验证，沿用上一版基线。
 
-- **P2-1：安装器 + 发布流水线。** 新增 `scripts/install.sh`（macOS/Linux）与 `scripts/install.ps1`（Windows）：检查 Node ≥22.13 / Python ≥3.10，只从 `https://registry.npmjs.org` 执行 `npm install -g weflow-cli`，再跑 `weflow-cli setup --json` 与 `check --json`，打印 `mcp-config` 与 Skill 入口；支持 `--dry-run`；失败给平台修复建议。新增 `.github/workflows/release.yml`：`v*` tag 或手动 `workflow_dispatch` 触发，校验 package/lock/server.json 版本一致、README 命令面、TS/Python 测试与 `npm pack --dry-run`，`NPM_TOKEN` 存在才 `npm publish` 并 `gh release create`（dispatch 默认只校验/打包）。`docs/RELEASING.md` 同步。
+- **P2-1：安装器 + 发布流水线。** 新增 `scripts/install.sh`（macOS/Linux）与 `scripts/install.ps1`（Windows）：检查 Node ≥22.13 / Python ≥3.10，只从 `https://registry.npmjs.org` 执行 `npm install -g weflow-cli`，再跑 `weflow-cli setup --json` 与 `check --json`，打印 `mcp-config` 与 Skill 入口；支持 `--dry-run`；失败给平台修复建议。新增 `.github/workflows/release.yml`：`v*` tag 或手动 `workflow_dispatch` 触发，校验 package/lock/server.json 版本一致、README 命令面、TS/Python 测试与 `npm pack --dry-run`，`NPM_TOKEN` 存在才 `npm publish` 并 `gh release create`（dispatch 默认只校验/打包）；发布步骤先查 registry，版本已存在则跳过 `npm publish` 只建 Release（网络错误重试后仍不明确时拒绝盲目发布），`release-workflow` 测试钉住该行为与 actions major 对齐 `ci.yml`。`docs/RELEASING.md` 同步。
 - **P2-3/P2-4：兼容/风险文档 + Skill 化排障 + Agent 提示词。** `docs/COMPATIBILITY.md` 增加风险矩阵（取钥/provider、明文缓存、云端 AI、本地服务、写操作、版本变化）并链接 `SECURITY.md`/`FAQ.md`；`docs/FAQ.md` 增加「装不上/读不到数据先跑什么」排障顺序；`skills/weflow-cli/SKILL.md` 升 1.1.0 并加排障段；新增 `docs/prompts.md`（Agent 提示词示例）；README×2 加提示词示例与安装脚本入口。
 
 - **P2-2：年度报告产品化 + MCP。** `annual_report.py` 新增 `--format json|html`（JSON = 纯本地结构化统计，不写文件、不调用 AI）与 `--template classic|minimal|dark`（`scripts/data/annual_templates/` 主题样式）；改为扫描全部分片并报告 `skipped_shards`；统计字段新增 `active_days`、`longest_streak_days`、`night_owl_ratio`、`peak_day`/`peak_hour`/`peak_weekday`/`peak_month`、`monthly`、`heatmap`、`by_type`、`top_emojis`、`reply_latency`（自己的 sender id 找不到时为 null）、`top_chats`、`top_group_chats`；CLI `annual-report` 加 `--template`/`--report-format html|json`；**`--json` 的输出契约变更**：从旧的 `{success,action,year}` 摘要改为转发脚本的完整结构化统计 JSON（`schema:'weflow-annual-report/v1'`）；MCP 新增手写只读工具 `wechat.annual_report` 与提示词 `annual_report`（MCP 工具 47 = 35 派生 + 12 手写）。

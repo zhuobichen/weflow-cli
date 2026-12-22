@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""M-05 正式提取：从 Windows 微信 4.2 WMPF 进程内存抽公众号信息流文章列表。
+"""M-05 旧提取：从 Windows 微信 4.2 WMPF 进程内存抽公众号信息流文章列表（仅标题）。
+
+已由 scripts/feed_memory.py（只读主进程内存 + 历史页多篇 + 本地留存）取代；本脚本保留供兼容/调试。
 
 只读（ReadProcessMemory），不注入、不改微信、不联网。
 数据形状（实测 2026-11-27）：内存里是转义 JSON 数组，每篇：
