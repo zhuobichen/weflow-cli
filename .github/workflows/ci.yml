@@ -66,6 +66,12 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
+      # `check_readme_commands_test.py` 会跑 `node cli.cjs --help`，需要构建好的 dist/
+      # （cli.cjs 要 require('./dist/bin/weflow-cli.js')）。这个 job 以前没装 Node 依赖也没 build，
+      # 所以它在任何提交上都红；和 Release workflow 一样在 Python 测试前先 `npm ci && npm run build`。
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22.13'
       # 装测试真正 import 的那些。这份清单曾经是 "zstandard + pycryptodome" 两个, 并写着
       # "requirements.txt 其余部分对这两个测试文件都不是必需的" —— 那句话随用例增长过期了:
       # `backfill_articles_test` / `bonds_test` 现在 import sqlcipher3, `knowledge_line_scope_test`
@@ -74,6 +80,8 @@ jobs:
       # cryptography 是 requirements.txt 里的运行时依赖，wechat_emoticon 的用例要在
       # **干净子进程**里 import 它；CI 漏装会让那条用例报红（2026-11-01 实测）。
       - run: python -m pip install --quiet zstandard pycryptodome numpy sqlcipher3-binary cryptography
+      - run: npm ci
+      - run: npm run build
       - name: python tests
         # 与 node job 同一套路：**失败**与**跳过**都发成 annotation（日志本机读不到，annotation 能读）。
         # 跳过尤其要发：这一层有两个静默缺口叠在一起 —— `sqlcipher3-binary` 的 install 标着

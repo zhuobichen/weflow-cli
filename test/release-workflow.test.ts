@@ -121,3 +121,15 @@ test('P2-3/P2-4 文档：风险矩阵、排障顺序、SKILL、提示词示例�
   assert.match(read('docs/llms.txt'), /docs\/prompts\.md/)
   assert.ok(existsSync(join(root, 'docs', 'prompts.md')))
 })
+
+test('CI 的 python job 在 Python 测试前构建 dist（check_readme_commands_test 需要 cli.cjs 可运行）', () => {
+  const ci = read('.github/workflows/ci.yml').replace(/\r\n/g, '\n')
+  const start = ci.indexOf('\n  python:\n')
+  const end = ci.indexOf('\n  release-consistency:', start)
+  assert.ok(start >= 0 && end > start, '没找到 ci.yml 的 python job 边界')
+  const job = ci.slice(start, end)
+  assert.match(job, /actions\/setup-node@v7/)
+  assert.match(job, /npm ci/)
+  assert.match(job, /npm run build/)
+  assert.ok(job.indexOf('npm run build') < job.indexOf('python tests'), 'dist 必须在 python tests 之前构建')
+})
