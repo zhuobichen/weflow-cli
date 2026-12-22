@@ -20,6 +20,7 @@ try:
     from sqlcipher3 import dbapi2 as sqlcipher
 except ImportError:
     from _utils import sqlcipher_install_hint
+    from _cli import emit
     emit({"error": sqlcipher_install_hint()}, ensure_ascii=True)
     sys.exit(1)
 

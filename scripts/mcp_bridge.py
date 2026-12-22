@@ -19,6 +19,7 @@ from pathlib import Path
 try:
     from sqlcipher3 import dbapi2 as sqlcipher
 except ImportError:
+    from _cli import emit
     emit({"error": "请安装: pip install sqlcipher3"}, ensure_ascii=True)
     sys.exit(1)
 
