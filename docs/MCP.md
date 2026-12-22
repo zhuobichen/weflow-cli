@@ -84,10 +84,30 @@ tools as `wechat_*` instead - the tool table, arguments and behavior are unchang
 }
 ```
 
-`WEFLOW_MCP_TOOL_STYLE=underscore` is equivalent; the default stays `wechat.*`. Plugin tools
-(`plugin.<id>.<tool>`) are not renamed by this switch. The mapping is implemented in
-`mcp-server/toolNaming.ts` and pinned by `test/mcp-tool-naming.test.ts` (pure mapping plus a live
-stdio `tools/list` + call).
+`WEFLOW_MCP_TOOL_STYLE=underscore` is equivalent; the default stays `wechat.*`. You can also pass
+server flags `--tool-prefix <prefix>` and `--tool-sep <.|_>` (or set `WEFLOW_MCP_TOOL_PREFIX`); a
+prefix must match `[a-zA-Z0-9][a-zA-Z0-9_-]*`. Plugin tools (`plugin.<id>.<tool>`) are not renamed
+by this switch. The mapping is implemented in `mcp-server/toolNaming.ts` and pinned by
+`test/mcp-tool-naming.test.ts` (pure mapping plus a live stdio `tools/list` + call).
+
+## Resources, prompts and tool annotations
+
+- **Resources** (read-only documents generated under the output root):
+  - `weflow://vault/overview` - `output/wechat-vault/Wiki/00-Overview.md`
+  - `weflow://daily/latest` - the newest `output/biz-daily/<date>/README.md`
+  - resource template `weflow://daily/YYYY-MM-DD` - that day's daily report
+- **Prompts** (templates only; they do not call tools): `daily_brief`, `chat_brief`, `concept_lesson`,
+  `who_owes_reply`.
+- **Tool annotations** (MCP hints): every tool carries `readOnlyHint`, `destructiveHint`,
+  `idempotentHint` and `openWorldHint`. Local reads are `openWorldHint: false`; tools that send user
+  text to cloud models (`who_owes_reply`, `search_chats`, `search_semantic`, `draft_reply`) are
+  `openWorldHint: true`, and `search_knowledge` is `openWorldHint: true` as well because its
+  no-local-hit fallback queries dashscope when a key is configured; `export_chat` and `topic_scan`
+  write local files (`readOnlyHint: false`).
+- **Server instructions** summarise these boundaries on initialize.
+- **Entry points**: `weflow-mcp` (bin), `npx -y weflow-cli mcp` (same server), and `server.json`
+  (Official MCP Registry manifest). Agent-facing discovery files: `docs/llms.txt` and
+  `skills/weflow-cli/SKILL.md`.
 
 ## HTTP transport (opt-in)
 
@@ -161,7 +181,7 @@ client-local config that is not in version control.
 | `wechat.get_sns` | Moments: timeline, statistics, top posters, one post's comments/likes, or one post's media summary (counts and durations — **no local paths**). | Decrypted WeChat database |
 | `wechat.get_weread` | Read WeRead shelf, notebooks, or search books. | `wereadApiKey` config |
 | `wechat.get_todos` | List todos extracted from chat history. | `scripts/extract_todos.py`, Python |
-| `wechat.search_knowledge` | Fuzzy-search concept pages in the knowledge base. Searches **one of the two lines by default** (the article one); pass `line: "chat"` or `"all"` for the conversation line. | Vault Wiki output |
+| `wechat.search_knowledge` | Fuzzy-search concept pages in the knowledge base. Searches **one of the two lines by default** (the article one); pass `line: "chat"` or `"all"` for the conversation line. When nothing matches locally and a `dashscopeApiKey` is configured, it falls back to a cloud semantic search - the query word leaves the machine (no confirm gate). | Vault Wiki output, optional dashscope network |
 | `wechat.search_memory` | Search long-term assistant memory. | `~/.weflow-cli/assistant_memory.json` |
 | `wechat.search_messages` | Keyword search across **all** local chat history, with optional date range and conversation type; returns the conversation, time and matched snippet. Local only - nothing leaves the machine. | Decrypted WeChat FTS index |
 | `wechat.search_chats` | Find which conversation discussed something (literal words). | Decrypted WeChat database, **words leave the machine - `confirm: true` required** |

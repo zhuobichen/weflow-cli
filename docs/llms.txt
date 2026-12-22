@@ -1,0 +1,44 @@
+# weflow-cli
+
+> Local-first WeChat data toolkit: chat history query/export, official-account daily reports, personal knowledge base, topic spaces, and an in-WeChat assistant. MIT. CLI + MCP (40 tools). All data stays on the machine; only explicit "ask/assistant/MCP confirm" paths call cloud models.
+
+## Install & verify
+
+npm install -g weflow-cli
+weflow-cli setup
+weflow-cli check --json
+
+Node.js >= 22.13; Python 3.10+ is needed for the data workflows (`weflow-cli setup` creates a private venv in `~/.weflow-cli/venv`).
+
+## MCP server
+
+- Print client config: `weflow-cli mcp-config` (writes `.mcp.json` with `--output ... --yes`)
+- stdio: `npx -y weflow-mcp` (or `npx -y weflow-cli mcp`)
+- HTTP (opt-in, loopback + token): `weflow-mcp --http --token=<random>`
+- Strict clients (tool names must match `^[a-zA-Z0-9_-]+$`): set `WEFLOW_MCP_TOOL_SEP=_` or pass `--tool-prefix <prefix> --tool-sep <.|_>`
+- 40 tools, default prefix `wechat.`: list_sessions, get_messages, search_messages, export_messages, read_image, get_sns, get_stats, get_daily, get_daily_report, read_article, search_articles, search_knowledge, get_concept, get_concepts, search_semantic, who_owes_reply, draft_reply, list_topics, topic_scan, get_topic, ... (full table in docs/MCP.md)
+- Resources: `weflow://vault/overview`, `weflow://daily/latest`, `weflow://daily/YYYY-MM-DD`
+- Prompts: `daily_brief`, `chat_brief`, `concept_lesson`, `who_owes_reply`
+
+Tools that send user text to cloud models (`who_owes_reply`, `search_chats`, `search_semantic`, `draft_reply`) need `confirm: true`; otherwise they return a preview only.
+
+## Common CLI
+
+- `weflow-cli sessions --json` / `messages <talker> --json` / `search-messages -q "keyword" --json`
+- `weflow-cli export "联系人A" html` (json | txt | html | md | excel | csv; `--media`, `--zip`, `--password`, `--contract weflow-v1`)
+- `weflow-cli daily --no-ai` / `annual-report 2026` / `topic` / `wiki` / `vault`
+- `weflow-cli storage --json` (read-only disk inventory) / `weflow-cli check --json`
+- `weflow-cli ask "question"` / `weflow-cli agent` / `weflow-cli assistant` (in-WeChat assistant)
+
+## Agent skill
+
+- `skills/weflow-cli/SKILL.md` (Agent Skills format: `name` + `description` frontmatter)
+
+## Docs
+
+- README.md / README.en.md
+- docs/MCP.md — MCP tools, resources, prompts, HTTP boundary, strict-client naming
+- docs/COMMANDS.md — CLI command reference
+- docs/EXTENDING.md — how to add tools/commands/MCP tools and which guards to update
+- docs/DATA_CONTRACT.md — `weflow-message/v1`
+- server.json — Official MCP Registry manifest

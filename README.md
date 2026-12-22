@@ -24,6 +24,22 @@
 
 **[30 秒看懂](#30-秒看懂)** · **[三分钟上手](#三分钟上手)** · **[能力一览](#能力一览)** · **[文档](#文档)** · **[更新记录](./CHANGELOG.md)** · **[反馈问题](https://github.com/zhuobichen/weflow-cli/issues)** · **[与同类怎么选](#与同类工具怎么选)**
 
+## 把这段发给 Agent（两步接入）
+
+把下面这段发给能在本机运行命令的 Agent（Claude Code / Codex / Cursor 等）：
+
+```text
+请按 https://github.com/zhuobichen/weflow-cli 安装并验证 weflow-cli：
+npm i -g weflow-cli
+weflow-cli setup
+weflow-cli check --json
+weflow-cli mcp-config
+先只读验证：用 mcp-config 的配置连上 MCP，问我「我有几个会话」。
+不要读无关聊天内容，不要采集或导出密钥，也不要把 wxid / 路径写进公开内容。
+```
+
+Agent Skill 入口：[skills/weflow-cli/SKILL.md](./skills/weflow-cli/SKILL.md)；给 LLM 的速查索引：[docs/llms.txt](./docs/llms.txt)；MCP Registry 清单：[server.json](./server.json)。
+
 ---
 
 ## 30 秒看懂
@@ -164,9 +180,11 @@ weflow-cli sessions
 }
 ```
 
-**验证**：重启客户端后问一句「我有几个会话」——应返回本机真实的会话数（工具列表里能看到 `wechat.list_sessions` 等）。完整工具清单与权限边界见 [docs/MCP.md](./docs/MCP.md)。别把 command 写成 `npx -y weflow-cli`（无参数启动的是交互菜单，不是 MCP 服务）。
+**验证**：重启客户端后问一句「我有几个会话」——应返回本机真实的会话数（工具列表里能看到 `wechat.list_sessions` 等）。完整工具清单与权限边界见 [docs/MCP.md](./docs/MCP.md)。`npx -y weflow-mcp` 与 `npx -y weflow-cli mcp` 等价；别把 command 写成 `npx -y weflow-cli`（无参数启动的是交互菜单，不是 MCP 服务）。
 
 > 严格客户端（要求工具名只含字母、数字、下划线，如 Gemini / Antigravity）：配置里加 `"env": { "WEFLOW_MCP_TOOL_SEP": "_" }`，同一批工具会暴露成 `wechat_list_sessions` 这样的下划线形式（默认仍是 `wechat.list_sessions`）。
+>
+> 也可以用启动参数 `--tool-prefix <前缀> --tool-sep <.|_>`；服务还提供 Resources（`weflow://daily/latest`、`weflow://daily/YYYY-MM-DD`、`weflow://vault/overview`）、Prompts（`daily_brief` / `chat_brief` / `concept_lesson` / `who_owes_reply`）与工具 annotations（只读/联网提示），详见 [docs/MCP.md](./docs/MCP.md)。
 
 > **为什么用 Jev 做路由**：助手用一个只做判断、不生成文本的决策模型（Jev）决定"该不该查本机数据、查哪一种"，而不是让生成模型顺手猜。实测 17 问 **0 次路由到错误工具**、单次判断约 1.3s、任何不确定都安全回退（回退与不开时逐字节一致）。数字与边界见 [docs/AGENT.md「为什么用 Jev 做路由」](./docs/AGENT.md)。
 

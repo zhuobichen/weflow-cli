@@ -104,9 +104,12 @@ mode, and anything destructive is two-phase (`--dry-run` preview, then `--yes`).
 
 ## Recipe D - a new hand-written MCP tool
 
-Three places: the `ListTools` table in `mcp-server/index.ts`, a `case` in its `CallTool` switch, and the table in
-`docs/MCP.md`. `test/tool-registry.test.ts` compares the doc table against the actually-served set (hand-written +
-derived) and fails on a missing row, an extra row, or a duplicate - all three have happened or nearly happened.
+Four places: the `ListTools` table in `mcp-server/index.ts`, a `case` in its `CallTool` switch, the table in
+`docs/MCP.md`, and an entry in `mcp-server/toolAnnotations.ts` (read-only / open-world / local-write hints;
+`test/mcp-protocol.test.ts` fails when a served tool has none). `test/tool-registry.test.ts` compares the doc table
+against the actually-served set (hand-written + derived) and fails on a missing row, an extra row, or a duplicate -
+all three have happened or nearly happened. Resources / prompts live in `mcp-server/resources.ts` and
+`mcp-server/prompts.ts`; the server's initialize instructions are in `mcp-server/instructions.ts`.
 
 Prefer a **derived** tool (Recipe A) unless it needs something the assistant layer cannot provide. The hand-written
 list exists for tools with no assistant counterpart (article fetching, the versioned `weflow-message/v1` export).

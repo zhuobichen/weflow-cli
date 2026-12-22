@@ -35,7 +35,10 @@
     "CHANGELOG.md",
     "requirements*.txt",
     "LICENSE",
-    "deploy/**/*"
+    "deploy/**/*",
+    "server.json",
+    "docs/llms.txt",
+    "skills/"
   ],
   "keywords": [
     "wechat",

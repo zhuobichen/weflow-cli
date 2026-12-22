@@ -6508,6 +6508,18 @@ registerInsightCommands(program)
 
 registerDailyServerCommands(program)
 
+// ==================== MCP 服务入口（等价于 weflow-mcp bin） ====================
+// Official MCP Registry 的 npm 入口（`npx -y weflow-cli mcp`）与“一条命令起服务”用；
+// 与 mcp-entry.mjs 一样只调 startServer（stdio 默认；--http --token=… 走本机 HTTP）。
+program
+  .command('mcp')
+  .description('启动 MCP Server（默认 stdio；加 --http --token=<随机串> 走本机流式 HTTP）')
+  .allowUnknownOption(true)
+  .action(async () => {
+    const { startServer } = await import('../mcp-server/index.js')
+    await startServer()
+  })
+
 // ==================== Interactive Menu (no arguments) ====================
 program
   .command('mcp-config')

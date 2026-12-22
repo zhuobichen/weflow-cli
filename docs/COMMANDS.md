@@ -81,6 +81,7 @@
 | 终端里跟助手对话 | `weflow-cli agent "…"`（一次性）· `agent`（交互）· `--json --trace` · `--dry-run`（与微信共享记忆/场景，配额按进程独立；不需登录微信） |
 | 本机面板 | `weflow-cli panel`（悬浮窗；`--status` 只看状态，`--ask "…"` 在命令行里问） |
 | AI 编辑器集成 | `weflow-cli mcp-config` |
+| 启动 MCP Server（等价 `weflow-mcp`） | `weflow-cli mcp`（`--http --token=<随机串>` 走本机 HTTP） |
 | 助手评测 | `weflow-cli assistant eval --repeats N --json` |
 
 ## QQ 聊天导入

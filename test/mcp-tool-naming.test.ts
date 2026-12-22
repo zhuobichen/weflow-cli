@@ -8,7 +8,14 @@ import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { canonicalToolName, exposeToolName, resolveToolSeparator } from '../mcp-server/toolNaming.js'
+import {
+  canonicalToolName,
+  canonicalizeExposedToolName,
+  exposeCanonicalToolName,
+  exposeToolName,
+  resolveToolNaming,
+  resolveToolSeparator,
+} from '../mcp-server/toolNaming.js'
 
 test('resolveToolSeparator：默认点号；环境变量可切下划线', () => {
   assert.equal(resolveToolSeparator({}), '.')
@@ -52,6 +59,50 @@ test('live：WEFLOW_MCP_TOOL_SEP=_ 时工具名全部合规，调用也能路由
     assert.equal(names.some(n => n.startsWith('wechat.')), false, '下划线模式下不该再暴露点号名')
 
     const ok = await client.callTool({ name: 'wechat_list_themes', arguments: {} })
+    const text = String((ok.content[0] as { text?: string }).text || '')
+    assert.ok(text.length > 0 && !text.startsWith('(未知工具'), `调用应被路由：${text.slice(0, 60)}`)
+  } finally {
+    await client.close()
+  }
+})
+
+test('resolveToolNaming：CLI 旗标优先，前缀/分隔符合法性校验', () => {
+  assert.deepEqual(resolveToolNaming({}, []), { prefix: 'wechat', sep: '.' })
+  assert.deepEqual(resolveToolNaming({ WEFLOW_MCP_TOOL_SEP: '_' }, []), { prefix: 'wechat', sep: '_' })
+  assert.deepEqual(resolveToolNaming({ WEFLOW_MCP_TOOL_PREFIX: 'wx' }, []), { prefix: 'wx', sep: '.' })
+  assert.deepEqual(resolveToolNaming({ WEFLOW_MCP_TOOL_PREFIX: 'wx', WEFLOW_MCP_TOOL_SEP: '_' }, []), { prefix: 'wx', sep: '_' })
+  assert.deepEqual(resolveToolNaming({}, ['--tool-prefix', 'wx', '--tool-sep', '_']), { prefix: 'wx', sep: '_' })
+  assert.deepEqual(resolveToolNaming({ WEFLOW_MCP_TOOL_PREFIX: 'wx' }, ['--tool-prefix=wx2', '--tool-sep=underscore']), { prefix: 'wx2', sep: '_' })
+  assert.throws(() => resolveToolNaming({}, ['--tool-prefix', 'bad.prefix']), /前缀不合法/)
+  assert.throws(() => resolveToolNaming({}, ['--tool-sep', ';']), /--tool-sep/)
+  assert.throws(() => resolveToolNaming({}, ['--tool-prefix', '-bad']), /前缀不合法/)
+})
+
+test('exposeCanonicalToolName/canonicalizeExposedToolName：任意前缀往返，旧规范名也兼容', () => {
+  const naming = { prefix: 'wx', sep: '_' as const }
+  assert.equal(exposeCanonicalToolName('wechat.list_sessions', naming), 'wx_list_sessions')
+  assert.equal(canonicalizeExposedToolName('wx_list_sessions', naming), 'wechat.list_sessions')
+  assert.equal(canonicalizeExposedToolName('wechat.list_sessions', naming), 'wechat.list_sessions')
+  assert.equal(exposeCanonicalToolName('plugin.x.y', naming), 'plugin.x.y')
+  assert.equal(canonicalizeExposedToolName('plugin.x.y', naming), 'plugin.x.y')
+  assert.equal(exposeCanonicalToolName('wechat.list_sessions', { prefix: 'wechat', sep: '.' }), 'wechat.list_sessions')
+})
+
+test('live：--tool-prefix wx --tool-sep _ 时工具名与调用路由都按新前缀', { timeout: 20_000 }, async () => {
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: ['--import', 'tsx', join(process.cwd(), 'mcp-server', 'index.ts'), '--tool-prefix', 'wx', '--tool-sep', '_'],
+    stderr: 'pipe',
+  })
+  const client = new Client({ name: 'weflow-naming-prefix-test', version: '1.0.0' })
+  try {
+    await client.connect(transport)
+    const names = (await client.listTools()).tools.map(tool => tool.name)
+    assert.equal(names.includes('wx_list_sessions'), true)
+    assert.equal(names.includes('wx_search_articles'), true, '手写工具也应使用新前缀')
+    assert.equal(names.some(n => n.startsWith('wechat.')), false)
+    for (const n of names.filter(n => !n.startsWith('plugin.'))) assert.match(n, /^[a-zA-Z0-9_-]+$/)
+    const ok = await client.callTool({ name: 'wx_list_themes', arguments: {} })
     const text = String((ok.content[0] as { text?: string }).text || '')
     assert.ok(text.length > 0 && !text.startsWith('(未知工具'), `调用应被路由：${text.slice(0, 60)}`)
   } finally {

@@ -18,6 +18,15 @@ purpose** - a hand-written "latest is X" is exactly the claim that goes stale he
 
 All notable user-facing changes are recorded here. This project follows [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- **MCP 协议深度与 Agent 入口（生态调研 P0-1 / P0-2）。** 工具带 MCP `annotations`（只读/联网/写文件提示），
+  服务暴露 Resources（`weflow://vault/overview`、`weflow://daily/latest`、`weflow://daily/YYYY-MM-DD`）与 Prompts
+  （`daily_brief` / `chat_brief` / `concept_lesson` / `who_owes_reply`），`initialize` 带服务说明；严格客户端除
+  `WEFLOW_MCP_TOOL_SEP=_` 外还可用 `--tool-prefix` / `--tool-sep`。新增 `weflow-cli mcp` 入口、
+  `server.json`（Official MCP Registry 清单）、`docs/llms.txt`、`skills/weflow-cli/SKILL.md`，README 首屏加
+  「把这段发给 Agent」接入段。工具数不变（仍 40 个）。
+
 ## 1.36.0
 
 > 验证过的微信：**4.2.1.11**（`WECHAT_VERIFIED`）。本版新增 MCP 单图按需读取（`wechat.read_image`）与 MCP 工具名下划线模式、删除死代码；不涉及新的微信版本验证，沿用上一版基线。

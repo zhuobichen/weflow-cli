@@ -13,7 +13,12 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import {
   CallToolRequestSchema,
+  GetPromptRequestSchema,
+  ListPromptsRequestSchema,
+  ListResourcesRequestSchema,
+  ListResourceTemplatesRequestSchema,
   ListToolsRequestSchema,
+  ReadResourceRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js'
 import { readFileSync, readdirSync, existsSync, statSync } from 'fs'
 import { join } from 'path'
@@ -24,8 +29,20 @@ import { chatService } from '../src/services/chatService.js'
 import { createWeFlowEnvelope } from '../src/services/messageContract.js'
 import { resolveHttpOptions } from './httpConfig.js'
 import { startHttpServer } from './http.js'
-import { canonicalToolName, exposeToolName, resolveToolSeparator } from './toolNaming.js'
+import {
+  canonicalizeExposedToolName,
+  exposeCanonicalToolName,
+  resolveToolNaming,
+} from './toolNaming.js'
 import { readImageForMcp } from './readImageTool.js'
+import { annotationsForTool } from './toolAnnotations.js'
+import { MCP_SERVER_INSTRUCTIONS } from './instructions.js'
+import {
+  listResourceTemplates,
+  listStaticResources,
+  readStaticResource,
+} from './resources.js'
+import { getStaticPrompt, listStaticPrompts } from './prompts.js'
 
 // ---- 微信公众号文章抓取 ----
 
@@ -193,10 +210,13 @@ function searchArticles(args: Record<string, any>): string {
 export function buildServer(): Server {
   const server = new Server(
     { name: 'weflow-mcp', version: '1.0.0' },
-    { capabilities: { tools: {} } }
+    {
+      capabilities: { tools: {}, resources: {}, prompts: {} },
+      instructions: MCP_SERVER_INSTRUCTIONS,
+    }
   )
-  // 工具名分隔符：默认 '.'（wechat.*）；严格客户端设 WEFLOW_MCP_TOOL_SEP=_ 用 wechat_*（issue #29）。
-  const toolSep = resolveToolSeparator(process.env)
+  // 工具名风格：默认 wechat.*；严格客户端可用 --tool-prefix/--tool-sep 或 WEFLOW_MCP_TOOL_SEP（issue #29 / P0-1）。
+  const toolNaming = resolveToolNaming(process.env, process.argv.slice(2))
 
   // **插件工具是动态的**：`plugin.<id>.<tool>` 由本机已启用的插件决定，没有插件时这一项为空，
   // 所以默认行为与加入插件机制前逐字相同。一个起不来的插件只会让它自己那几条消失，
@@ -280,13 +300,20 @@ export function buildServer(): Server {
         description: tool.description,
         inputSchema: tool.inputSchema as any,
       })),
-    ].map(tool => ({ ...tool, name: exposeToolName(tool.name, toolSep) }))
+    ].map(tool => {
+      const annotations = annotationsForTool(tool.name)
+      return {
+        ...tool,
+        ...(annotations ? { annotations } : {}),
+        name: exposeCanonicalToolName(tool.name, toolNaming),
+      }
+    })
     return { tools }
   })
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const { name: requestedName, arguments: args = {} } = request.params
-    const name = canonicalToolName(requestedName, toolSep)
+    const name = canonicalizeExposedToolName(requestedName, toolNaming)
 
     try {
       switch (name) {
@@ -374,6 +401,32 @@ export function buildServer(): Server {
     } catch {
       return { content: [{ type: 'text', text: '工具执行失败，请检查输入、本地配置或运行状态' }] }
     }
+  })
+
+  // ---- Resources（只读文档入口；成品在 output 根下，不返回本机路径） ----
+  server.setRequestHandler(ListResourcesRequestSchema, async () => ({
+    resources: listStaticResources(),
+  }))
+
+  server.setRequestHandler(ListResourceTemplatesRequestSchema, async () => ({
+    resourceTemplates: listResourceTemplates(),
+  }))
+
+  server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
+    const uri = request.params.uri
+    return { contents: [readStaticResource(uri, OUTPUT_ROOT)] }
+  })
+
+  // ---- Prompts（提示词模板；只返回文本，不执行工具） ----
+  server.setRequestHandler(ListPromptsRequestSchema, async () => ({
+    prompts: listStaticPrompts(),
+  }))
+
+  server.setRequestHandler(GetPromptRequestSchema, async (request) => {
+    return getStaticPrompt(
+      request.params.name,
+      request.params.arguments as Record<string, string> | undefined,
+    )
   })
 
   return server

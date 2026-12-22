@@ -46,6 +46,7 @@ test('只绑回环，别的地址一律拒（并告诉你怎么远程）', () =>
   }
   assert.equal(resolveHttpOptions({}, ['--http', '--host=127.0.0.1', `--token=${TOKEN}`])?.host, '127.0.0.1')
   assert.equal(resolveHttpOptions({}, ['--http', `--token=${TOKEN}`])?.host, '127.0.0.1', '默认回环')
+  assert.equal(resolveHttpOptions({}, ['--http', '--token', TOKEN])?.token, TOKEN, '空格写法也认')
 })
 
 test('端口解析：默认值、显式值、0（让内核挑），以及一堆不合法的', () => {

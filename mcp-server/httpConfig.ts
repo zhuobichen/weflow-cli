@@ -41,8 +41,16 @@ export function httpModeRequested(env: Record<string, string | undefined>, argv:
 }
 
 function flagValue(argv: string[], name: string): string | undefined {
-  const hit = argv.find((a) => a.startsWith(`${name}=`))
-  return hit ? hit.slice(name.length + 1) : undefined
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]
+    if (arg === name) {
+      const next = argv[i + 1]
+      if (next !== undefined && !next.startsWith('--')) return next
+      return undefined
+    }
+    if (arg.startsWith(`${name}=`)) return arg.slice(name.length + 1)
+  }
+  return undefined
 }
 
 /**

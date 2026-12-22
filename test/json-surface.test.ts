@@ -29,6 +29,9 @@ const ALLOWED_WITHOUT_JSON: Record<string, string> = {
   // 机器路径是 `cache status --json`（它才报开关状态、目录、大小与文件清单）。
   enable: '只打印环境变量设置说明、不改状态；机器路径是 `cache status --json`',
   disable: '同上（`cache status --json` 才是机器可读的那一档）',
+  // `mcp` 是启动 MCP Server 的长驻进程（stdio / --http），不是查询命令：
+  // 机器接口是 MCP 协议本身（tools/list、tools/call），没有 JSON 版本的 stdout 结果。
+  mcp: '启动 MCP Server 的长驻进程（stdio/HTTP），机器接口是 MCP 协议本身，没有 --json 输出',
 }
 
 const SOURCE = join(process.cwd(), 'bin', 'weflow-cli.ts')

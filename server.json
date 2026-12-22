@@ -1,0 +1,27 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.zhuobichen/weflow-cli",
+  "title": "weflow-cli",
+  "description": "本地优先的微信数据工具：聊天记录查询导出、公众号日报与个人知识库（CLI + MCP）。",
+  "repository": {
+    "url": "https://github.com/zhuobichen/weflow-cli",
+    "source": "github"
+  },
+  "version": "1.36.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "weflow-cli",
+      "version": "1.36.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ]
+    }
+  ]
+}

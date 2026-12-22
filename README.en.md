@@ -24,6 +24,22 @@
 
 **[30-second overview](#30-second-overview)** · **[Quick start](#quick-start)** · **[What it does](#what-it-does)** · **[Docs](#documentation)** · **[Changelog](./CHANGELOG.md)** · **[Issues](https://github.com/zhuobichen/weflow-cli/issues)** · **[How it compares](#how-it-compares)**
 
+## Hand this to an agent (two steps)
+
+Send this to an agent that can run commands on this machine (Claude Code / Codex / Cursor):
+
+```text
+Install and verify weflow-cli from https://github.com/zhuobichen/weflow-cli:
+npm i -g weflow-cli
+weflow-cli setup
+weflow-cli check --json
+weflow-cli mcp-config
+Read-only check first: connect the MCP server using the mcp-config JSON and ask me "how many conversations do I have".
+Do not read unrelated chats, do not extract or export keys, and never paste wxid values or paths into public content.
+```
+
+Agent Skill: [skills/weflow-cli/SKILL.md](./skills/weflow-cli/SKILL.md) · Agent index: [docs/llms.txt](./docs/llms.txt) · MCP Registry manifest: [server.json](./server.json)
+
 ---
 
 ## 30-second overview
@@ -164,9 +180,11 @@ Grouped by what you want to do — jump to your own goal:
 }
 ```
 
-**Verify**: restart the client and ask "how many conversations do I have?" — it should return the real count (the tool list shows `wechat.list_sessions` and the rest). Full inventory and permission boundaries: [docs/MCP.md](./docs/MCP.md). Do not use `npx -y weflow-cli` as the command — with no arguments it starts the interactive menu, not the MCP server.
+**Verify**: restart the client and ask "how many conversations do I have?" — it should return the real count (the tool list shows `wechat.list_sessions` and the rest). Full inventory and permission boundaries: [docs/MCP.md](./docs/MCP.md). `npx -y weflow-mcp` and `npx -y weflow-cli mcp` are equivalent; do not use `npx -y weflow-cli` as the command — with no arguments it starts the interactive menu, not the MCP server.
 
 > Strict clients (tool names limited to letters, digits and underscores, e.g. Gemini / Antigravity): add `"env": { "WEFLOW_MCP_TOOL_SEP": "_" }` to the entry and the same tools are exposed as `wechat_list_sessions` (the default stays `wechat.list_sessions`).
+>
+> You can also pass `--tool-prefix <prefix> --tool-sep <.|_>`. The server also exposes Resources (`weflow://daily/latest`, `weflow://daily/YYYY-MM-DD`, `weflow://vault/overview`), Prompts (`daily_brief`, `chat_brief`, `concept_lesson`, `who_owes_reply`) and tool annotations (read-only / open-world hints); see [docs/MCP.md](./docs/MCP.md).
 
 > **Why Jev for routing**: the assistant uses a decision model (Jev) that **only judges, never generates text** to decide "does this need local data, and which kind" — instead of letting the generating model guess. Measured on 17 questions: **0 routed to a wrong tool**, ~1.3 s per decision, and every uncertain case falls back safely (byte-identical to having it off). Numbers and caveats in [docs/AGENT.md](./docs/AGENT.md) ("Why Jev for routing").
 
