@@ -27,7 +27,9 @@ test('找 Electron：包内优先，找不到全局再找一层', () => {
   const r = resolveElectronBinary({ packageRoot, localAppData, exists: none })
   assert.equal(r.found, null)
   assert.ok(r.candidates.length >= 2, '至少有包内与全局两个候选')
-  assert.match(r.candidates[0], /node_modules[\\/]electron[\\/]dist[\\/]electron\.exe$/)
+  // 二进制名按平台：Windows 是 electron.exe，其它平台是 electron（测试不应写死 Windows 名）
+  const electronName = process.platform === 'win32' ? 'electron\\.exe' : 'electron'
+  assert.match(r.candidates[0], new RegExp(`node_modules[\\\\/]electron[\\\\/]dist[\\\\/]${electronName}$`))
   assert.ok(r.candidates[0].startsWith(packageRoot), '第一个候选是包内')
 })
 
@@ -35,7 +37,8 @@ test('包内没有、全局有 → 用全局那个', () => {
   // 期望值必须**用 join 派生**，不能手写分隔符：第一版写的是
   // `'C:/Users/…/electron.exe'.replace(/\//g, '\\')`，在 Linux 上永远匹配不上（CI 抓到了）。
   const localAppData = join('C:', 'Users', 'u', 'AppData', 'Local')
-  const globalElectron = join(localAppData, 'npm', 'node_modules', 'electron', 'dist', 'electron.exe')
+  const globalElectron = join(localAppData, 'npm', 'node_modules', 'electron', 'dist',
+    process.platform === 'win32' ? 'electron.exe' : 'electron')
   const r = resolveElectronBinary({ packageRoot: join('C:', 'proj'), localAppData, exists: only(globalElectron) })
   assert.equal(r.found, globalElectron, `实际拿到 ${r.found}`)
 })

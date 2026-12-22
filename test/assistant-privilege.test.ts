@@ -27,7 +27,8 @@ test('L0：安全范围内可读可写', () => {
 })
 
 test('L0：工作区外一律拒绝（读也不行）', () => {
-  const outside = checkFileAccess('D:\\somewhere\\outside\\secret.txt', 0, cwd, false)
+  const outsidePath = join(tmpdir(), 'weflow-priv-outside-sentinel', 'secret.txt')
+  const outside = checkFileAccess(outsidePath, 0, cwd, false)
   assert.equal(outside.allowed, false)
   assert.match(outside.reason, /工作区外访问被拒/)
 })
@@ -43,7 +44,8 @@ test('L1：工作区外可读（只读）', () => {
 })
 
 test('L1：工作区外仍不能写（L2 白名单未启用）', () => {
-  const w = checkFileAccess('D:\\outside\\x.txt', 1, cwd, true)
+  const outsideWrite = join(tmpdir(), 'weflow-priv-outside-sentinel', 'x.txt')
+  const w = checkFileAccess(outsideWrite, 1, cwd, true)
   assert.equal(w.allowed, false)
   assert.match(w.reason, /L1 只读/)
 })

@@ -58,7 +58,10 @@ test('setup previews the plan without touching anything', () => {
       assert.equal(body.substitutions.length, 1)
     } else {
       assert.ok(body.packages.includes('sqlcipher3'))
-      assert.equal(body.substitutions.length, 0)
+      // 非 Windows 会省略 Windows 专用的 pymem，并在 substitutions 里说明
+      assert.ok(!body.packages.includes('pymem'))
+      assert.equal(body.substitutions.length, 1)
+      assert.match(String(body.substitutions[0]), /pymem/)
     }
   })
 })
