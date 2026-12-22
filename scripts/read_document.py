@@ -160,7 +160,7 @@ def read_html(path):
         import re
         # 没有 BeautifulSoup 时的降级：先整块去掉 script/style/noscript，再剥标签，
         # 否则脚本正文（如 evil()）会被当成正文留下来（Linux CI 实测）。
-        text = re.sub(r'<(script|style|noscript)[^>]*>.*?</>', ' ', text, flags=re.I | re.S)
+        text = re.sub(r'<(script|style|noscript)\b[^>]*>.*?</\1>', ' ', text, flags=re.I | re.S)
         return re.sub(r'<[^>]+>', ' ', text)
 
 
