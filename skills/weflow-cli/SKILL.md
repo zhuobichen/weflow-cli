@@ -1,7 +1,7 @@
 ---
 name: weflow-cli
 description: Use weflow-cli on this machine to query or export local WeChat chat history, read official-account daily reports and the personal knowledge base, and work with topic spaces. Prefer JSON output; read-only first; never publish wxid values, keys, or chat logs.
-version: 1.0.0
+version: 1.1.0
 triggers:
   - weflow-cli
   - 微信聊天记录
@@ -39,6 +39,14 @@ triggers:
 - 打印配置：`weflow-cli mcp-config`（或 `--output .mcp.json --yes` 写入）
 - 严格客户端（工具名不能用点号）：在客户端配置里加 `"env": { "WEFLOW_MCP_TOOL_SEP": "_" }`，或启动参数 `--tool-prefix wechat --tool-sep _`
 - 会把用户文字发给云端模型的工具（`who_owes_reply` / `search_chats` / `search_semantic` / `draft_reply`）需要用户确认后才传 `confirm: true`
+
+## 排障（按顺序）
+
+1. `weflow-cli check --json`：看 `runtime` / `dependencies` / `coverage`（`ready | missing_key | stale_key | incomplete_header | no_databases`）和 `wechatClient.compatibility.verdict`。
+2. 需要贴给 AI/Issue 时用 `weflow-cli check --report`（脱敏：不含路径 / wxid / 密钥）；对照 `docs/COMPATIBILITY.md`，不要对兼容性/账号安全做保证，也不要扩写取钥细节。
+3. 消息库缺密钥且用户配置了 `keyProviders`（默认关闭）：按 `check --json` 的提示让用户运行 `weflow-cli key-provider resolve --yes`（先打印再确认；密钥不回显）；不要向用户索要密钥。
+4. 本地 HTTP API 用 `weflow-cli serve --dry-run --token <≥24字符>` 预览；daemon 用 `weflow-cli daemon status --json`；MCP 用 `weflow-cli mcp-config`。
+5. 提示词示例与更多排障见 `docs/prompts.md` / `docs/FAQ.md`。
 
 ## 边界与礼仪
 

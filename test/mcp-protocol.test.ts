@@ -22,6 +22,13 @@ const HAND_WRITTEN = [
   'wechat.get_concept',
   'wechat.export_messages',
   'wechat.read_image',
+  'wechat.read_attachment',
+  'wechat.storage_overview',
+  'wechat.bonds',
+  'wechat.promises',
+  'wechat.leads',
+  'wechat.get_new_messages',
+  'wechat.annual_report',
 ]
 
 test('annotations：覆盖全部派生 + 手写工具，语义方向正确', () => {
@@ -111,7 +118,7 @@ test('live：instructions / annotations / Resources / Prompts', { timeout: 25_00
 
       const prompts = await client.listPrompts()
       const names = prompts.prompts.map(p => p.name)
-      for (const name of ['daily_brief', 'chat_brief', 'concept_lesson', 'who_owes_reply']) {
+      for (const name of ['daily_brief', 'chat_brief', 'concept_lesson', 'who_owes_reply', 'annual_report']) {
         assert.ok(names.includes(name), `缺 prompt: ${name}`)
       }
       const got = await client.getPrompt({ name: 'chat_brief', arguments: { contact: '示例群', since: '30d' } })

@@ -123,6 +123,8 @@ export interface ExportOptions {
 export interface DbKeyResult {
   success: boolean
   key?: string
+  salt?: string
+  providerId?: string
   error?: string
   logs?: string[]
 }

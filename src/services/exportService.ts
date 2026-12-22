@@ -1,5 +1,6 @@
 import { join, basename, dirname } from 'path'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs'
+import { createHash } from 'crypto'
 import { toCsv } from '../utils/csv.js'
 import { execFile } from 'child_process'
 import { promisify } from 'util'
@@ -11,6 +12,7 @@ import type { Message } from '../types.js'
 import { createWeFlowEnvelope } from './messageContract.js'
 import { parseLocalDateOrIso } from '../utils/dateRange.js'
 import { resolvePackageRoot } from '../utils/packageRoot.js'
+import { messageIdentity } from './syncService.js'
 
 export type ExportContract = 'raw' | 'weflow-v1'
 export interface ExportResult {
@@ -99,6 +101,95 @@ function mediaContent(m: { parsedContent?: unknown; rawContent?: unknown }, medi
   return `[图片: ${media.path}]`
 }
 
+/** JSONL 增量导出的检查点（`output/.checkpoints/<talker>_messages.jsonl.json`）。 */
+export interface JsonlCheckpoint {
+  schema: 'weflow-export-jsonl/v1'
+  talker: string
+  from?: number
+  to?: number
+  lastCreateTime: number
+  /** 最后时间边界上已经写过的 messageIdentity，续传时用它去重。 */
+  boundary: string[]
+  count: number
+  fileSha256: string
+}
+
+export interface JsonlOptions {
+  limit?: number
+  from?: number
+  to?: number
+  incremental?: boolean
+  append?: boolean
+  resume?: boolean
+  retryMedia?: boolean
+}
+
+export interface JsonlExportResult extends ExportResult {
+  appended?: number
+  total?: number
+  fileSha256?: string
+  retryMediaUpdated?: number
+}
+
+const JSONL_SOURCE = 'weflow-export-jsonl'
+
+export function jsonlCheckpointPath(outputDir: string, talker: string): string {
+  return join(outputDir, '.checkpoints', `${talker}_messages.jsonl.json`)
+}
+
+export function sha256File(path: string): string {
+  return createHash('sha256').update(readFileSync(path)).digest('hex')
+}
+
+function jsonlMessageLine(m: Message, media?: MediaRecord | null): string {
+  if (!media) return JSON.stringify(m)
+  const withMedia = media.kind === 'file'
+    ? { ...m, media: media.path, mediaKind: media.kind, mediaName: media.name }
+    : { ...m, media: media.path, mediaKind: media.kind }
+  return JSON.stringify(withMedia)
+}
+
+/** 续传时过滤掉检查点里已经写过的消息（按 messageIdentity；边界时间窗内去重）。 */
+export function filterIncrementalMessages(
+  messages: Message[],
+  talker: string,
+  checkpoint: Pick<JsonlCheckpoint, 'lastCreateTime' | 'boundary'>,
+): Message[] {
+  const seen = new Set(checkpoint.boundary || [])
+  return messages.filter((m) => {
+    if (m.createTime < checkpoint.lastCreateTime) return false
+    if (m.createTime === checkpoint.lastCreateTime) {
+      return !seen.has(messageIdentity(JSONL_SOURCE, talker, m))
+    }
+    return true
+  })
+}
+
+/** 用媒体清单给已有 JSONL 行补 media 字段（没有 media 的才补）；返回新文本与补了几行。 */
+export function fillJsonlMedia(
+  text: string,
+  manifest: Record<string, MediaRecord>,
+): { text: string; updated: number } {
+  if (!Object.keys(manifest).length) return { text, updated: 0 }
+  let updated = 0
+  const lines = text.split(/\r?\n/).map((line) => {
+    if (!line.trim()) return line
+    try {
+      const obj = JSON.parse(line) as Record<string, any>
+      if (!obj || typeof obj !== 'object' || obj.media) return line
+      const media = mediaFor(manifest, obj)
+      if (!media) return line
+      updated += 1
+      return JSON.stringify(media.kind === 'file'
+        ? { ...obj, media: media.path, mediaKind: media.kind, mediaName: media.name }
+        : { ...obj, media: media.path, mediaKind: media.kind })
+    } catch {
+      return line
+    }
+  })
+  return { text: lines.join('\n'), updated }
+}
+
 export class ExportService {
   async exportJson(talker: string, outputDir: string, limit = 0, from?: number, to?: number, contract: ExportContract = 'raw'): Promise<ExportResult> {
     try {
@@ -133,6 +224,111 @@ export class ExportService {
       return { success: true, path: filePath, count: messages.length }
     } catch {
       return { success: false, error: 'JSON 导出失败' }
+    }
+  }
+
+  /**
+   * JSONL 导出（生态调研 P0-5）：一行一条消息（与 raw json 的元素同形），支持
+   * `--incremental`（检查点）/`--resume`（从检查点续传）/`--append`（无检查点追加）/
+   * `--retry-media`（用媒体清单给已有行补 media）。
+   */
+  async exportJsonl(talker: string, outputDir: string, opts: JsonlOptions = {}): Promise<JsonlExportResult> {
+    try {
+      const dir = this.ensureOutputDir(outputDir)
+      const filePath = join(dir, `${talker}_messages.jsonl`)
+      const checkpointPath = jsonlCheckpointPath(dir, talker)
+      const limit = opts.limit ?? 0
+      const incremental = opts.incremental === true || opts.resume === true
+      if (incremental && limit > 0) {
+        return { success: false, error: '--incremental/--resume 不能与 --limit 一起用（会跳过检查点之后的中间消息）；请去掉 --limit，或改用普通导出' }
+      }
+      const exists = existsSync(filePath)
+      let checkpoint: JsonlCheckpoint | null = null
+
+      if (opts.resume) {
+        if (!existsSync(checkpointPath)) return { success: false, error: '没有可续传的检查点（先跑一次 --incremental）' }
+        if (!exists) return { success: false, error: '续传目标 .jsonl 不存在（检查点对应的文件已被删除）' }
+        try {
+          checkpoint = JSON.parse(readFileSync(checkpointPath, 'utf8')) as JsonlCheckpoint
+        } catch {
+          return { success: false, error: '检查点文件损坏，无法续传' }
+        }
+        if (!checkpoint || checkpoint.schema !== 'weflow-export-jsonl/v1' || checkpoint.talker !== talker) {
+          return { success: false, error: '检查点与本次导出不匹配（会话/版本），无法续传' }
+        }
+        if ((checkpoint.from ?? undefined) !== (opts.from ?? undefined) || (checkpoint.to ?? undefined) !== (opts.to ?? undefined)) {
+          return { success: false, error: '续传的 from/to 与检查点不一致；要改范围请重新导出（或删除检查点）' }
+        }
+        if (sha256File(filePath) !== checkpoint.fileSha256) {
+          return { success: false, error: '导出文件已被改动（sha256 与检查点不一致），无法续传' }
+        }
+      }
+      if (incremental && exists && !opts.resume) {
+        return { success: false, error: '目标 .jsonl 已存在：用 --resume 从检查点续传，或换输出目录/删除旧文件' }
+      }
+
+      const fetchFrom = checkpoint ? checkpoint.lastCreateTime : opts.from
+      const fetched = await chatService.getMessagesInRange(talker, limit, fetchFrom, opts.to)
+      const messages = checkpoint ? filterIncrementalMessages(fetched, talker, checkpoint) : fetched
+      const mediaMap = readMediaManifest(dir, talker)
+
+      if (messages.length === 0 && !checkpoint && !opts.retryMedia) {
+        return { success: false, error: '未找到消息' }
+      }
+
+      let text = exists && (opts.append || checkpoint || opts.retryMedia) ? readFileSync(filePath, 'utf8') : ''
+      let appended = 0
+      if (messages.length) {
+        const lines = messages.map(m => jsonlMessageLine(m, mediaFor(mediaMap, m))).filter(Boolean)
+        if (text && !text.endsWith('\n')) text += '\n'
+        text += lines.join('\n') + '\n'
+        appended = messages.length
+      }
+      if (!text) return { success: false, error: '未找到消息' }
+
+      let retryMediaUpdated = 0
+      if (opts.retryMedia) {
+        const filled = fillJsonlMedia(text, mediaMap)
+        if (filled.updated > 0) {
+          text = filled.text
+          retryMediaUpdated = filled.updated
+        }
+      }
+      const tmpPath = filePath + '.tmp'
+      writeFileSync(tmpPath, text, 'utf8')
+      renameSync(tmpPath, filePath)
+
+      const digest = sha256File(filePath)
+      let total = 0
+      if (incremental) {
+        const prevCount = checkpoint?.count ?? 0
+        total = prevCount + appended
+        const prevBoundary = checkpoint?.boundary || []
+        const prevLast = checkpoint?.lastCreateTime ?? 0
+        let lastCreateTime = messages.reduce((acc, m) => Math.max(acc, m.createTime), prevLast)
+        const newBoundary = messages
+          .filter(m => m.createTime === lastCreateTime)
+          .map(m => messageIdentity(JSONL_SOURCE, talker, m))
+        const keepPrevBoundary = prevLast === lastCreateTime ? prevBoundary : []
+        const boundary = [...new Set([...keepPrevBoundary, ...newBoundary])]
+        const next: JsonlCheckpoint = {
+          schema: 'weflow-export-jsonl/v1', talker,
+          ...(opts.from !== undefined ? { from: opts.from } : {}),
+          ...(opts.to !== undefined ? { to: opts.to } : {}),
+          lastCreateTime, boundary, count: total, fileSha256: digest,
+        }
+        mkdirSync(join(dir, '.checkpoints'), { recursive: true })
+        const ctmp = checkpointPath + '.tmp'
+        writeFileSync(ctmp, JSON.stringify(next, null, 2), 'utf8')
+        renameSync(ctmp, checkpointPath)
+      }
+      return {
+        success: true, path: filePath, count: appended,
+        ...(incremental ? { appended, total, fileSha256: digest } : {}),
+        ...(opts.retryMedia ? { retryMediaUpdated } : {}),
+      }
+    } catch (error: any) {
+      return { success: false, error: `JSONL 导出失败${error?.message ? `: ${String(error.message).slice(0, 120)}` : ''}` }
     }
   }
 

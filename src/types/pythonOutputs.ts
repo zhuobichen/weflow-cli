@@ -41,6 +41,14 @@ export interface SearchMessagesCoverage {
   percent: number | null
   note: string
   sampledAt?: string
+  index?: {
+    mode?: string
+    built?: boolean
+    stale?: boolean
+    rows?: number | null
+    updatedAt?: string
+    skippedShards?: Array<{ name?: string; reason?: string }>
+  }
 }
 
 export interface SearchMessagesResult {

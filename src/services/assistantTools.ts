@@ -291,8 +291,15 @@ export function searchCoverageNote(cov: SearchMessagesCoverage | undefined): str
   const media = String(cov.note || '').includes('补充索引')
     ? ''
     : '：纯媒体消息（图片/语音/视频/文件）不在微信全文索引里'
-  return `索引覆盖 ${cov.indexed ?? 0}/${cov.total} 条消息（${cov.percent}%）${media}；`
+  const base = `索引覆盖 ${cov.indexed ?? 0}/${cov.total} 条消息（${cov.percent}%）${media}；`
     + '这是全库索引覆盖率，不是本次查询的召回率——未命中不能证明这件事没有发生。'
+  const idx = cov.index
+  if (!idx) return base
+  const skipped = Array.isArray(idx.skippedShards) ? idx.skippedShards.length : 0
+  const state = idx.built && !idx.stale ? '生效' : (idx.built ? '已过期' : '未建立')
+  return `${base} 本地补充索引（${idx.mode || 'fts5'}）：${state}，${idx.rows ?? 0} 条`
+    + (idx.updatedAt ? `，更新于 ${idx.updatedAt}` : '')
+    + (skipped ? `，跳过 ${skipped} 个分片` : '') + '。'
 }
 
 export function resolveUniqueTalker(name: string, sessions: TalkerCandidate[]): string {

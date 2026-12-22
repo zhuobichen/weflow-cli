@@ -81,6 +81,9 @@ scripts/regen_wsl_keys.mjs
 !docs/OPTIMIZATION_AUDIT.md
 !docs/POSITIONING.md
 !docs/COMMANDS.md
+!docs/COMPATIBILITY.md
+!docs/prompts.md
+!docs/HTTP_API.md
 !docs/FAQ.md
 !docs/DEEPSEEK_V4_FLASH施工文档.md
 !docs/JEV应用施工文档.md

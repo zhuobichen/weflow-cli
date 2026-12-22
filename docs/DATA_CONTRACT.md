@@ -50,6 +50,61 @@ Until a stable cursor is available, a downstream reader can use an overlapping t
 
 This is a best-effort synchronization recipe. It must not treat a timestamp as a globally unique message identifier, and it must retain the previous checkpoint if the export fails.
 
+## JSONL Export and Resume (P0-5)
+
+`weflow-cli export <talker> jsonl` writes `<talker>_messages.jsonl` — one message object per line
+(the same element shape as `raw` JSON — with optional `media`, `mediaKind`, `mediaName` when the
+media manifest exists; `--media` runs the extractor first, `--retry-media` fills missing media
+fields in already-written lines from `<talker>_assets/manifest.json`).
+
+Incremental mode keeps a checkpoint at `<output>/.checkpoints/<talker>_messages.jsonl.json`:
+
+```json
+{
+  "schema": "weflow-export-jsonl/v1",
+  "talker": "wxid_example",
+  "from": 1700000000,
+  "to": 1700086400,
+  "lastCreateTime": 1700050000,
+  "boundary": ["weflow-export-jsonl|wxid_example|s:12345"],
+  "count": 200,
+  "fileSha256": "..."
+}
+```
+
+- `--incremental`: first run writes the `.jsonl` and the checkpoint. If the target already exists it
+  refuses; continue with `--resume` (or use another output dir / remove the old file).
+- `--resume`: requires the checkpoint and file; verifies `talker`, `from`/`to` and the file's sha256;
+  fetches from `lastCreateTime` and de-duplicates messages on that boundary by `messageIdentity`
+  (`syncService.ts`), then appends and atomically rewrites the checkpoint.
+- `--append`: append fetched lines to an existing file without using a checkpoint (no de-dupe; repeating the same range duplicates rows).
+- `--incremental` / `--resume` refuse `--limit > 0` (the fetch returns newest-first; a limit would skip messages between the checkpoint and the newest page and leave a permanent hole).
+- `--contract` is only meaningful for `json`; `jsonl` always writes raw message objects (CLI rejects `--contract` on jsonl).
+- The checkpoint file name/field carries the talker (usually the wxid); it lives under `<output>/.checkpoints/` — do not share that directory publicly.
+- De-duplication uses `messageIdentity` (`serverId`, falling back to `localId+createTime`); a cross-shard collision needs the same localId and the same second without a serverId (rare, same limitation as sync).
+- No guarantee is implied that the export is complete (`limit`, unreadable shards and missing media
+  are still possible); the checkpoint only captures what was written.
+
+## New Messages Cursor (P1-4)
+
+`weflow-cli new-messages` and MCP `wechat.get_new_messages` return `cursor { since, boundary }`
+(`since` is a seconds timestamp, inclusive). Pass the cursor back verbatim to continue without
+duplicates or holes:
+
+- Messages at `since` whose `messageIdentity` is in `boundary` are skipped; `boundary` is the set of
+  emitted identities at the last delivered timestamp. When `limit` cuts the result, the cursor only
+  advances to the last **delivered** message and `coverage.limitReached` is set.
+- An empty window keeps the cursor unchanged (it does **not** advance to `now`), so a message that
+  becomes visible later with an earlier `createTime` is still returned next time.
+- Cross-conversation mode scans the latest `--sessions` (default 200) sessions from `listSessions`,
+  skips sessions whose `lastTimestamp < since` (assumption: the session table timestamp is current),
+  and reports `coverage.sessionsLimitReached` when the session list may be truncated.
+- The cursor is **mode-specific**: do not reuse a cursor from cross-conversation mode with a
+  `contact`-scoped call (boundary identities include the talker).
+- Deduplication uses `messageIdentity` (`serverId`, falling back to `localId+createTime`; the same
+  cross-shard collision caveat as sync). Message bodies strip the group sender wxid/room prefix and
+  redact embedded wxid-like tokens; contact labels never expose wxid values.
+
 ## Versioning and Deprecation
 
 Rules downstream can rely on (the same rules are stated for integrators in

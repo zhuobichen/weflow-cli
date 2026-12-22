@@ -24,9 +24,9 @@ import { TOOL_DEFS, MCP_TOOL_DEFS } from '../src/services/assistantTools.js'
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const read = (name: string) => readFileSync(join(ROOT, name), 'utf8')
 
-// 手写 wechat.* 工具数：tool-registry.test.ts 断言 handWritten.length === 5。
+// 手写 wechat.* 工具数：tool-registry.test.ts 断言 handWritten.length === 12。
 // 那几条工具没有助手 counterpart，不在 MCP_TOOL_DEFS 里，但确实经 MCP 服务。
-const HAND_WRITTEN = 5
+const HAND_WRITTEN = 12
 const SERVED = MCP_TOOL_DEFS.length + HAND_WRITTEN
 
 function claim(text: string, re: RegExp, what: string): number {

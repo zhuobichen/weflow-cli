@@ -46,6 +46,13 @@ const ANNOTATIONS: Record<string, ToolAnnotations> = {
   export_messages: LOCAL_READ,
   // 只读本机微信库；返回 image content block；内部缓存写到 output/.cache，不改用户数据
   read_image: LOCAL_READ,
+  read_attachment: LOCAL_READ,
+  storage_overview: LOCAL_READ,
+  bonds: LOCAL_READ,
+  promises: LOCAL_READ,
+  leads: LOCAL_READ,
+  get_new_messages: LOCAL_READ,
+  annual_report: LOCAL_READ,
 
   // ---- 派生自 assistant 工具表（MCP_TOOL_DEFS）的本地只读 ----
   list_sessions: LOCAL_READ,

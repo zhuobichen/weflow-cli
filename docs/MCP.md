@@ -98,6 +98,7 @@ by this switch. The mapping is implemented in `mcp-server/toolNaming.ts` and pin
   - resource template `weflow://daily/YYYY-MM-DD` - that day's daily report
 - **Prompts** (templates only; they do not call tools): `daily_brief`, `chat_brief`, `concept_lesson`,
   `who_owes_reply`.
+- **Tool output redaction**: `wechat.storage_overview` strips `accountDir` and raw `wxid` values; `wechat.bonds` / `promises` / `leads` redact wxid-like strings to `[redacted]` in their JSON output.
 - **Tool annotations** (MCP hints): every tool carries `readOnlyHint`, `destructiveHint`,
   `idempotentHint` and `openWorldHint`. Local reads are `openWorldHint: false`; tools that send user
   text to cloud models (`who_owes_reply`, `search_chats`, `search_semantic`, `draft_reply`) are
@@ -132,6 +133,10 @@ Four boundaries, enforced in `mcp-server/httpConfig.ts` and `mcp-server/http.ts`
 | **A token is required, and there is no default** | A silently generated token looks configured. Without one the server refuses to start (exit 1) and tells you how to make one. |
 | **Loopback only** (`127.0.0.1` / `localhost` / `::1`) | `0.0.0.0` is rejected on purpose. For another machine use a tunnel (`ssh -L 8790:127.0.0.1:8790 <host>`) or your own reverse proxy in front of it - widening the bind is not something this command should do for you. |
 | **DNS-rebinding protection on** | The SDK defaults it to `false`. The realistic attack on a loopback server is a web page you happen to visit reaching `127.0.0.1`, so the `Host` header must match and any `Origin` must be allowlisted. |
+
+On startup (stdio or HTTP), the server kicks off a **background pre-warm** of the local daemon (`scripts/daemon_server.py`; only the read-only `read_image.py` script, reusing the media-index cache in memory; no plaintext database). Disable with `WEFLOW_DAEMON=0` or `WEFLOW_WARMUP=0`; inspect/stop with `weflow-cli daemon status|stop`.
+
+A **separate** read-only HTTP API with JSON endpoints and an SSE new-message stream is available via `weflow-cli serve` (default `127.0.0.1:8791`, token + loopback + Host/Origin allow-list, same boundary rules); see [HTTP_API.md](./HTTP_API.md).
 
 Port defaults to 8790 (`--http=9100`, `--port=`, or `WEFLOW_MCP_HTTP_PORT`); `--http=0` lets the OS pick one, which
 is what the tests do. Requests are stateless - one server per request, no session state to leak between clients -
@@ -170,6 +175,13 @@ client-local config that is not in version control.
 | `wechat.fetch_article` | Fetch and convert a public WeChat article. | Network access |
 | `wechat.search_public` | Search public WeChat articles. | Network access |
 | `wechat.read_image` | Read **one** chat image by conversation + message `local_id`, or by the on-disk `file_id` (32 hex) found in that conversation's attach files, and return it as an MCP `image` content block (no whole-conversation `--media` export). Local only; `local_id` and `file_id` are mutually exclusive; `file_id` accepts bare 32-hex or a filename/path carrying it (`<hex>.dat` / `<hex>_t.dat`). Optional `verify: true` (with `file_id` only, default off) first checks that some image message of that conversation references the file id via its content md5 or `message_resource.db` mapping. When it cannot, it explains why (no local copy, no image message references it, a file found but undecodable, vs the client not running). | Decrypted WeChat database |
+| `wechat.read_attachment` | Read **one** attachment of a message by conversation + `local_id` (or `file_id` / attachment md5): images return an MCP `image` block, voices return an `audio` block (SILK decoded to 16 kHz WAV, needs `pilk`), files/videos return an MCP embedded resource (blob, max 8 MiB). Local only; with `file_id`, files/videos are only returned when some message of **that conversation** references the md5 (verified against message content / appmsg / resource map), otherwise a clear reason is returned. | Decrypted WeChat database / `hardlink.db` |
+| `wechat.storage_overview` | Read-only disk usage inventory of the WeChat data directory (`weflow-storage/v1` JSON; `accountDir` is stripped). | WeChat data directory (file stats) |
+| `wechat.bonds` | Relationship temperature: who is cooling / heating up / WeChat-only (local, no network, no model). | Decrypted WeChat database |
+| `wechat.promises` | Promise ledger: what the user said they would do and later evidence (rule-based, local). | Decrypted WeChat database |
+| `wechat.leads` | Lead radar: quote/procurement/partnership signals with source quotes (rule-based, local). | Decrypted WeChat database |
+| `wechat.get_new_messages` | New messages across conversations for a time window (`since` = `30m/1h/24h/7d` or `YYYY-MM-DD`, optional `contact`, `limit`); returns a resumable `cursor { since, boundary }` (pass it back to avoid duplicates/holes; the cursor is mode-specific — don't mix cross-conversation and `contact`-scoped cursors). Local only; contact names are display names and group-message bodies strip/redact sender wxid tokens (wxid-like values become `[redacted]`). Empty windows leave the cursor unchanged (no advance to now), so late-visible messages are not lost. | Decrypted WeChat database |
+| `wechat.annual_report` | Structured stats for a year (default current): active/streak days, night-owl ratio, peak day/hour/weekday/month, monthly/hourly/heatmap, message types, top emojis, reply latency (null when the self sender id is unknown), top chats/groups, skipped shards. Local only, no AI, no files. | Decrypted WeChat database / `biz-daily` |
 | `wechat.list_sessions` | List recent chat sessions with last-message snippets. | Decrypted WeChat database |
 | `wechat.get_messages` | Read recent messages with one contact. | Decrypted WeChat database |
 | `wechat.search_favorites` | Search WeChat favorites (official-account articles, notes, links). | Decrypted WeChat database |

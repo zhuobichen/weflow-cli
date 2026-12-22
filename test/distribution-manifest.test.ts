@@ -64,7 +64,7 @@ test('docs/llms.txt：给 LLM 的索引覆盖安装/MCP/工具数/Skill', () => 
   assert.match(text, /npm install -g weflow-cli/)
   assert.match(text, /weflow-cli mcp-config/)
   assert.match(text, /weflow-mcp/)
-  assert.match(text, /40 tools/)
+  assert.match(text, /47 tools/)
   assert.match(text, /skills\/weflow-cli\/SKILL\.md/)
   assert.match(text, /server\.json/)
 })

@@ -18,7 +18,33 @@ purpose** - a hand-written "latest is X" is exactly the claim that goes stale he
 
 All notable user-facing changes are recorded here. This project follows [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 1.37.0
+
+> 验证过的微信：**4.2.1.11**（`WECHAT_VERIFIED`）。本版为生态调研改进（MCP 协议/附件/新消息、导出续传、可逆清理、HTTP API+SSE、daemon 预热、FTS5 增量索引、key provider、年度报告、安装/发布链）与文档/提示词，不涉及新的微信版本验证，沿用上一版基线。
+
+- **P2-1：安装器 + 发布流水线。** 新增 `scripts/install.sh`（macOS/Linux）与 `scripts/install.ps1`（Windows）：检查 Node ≥22.13 / Python ≥3.10，只从 `https://registry.npmjs.org` 执行 `npm install -g weflow-cli`，再跑 `weflow-cli setup --json` 与 `check --json`，打印 `mcp-config` 与 Skill 入口；支持 `--dry-run`；失败给平台修复建议。新增 `.github/workflows/release.yml`：`v*` tag 或手动 `workflow_dispatch` 触发，校验 package/lock/server.json 版本一致、README 命令面、TS/Python 测试与 `npm pack --dry-run`，`NPM_TOKEN` 存在才 `npm publish` 并 `gh release create`（dispatch 默认只校验/打包）。`docs/RELEASING.md` 同步。
+- **P2-3/P2-4：兼容/风险文档 + Skill 化排障 + Agent 提示词。** `docs/COMPATIBILITY.md` 增加风险矩阵（取钥/provider、明文缓存、云端 AI、本地服务、写操作、版本变化）并链接 `SECURITY.md`/`FAQ.md`；`docs/FAQ.md` 增加「装不上/读不到数据先跑什么」排障顺序；`skills/weflow-cli/SKILL.md` 升 1.1.0 并加排障段；新增 `docs/prompts.md`（Agent 提示词示例）；README×2 加提示词示例与安装脚本入口。
+
+- **P2-2：年度报告产品化 + MCP。** `annual_report.py` 新增 `--format json|html`（JSON = 纯本地结构化统计，不写文件、不调用 AI）与 `--template classic|minimal|dark`（`scripts/data/annual_templates/` 主题样式）；改为扫描全部分片并报告 `skipped_shards`；统计字段新增 `active_days`、`longest_streak_days`、`night_owl_ratio`、`peak_day`/`peak_hour`/`peak_weekday`/`peak_month`、`monthly`、`heatmap`、`by_type`、`top_emojis`、`reply_latency`（自己的 sender id 找不到时为 null）、`top_chats`、`top_group_chats`；CLI `annual-report` 加 `--template`/`--report-format html|json`；**`--json` 的输出契约变更**：从旧的 `{success,action,year}` 摘要改为转发脚本的完整结构化统计 JSON（`schema:'weflow-annual-report/v1'`）；MCP 新增手写只读工具 `wechat.annual_report` 与提示词 `annual_report`（MCP 工具 47 = 35 派生 + 12 手写）。
+
+- **P1-5：取钥 provider 插件层 + 逐库覆盖（check coverage）。** 新配置键 `keyProviders`（默认空=关闭；字符串 JSON 数组，`config set keyProviders` 可写）；新 `scripts/key_provider.py` + `src/services/keyProviderService.ts`：显式链式调用用户配置的本地命令（stdin 只传 dbPath/version/platform，不传密钥；stdout `{keys:{...}}` 校验 64 位 key/hex salt；失败/无效输出不回显 provider 输出，避免密钥进日志），`KeyService.autoExtractKey` 内置取钥失败时兜底。新命令 `weflow-cli key-provider status|resolve [--dry-run] --yes [--json]`（成功密钥加密写入 `ntKey`/`ntSalt`、输出不含密钥）。`weflow-cli check --json` 增 `coverage`（每库 `ready|missing_key|stale_key|incomplete_header|no_databases` + note）与 `keyProviders {configured,invalid}`，`--report` 渲染逐库覆盖；消息库缺密钥且配置了 provider 时 `check --fix` 先打印再确认执行 `key-provider resolve --yes`。新 `docs/COMPATIBILITY.md`（平台 × 微信版本 × 已验证能力，来源 `WECHAT_VERIFIED` 与 CHANGELOG 验证行）；`docs/NT_DATABASES.md` 记录 provider 协议。
+
+- **P1-1：本地 daemon + MCP 预热。** 新命令 `weflow-cli daemon start|stop|status [--json]`（`scripts/daemon_server.py` + `src/services/localDaemon.ts`）：常驻 Python 进程（POSIX Unix socket / Windows 回环端口，状态文件 0600 含随机令牌）；只执行白名单只读脚本（默认 `read_image.py`）；`read_image` 在 daemon 内按会话媒体文件签名 + TTL 缓存 `scan_account_media`（微信没运行时/派生不出 v2 key 不缓存，不落明文库）；`pythonBridge.runPythonJson` 对 `read_image.py` 优先走 daemon，失败/超时/不可用/有 stdin/env 覆盖一律回退 spawn；MCP 启动后台预热（`WEFLOW_DAEMON=0` 全程关闭）。
+
+- **P1-3：补充索引升级为 FTS5 + 增量。** `scripts/msg_index.py` 从「普通表 + LIKE 全量重建」改为 SQLite FTS5（自定义 CJK token：中文 bigram 短语 + 单字 unigram、ASCII 词前缀；`--sort relevance` 合并时用 bm25 作次级排序），按分片 mtime/size/WAL 签名增量更新；打不开的分片记入 `skippedShards` 并保留旧行，从未索引过的分片缺失时 `stale=true`。新命令 `weflow-cli index status|build|clear [--json]`（`scripts/search_index.py`）；`coverage.index` 报告 `mode/built/stale/rows/updatedAt/skippedShards` 并出现在搜索结果与 MCP `search_messages` 的覆盖率文案里。增量 build 会清理已消失分片的孤儿行（`prunedShards`）；ASCII 词按词前缀匹配（不再 mid-word 子串，不可 token 化回退 LIKE）；旧索引（v1）会自动要求重建。索引仍为本地明文缓存（`~/.weflow-cli/search-index.db`，权限 0600）。
+
+- **P1-6：全局机器输出契约。** 任意命令可用 `--format json`（归一化为命令已有的 `--json`，如 `weflow-cli sessions --format json`）或 `WEFLOW_OUTPUT_FORMAT=json`；`--format text` 覆盖回人类文本；默认仍是文本（不改既有脚本行为）；`--format yaml` 明确返回 `INVALID_FORMAT`（暂未支持）。实现为 `bin/cliHelpers.ts::normalizeOutputFormatArgs`（纯函数，`test/output-format.test.ts`）。
+
+- **P1-2：本地只读 HTTP API + SSE。** 新命令 `weflow-cli serve`（默认 `127.0.0.1:8791`；`--port`、`--host`、`--token` 或 `WEFLOW_API_TOKEN`、`--interval`、`--dry-run`、`--json`）：`/api/v1/health`、`/api/v1/sessions`、`/api/v1/messages`（`weflow-message/v1` 信封）、`/api/v1/search`（微信 FTS + 补充索引）、`/api/v1/events`（SSE 新消息，内部 cursor 续传；支持 `?token=` 便于 EventSource）。与 MCP HTTP 同一套边界（≥24 字符令牌、只绑回环、Host/Origin 白名单、只读 GET）；JSON 输出递归脱敏 wxid/群 id；SSE 空窗不推进 cursor（晚到消息不漏）。`docs/HTTP_API.md` 记录契约。
+
+- **P1-4：增量新消息流。** CLI 新增 `new-messages`（`--since 30m/1h/24h/7d/YYYY-MM-DD`、`--talker`、`--limit`、`--sessions`、`--watch`/`--interval`；`--json` 输出带可续传 `cursor{since,boundary}`；watch 模式下 `--json` 每行一条 JSON）；MCP 新增手写只读工具 `wechat.get_new_messages`（支持 `cursor` 原样续传）；输出只给显示名（wxid 形态脱敏为 `[redacted]`）；群消息正文剥掉 sender wxid/群前缀并脱敏内嵌 wxid；空窗保持 cursor 不变（不推到 now，晚到消息不漏）；`limit` 命中时 cursor 只推进到已交付的最后一条。
+
+- **P0 剩余功能（生态调研 P0-3～P0-6）。** MCP 新增 `wechat.read_attachment`（按会话+消息编号或 file_id 读取单条附件：
+  图片 image 块、语音 SILK→WAV audio 块、文件/视频嵌入资源 blob ≤8 MiB）；新增 `wechat.storage_overview`、
+  `wechat.bonds`、`wechat.promises`、`wechat.leads` 四个只读工具（MCP 共 45 个工具：35 派生 + 10 手写）；
+  `storage` 新增 `--clean-plan` / `--clean-execute --yes` / `--list` / `--restore`（隔离区可还原，默认只预览，
+  默认只清 `cache/`，`--include-attach` 才纳入 `msg/attach` 的 `_t.dat`）；`export` 新增 `jsonl` 格式与
+  `--incremental` / `--resume` / `--append` / `--retry-media`（检查点 + sha256 校验 + 媒体补齐）。工具表/文档计数同步。
 
 - **MCP 协议深度与 Agent 入口（生态调研 P0-1 / P0-2）。** 工具带 MCP `annotations`（只读/联网/写文件提示），
   服务暴露 Resources（`weflow://vault/overview`、`weflow://daily/latest`、`weflow://daily/YYYY-MM-DD`）与 Prompts

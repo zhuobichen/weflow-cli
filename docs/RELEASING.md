@@ -37,6 +37,18 @@ node -p "require('./package-lock.json').version"
 顺手验一下锁文件没跑偏（只写锁、不动 `node_modules`）：
 `npm install --package-lock-only --dry-run` —— 报 `up to date` 即可，那也正是 `npm ci` 会不会炸的判据。
 
+## 1.5 自动化发布流水线（P2-1）
+
+`.github/workflows/release.yml`：
+
+- 推送 `v*` tag 会触发：构建 → 校验 `package.json` / `package-lock.json` / `server.json` 版本一致（tag 去掉 `v`）→
+  跑 `check_readme_commands.py`（含自检）、TypeScript 测试、Python 测试、`npm pack --dry-run` → `npm publish --access public`
+  → `gh release create`。需要在仓库 secrets 里配置 **`NPM_TOKEN`**（npm 发布令牌）；缺了会在发布前失败并提示。
+- 也可以在 Actions 里手动 `workflow_dispatch`：填 `tag`（如 `v1.37.0`），`publish` 默认 false（只校验/打包，不发布）；
+  勾选 `publish=true` 才会 npm publish 并创建 GitHub Release。
+- 安装脚本 `scripts/install.sh`（macOS/Linux）/ `scripts/install.ps1`（Windows）只从 `https://registry.npmjs.org`
+  安装，并运行 `weflow-cli setup --json` 与 `check --json`；`--dry-run` 只检查环境并打印命令。
+
 ## 2. 整理 CHANGELOG
 
 - 把 `## Unreleased` 改名为 `## <新版本号>`

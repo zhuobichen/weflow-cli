@@ -466,20 +466,40 @@ def main() -> int:
                                      all_words=args.all, sort_by=args.sort)
     cov = coverage(config, conn, tables)
 
-    # 补充索引：微信 FTS 不索引纯媒体/文件，这里把漏掉的补回来并去重
-    idx_rows = msg_index.query(config, terms, since, until, limit, all_words=args.all) if not msg_index.status(config).get('stale') else []
+    # 补充索引（FTS5）：微信 FTS 不索引纯媒体/文件，这里把漏掉的补回来并去重；
+    # 即使索引未启用/过期，coverage.index 也如实报告状态，别让调用方以为它在生效。
     idx_status = msg_index.status(config)
-    if idx_rows:
+    idx_active = bool(idx_status.get('built') and not idx_status.get('stale'))
+    idx_rows = msg_index.query(config, terms, since, until, limit, all_words=args.all,
+                               sort_by=args.sort) if idx_active else []
+    idx_info = {
+        'mode': idx_status.get('mode') or 'fts5',
+        'built': bool(idx_status.get('built')),
+        'stale': bool(idx_status.get('stale')),
+        'rows': idx_status.get('rows'),
+        'updatedAt': idx_status.get('updatedAt') or idx_status.get('builtAt') or '',
+        'skippedShards': idx_status.get('skippedShards') or [],
+    }
+    if idx_rows or idx_active:
         seen = {(r['talker'], r['localId'], r['time']) for r in rows}
         for r in idx_rows:
             if (r['talker'], r['localId'], r['time']) in seen:
                 continue
             rows.append({'talker': r['talker'], 'time': r['time'], 'localId': r['localId'],
-                         'content': r['text'], 'kindHint': r['kind']})
-        rows.sort(key=lambda r: r['time'], reverse=True)
-        cov = dict(cov, indexed=idx_status.get('rows') or cov.get('indexed'),
-                   percent=100.0 if idx_status.get('rows') else cov.get('percent'),
-                   note='已启用补充索引：文本来自微信 FTS，纯媒体/文件来自本地索引')
+                         'content': r['text'], 'kindHint': r['kind'], 'bm25': r.get('bm25', 0)})
+        if args.sort == 'relevance':
+            def _merged_score(row):
+                blob = str(row.get('content') or '')
+                return (sum(1 for t in terms if t in blob), sum(blob.count(t) for t in terms),
+                        -float(row.get('bm25') or 0))
+            rows.sort(key=lambda r: (_merged_score(r), r['time']), reverse=True)
+        else:
+            rows.sort(key=lambda r: r['time'], reverse=True)
+        if idx_active:
+            cov = dict(cov, indexed=idx_status.get('rows') or cov.get('indexed'),
+                       percent=100.0 if idx_status.get('rows') else cov.get('percent'),
+                       note='已启用补充索引（FTS5）：文本来自微信 FTS，纯媒体/文件来自本地索引')
+    cov = dict(cov, index=idx_info)
     names = rc.display_names(config)
 
     hits = []

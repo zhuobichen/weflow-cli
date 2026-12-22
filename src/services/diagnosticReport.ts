@@ -58,6 +58,8 @@ export interface DiagnosticInput {
   }
   /** 最近一次失败的原文（可选；`redactForReport` 会再过一遍） */
   lastError?: string | null
+  /** P1-5：逐库密钥/可读性覆盖（可选；只放状态与建议，不放路径/密钥） */
+  coverage?: Array<{ db: string; state: string; note: string }>
 }
 
 const LEVEL_ORDER: Record<DiagnosticLevel, number> = { blocker: 0, warning: 1, info: 2 }
@@ -288,6 +290,10 @@ export function nextSteps(input: DiagnosticInput): string[] {
   //    于是落到"先 init"，而 mac 上 `init` 自己不会取密钥——用户跑完 init 还是卡在同一步。
   //    Windows 不同：init 会尝试自动捕获，所以那边"先 init"是对的。
   if (!input.keys.messageKeyConfigured) {
+    if (Array.isArray(input.coverage)
+        && input.coverage.some(c => c.db === 'message' && c.state === 'missing_key' && c.note.includes('keyProviders'))) {
+      steps.push('weflow-cli key-provider resolve --yes   # 用你配置的 keyProviders 取钥并加密写入配置')
+    }
     if (platform === 'darwin') {
       steps.push('weflow-cli capture-passphrase   # 需临时关 SIP，并在微信里退出登录后重新登录一次')
       steps.push('weflow-cli config set decryptKey <64位密钥>     # 或者从 Windows 机器的 WeFlow 配置复制这条')
@@ -386,6 +392,12 @@ export function renderDiagnosticReport(input: DiagnosticInput): string {
   say(`消息库存在: ${yesNo(input.configuration.messageDatabase)}`)
   say(`数据库密钥已配置: ${yesNo(input.keys.messageKeyConfigured)}`)
   say(`全库口令已配置: ${yesNo(input.keys.passphraseConfigured)}`)
+  if (Array.isArray(input.coverage) && input.coverage.length) {
+    say('逐库覆盖:')
+    for (const item of input.coverage) {
+      say(`  ${item.db}: ${item.state}${item.note ? `（${item.note}）` : ''}`)
+    }
+  }
   say()
   say('【结论】')
   const findings = diagnose(input)

@@ -1,0 +1,110 @@
+name: Release
+
+# P2-1：发布流水线。tag 推送 v* 自动发布；也可以用 workflow_dispatch 指定 tag 并显式 publish=true。
+# 需要仓库 secret NPM_TOKEN（npm 发布令牌）。workflow_dispatch 默认 publish=false（只校验/打包，不发布）。
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag / version to release (e.g. v1.37.0)'
+        required: true
+        type: string
+      publish:
+        description: 'Actually publish to npm and create the GitHub release (unchecked = dry-run)'
+        required: false
+        type: boolean
+        default: false
+
+# 注意：actions/*@v7 于 2026-12-22 用 `git ls-remote --tags` 核实存在（setup-node v7/v7.2.0、
+# setup-python v7/v7.1.0、checkout v7/v7.0.1），并与 .github/workflows/ci.yml 的 major 保持一致；
+# test/release-workflow.test.ts 钉住 release.yml 与 ci.yml 的 action major 一致。
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22.13'
+          registry-url: 'https://registry.npmjs.org'
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - name: Install dependencies
+        run: |
+          npm ci
+          python -m pip install --quiet zstandard pycryptodome numpy sqlcipher3-binary cryptography pytest
+      - run: npm run build
+      - name: Resolve tag/version and verify consistency
+        id: meta
+        env:
+          TAG_INPUT: ${{ github.event.inputs.tag }}
+        run: |
+          TAG="${TAG_INPUT:-$GITHUB_REF_NAME}"
+          case "$TAG" in
+            v[0-9]*.[0-9]*.[0-9]*) ;;
+            *) echo "invalid tag: $TAG (expected vX.Y.Z)"; exit 1 ;;
+          esac
+          VERSION="${TAG#v}"
+          if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$'; then
+            echo "invalid version: $VERSION"
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          node -e "
+          const fs = require('fs');
+          const p = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+          const l = JSON.parse(fs.readFileSync('package-lock.json', 'utf8'));
+          const s = JSON.parse(fs.readFileSync('server.json', 'utf8'));
+          const want = process.argv[1];
+          const got = { pkg: p.version, lock: l.version, lockRoot: l.packages && l.packages[''] && l.packages[''].version,
+                        server: s.version, serverPkg: s.packages && s.packages[0] && s.packages[0].version };
+          if (Object.values(got).some(v => v !== want)) {
+            console.error('version mismatch (want ' + want + ')', got);
+            process.exit(1);
+          }
+          console.log('version ok:', want);
+          " "$VERSION"
+      - name: README command surface
+        run: |
+          python scripts/check_readme_commands.py --self-test
+          python scripts/check_readme_commands.py
+      - name: TypeScript tests
+        run: npm test
+      - name: Python tests
+        run: python -m pytest test/ -q
+      - name: Pack check (must be clean)
+        run: npm pack --dry-run
+      - name: Publish to npm (only tag push or publish=true)
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          if [ "$PUBLISH" = "true" ]; then
+            if curl -fsS --max-time 30 "https://registry.npmjs.org/weflow-cli/$VERSION" >/dev/null 2>&1; then
+              echo "weflow-cli@$VERSION already published; skipping npm publish (tag/release only)"
+            else
+              if [ -z "$NODE_AUTH_TOKEN" ]; then
+                echo "::error::NPM_TOKEN secret is required to publish"
+                exit 1
+              fi
+              npm publish --access public
+            fi
+          else
+            echo "dry-run: not publishing (push a v* tag, or workflow_dispatch with publish=true)"
+          fi
+      - name: GitHub Release (only tag push or publish=true)
+        if: github.event_name == 'push' || inputs.publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --generate-notes || gh release view "$TAG"

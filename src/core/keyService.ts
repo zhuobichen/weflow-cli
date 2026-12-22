@@ -520,17 +520,43 @@ export class KeyService {
     onStatus?: (message: string) => void
   ): Promise<DbKeyResult & { version?: string; wxid?: string; msgDir?: string; wxDir?: string }> {
     const version = await this.detectWeChatVersion()
+    let result: DbKeyResult & { version?: string; wxid?: string; msgDir?: string; wxDir?: string }
 
     if (version === '3.x') {
       onStatus?.('检测到 WeChat 3.x 版本，使用内存搜索方式提取密钥...')
-      return this.extract3xKey(onStatus)
+      result = await this.extract3xKey(onStatus)
     } else if (version === '4.x') {
       onStatus?.('检测到 WeChat 4.x 版本，使用 Hook 方式提取密钥...')
-      const result = await this.autoGetDbKey(60000, onStatus)
-      return { ...result, version: '4.x' }
+      const hookResult = await this.autoGetDbKey(60000, onStatus)
+      result = { ...hookResult, version: '4.x' }
     } else {
-      return { success: false, error: '未检测到微信进程 (WeChat.exe 或 Weixin.exe)' }
+      result = { success: false, error: '未检测到微信进程 (WeChat.exe 或 Weixin.exe)' }
     }
+
+    // P1-5：内置取钥失败/版本未知时，若用户配置了 keyProviders，按链式顺序兜底。
+    // 密钥只在返回值里交给调用方（不打印）；provider 的 stdout/stderr 不进错误文案。
+    if (!result.success && configService.get('keyProviders')) {
+      const db = configService.get('ntDbPath') || configService.get('dbPath') || ''
+      if (db && existsSync(db)) {
+        try {
+          const { resolveProviderKey } = await import('../services/keyProviderService.js')
+          const resolved = await resolveProviderKey({ dbPath: db, version: version || '' })
+          if (resolved.success && resolved.key && resolved.salt) {
+            return {
+              ...result,
+              success: true,
+              key: resolved.key,
+              salt: resolved.salt,
+              providerId: resolved.providerId,
+              logs: [...(result.logs || []), `provider ${resolved.providerId} 提供了密钥`],
+            }
+          }
+        } catch {
+          /* provider 失败不覆盖原错误 */
+        }
+      }
+    }
+    return result
   }
 }
 

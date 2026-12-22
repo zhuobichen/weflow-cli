@@ -1,6 +1,6 @@
 # weflow-cli
 
-> Local-first WeChat data toolkit: chat history query/export, official-account daily reports, personal knowledge base, topic spaces, and an in-WeChat assistant. MIT. CLI + MCP (40 tools). All data stays on the machine; only explicit "ask/assistant/MCP confirm" paths call cloud models.
+> Local-first WeChat data toolkit: chat history query/export, official-account daily reports, personal knowledge base, topic spaces, and an in-WeChat assistant. MIT. CLI + MCP (47 tools). All data stays on the machine; only explicit "ask/assistant/MCP confirm" paths call cloud models.
 
 ## Install & verify
 
@@ -16,7 +16,13 @@ Node.js >= 22.13; Python 3.10+ is needed for the data workflows (`weflow-cli set
 - stdio: `npx -y weflow-mcp` (or `npx -y weflow-cli mcp`)
 - HTTP (opt-in, loopback + token): `weflow-mcp --http --token=<random>`
 - Strict clients (tool names must match `^[a-zA-Z0-9_-]+$`): set `WEFLOW_MCP_TOOL_SEP=_` or pass `--tool-prefix <prefix> --tool-sep <.|_>`
-- 40 tools, default prefix `wechat.`: list_sessions, get_messages, search_messages, export_messages, read_image, get_sns, get_stats, get_daily, get_daily_report, read_article, search_articles, search_knowledge, get_concept, get_concepts, search_semantic, who_owes_reply, draft_reply, list_topics, topic_scan, get_topic, ... (full table in docs/MCP.md)
+- Local HTTP API (read-only JSON + SSE, token + loopback): `weflow-cli serve` — see docs/HTTP_API.md
+- Local daemon (warmup/cache for read_image; `weflow-cli daemon start|stop|status`, `WEFLOW_DAEMON=0` disables): opt-in background process
+- Key providers (optional local commands in `keyProviders`, off by default): `weflow-cli key-provider status|resolve --yes`; `check --json` reports per-db `coverage`
+- Global output format: any command accepts `--format json` (same as `--json`) or `WEFLOW_OUTPUT_FORMAT=json`; `--format text` switches back; default text unchanged
+- Annual report: `weflow-cli annual-report <year> [--report-format html|json] [--template classic|minimal|dark]`; MCP `wechat.annual_report` returns local structured stats (no AI, no files)
+- Docs: docs/COMPATIBILITY.md (platform/version/verified + risk matrix), docs/prompts.md (agent prompt examples), docs/FAQ.md (troubleshooting), docs/HTTP_API.md
+- 47 tools, default prefix `wechat.`: list_sessions, get_messages, search_messages, get_new_messages, annual_report, export_messages, read_image, read_attachment, storage_overview, bonds, promises, leads, get_sns, get_stats, get_daily, get_daily_report, read_article, search_articles, search_knowledge, get_concept, get_concepts, search_semantic, who_owes_reply, draft_reply, list_topics, topic_scan, get_topic, ... (full table in docs/MCP.md)
 - Resources: `weflow://vault/overview`, `weflow://daily/latest`, `weflow://daily/YYYY-MM-DD`
 - Prompts: `daily_brief`, `chat_brief`, `concept_lesson`, `who_owes_reply`
 

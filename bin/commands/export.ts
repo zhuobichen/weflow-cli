@@ -32,8 +32,12 @@ export function registerExportCommands(program: Command): void {
     .option('--media', 'json/txt/excel/md 导出时一并抽出图片、文档与语音原音频（SILK→WAV），落盘到 <输出>/<会话>_assets 并在导出物里给出相对路径')
     .option('--zip', '导出完成后打成一个 ZIP（只含本次产物，不含输出目录里其它会话）')
     .option('--password <pw>', '与 --zip 一起用：WinZip AES-256 加密（需要 Python 包 pyzipper）')
+    .option('--incremental', '（仅 jsonl）写检查点，首次导出用；配合 --resume 续传')
+    .option('--append', '（仅 jsonl）把新消息追加到已有文件末尾（无检查点、不去重；重复跑同范围会重复行）')
+    .option('--resume', '（仅 jsonl）从上次 --incremental 的检查点续传（要求文件与检查点未被改动）')
+    .option('--retry-media', '（仅 jsonl）用媒体清单给已有行补齐缺失的 media 字段（可配合 --media）')
     .action(async (talkerInput: string, format: string, opts) => {
-      const validFormats = ['json', 'txt', 'html', 'md', 'excel', 'csv']
+      const validFormats = ['json', 'txt', 'html', 'md', 'excel', 'csv', 'jsonl']
       if (!validFormats.includes(format)) {
         if (opts.json) console.log(JSON.stringify({ success: false, code: 'INVALID_FORMAT', error: '导出格式无效', supported: validFormats }))
         else {
@@ -42,7 +46,25 @@ export function registerExportCommands(program: Command): void {
         }
         process.exit(1)
       }
+      if (format !== 'jsonl' && (opts.incremental || opts.append || opts.resume || opts.retryMedia)) {
+        const msg = '--incremental / --append / --resume / --retry-media 只支持 jsonl 格式'
+        if (opts.json) console.log(JSON.stringify({ success: false, code: 'INVALID_OPTION', error: msg }))
+        else console.log(chalk.red(msg))
+        process.exit(1)
+      }
       const limit = parseCliInteger(opts.limit, 'limit', 0, 1_000_000, !!opts.json)
+      if (format === 'jsonl' && limit > 0 && (opts.incremental || opts.resume)) {
+        const msg = '--incremental/--resume 不能与 --limit 一起用（会跳过检查点之后的中间消息）'
+        if (opts.json) console.log(JSON.stringify({ success: false, code: 'INVALID_OPTION', error: msg }))
+        else console.log(chalk.red(msg))
+        process.exit(1)
+      }
+      if (format === 'jsonl' && opts.contract !== 'raw') {
+        const msg = '--contract 只支持 json 格式（jsonl 每行是 raw 消息对象）'
+        if (opts.json) console.log(JSON.stringify({ success: false, code: 'INVALID_OPTION', error: msg }))
+        else console.log(chalk.red(msg))
+        process.exit(1)
+      }
       if (!configService.isConfigured()) {
         if (opts.json) console.log(JSON.stringify({ success: false, code: 'NOT_INITIALIZED', error: '未完成初始化' }))
         else {
@@ -107,6 +129,14 @@ export function registerExportCommands(program: Command): void {
           // 媒体摘要：html/md 那条由导出自己产出（Python 的 media_json_summary），
           // json/txt/excel 的 `--media` 则由上面那次抽取产出 —— 两条都是同一份词汇。
           media: result.media ?? extracted?.media ?? null,
+          ...(format === 'jsonl' ? {
+            jsonl: {
+              appended: result.appended ?? result.count ?? null,
+              total: result.total ?? null,
+              fileSha256: result.fileSha256 ?? null,
+              retryMediaUpdated: result.retryMediaUpdated ?? 0,
+            },
+          } : {}),
           ...(zipInfo ? { zip: zipInfo } : {}),
         }, null, 2))
         else {

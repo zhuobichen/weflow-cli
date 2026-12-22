@@ -165,7 +165,7 @@ export async function runOneExport(
   const { execFile } = await import('child_process')
   const { promisify } = await import('util')
 
-  if (opts.media && (format === 'json' || format === 'txt' || format === 'excel')) {
+  if ((opts.media && (format === 'json' || format === 'txt' || format === 'excel' || format === 'jsonl')) || (format === 'jsonl' && opts.retryMedia)) {
     const media = await exportService.extractMedia(talker, opts.output, !!opts.json, { fullImages: opts.fullImages === true }, limit, opts.date || '')
     if (!media.success) {
       return { result: media, zip: null, error: media.error || '媒体抽取失败' }
@@ -180,6 +180,15 @@ export async function runOneExport(
   switch (format) {
     case 'json':
       result = await exportService.exportJson(talker, opts.output, limit, from, to, opts.contract)
+      break
+    case 'jsonl':
+      result = await exportService.exportJsonl(talker, opts.output, {
+        limit, from, to,
+        incremental: !!opts.incremental,
+        append: !!opts.append,
+        resume: !!opts.resume,
+        retryMedia: !!opts.retryMedia,
+      })
       break
     case 'txt':
       result = await exportService.exportTxt(talker, opts.output, limit, from, to)

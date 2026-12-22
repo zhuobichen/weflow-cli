@@ -10,6 +10,8 @@ import { configService } from '../../src/services/configService.js'
 import { emptyMessagesNote, looksLikeTalkerId } from '../../src/services/messageQuery.js'
 import { parseCliInteger } from '../cliHelpers.js'
 import { resolveTalker } from '../cliShared.js'
+import { collectNewMessages, NEW_MESSAGES_LIMIT_MAX, NEW_MESSAGES_SESSIONS_MAX } from '../../src/services/newMessagesService.js'
+import { resolveSince } from '../../src/utils/dateRange.js'
 
 export function registerMessagesCommands(program: Command): void {
   // ==================== messages ====================
@@ -93,6 +95,75 @@ export function registerMessagesCommands(program: Command): void {
         const senderName = m.isSend ? chalk.green('我') : chalk.blue((m as any).senderDisplay || m.senderUsername || talker)
         const content = (m.parsedContent || m.rawContent || '').replace(/\n/g, ' ').slice(0, 80)
         console.log(chalk.gray(`[${time}]`) + ` ${senderName}: ${content}`)
+      }
+    })
+
+  // ==================== new-messages ====================
+  program
+    .command('new-messages')
+    .description('按时间窗跨会话取新消息（本地只读；带可续传 cursor；--watch 持续轮询）')
+    .option('--since <time>', '起点：相对写法 30m/1h/24h/7d 或 YYYY-MM-DD（默认 1h）', '1h')
+    .option('--talker <name>', '只看一个会话（wxid / 昵称 / 备注；非交互解析）')
+    .option('--limit <number>', '最多返回几条（1-500，默认 50）', '50')
+    .option('--sessions <number>', '最多扫多少会话（1-1000，默认 200）', '200')
+    .option('--interval <seconds>', '配合 --watch：轮询间隔秒数（1-300，默认 5）', '5')
+    .option('--watch', '持续轮询：只输出新消息（--json 时每行一条 JSON / JSONL）')
+    .option('--json', '输出 JSON（非 watch 模式为单个对象；watch 模式每行一条消息）')
+    .action(async (opts) => {
+      let since: number
+      try {
+        const parsed = resolveSince(opts.since)
+        if (parsed === undefined) throw new Error('since 无法解析')
+        since = parsed
+      } catch (error) {
+        const msg = `--since 无法解析（例：30m / 1h / 24h / 7d / YYYY-MM-DD）：${error instanceof Error ? error.message : String(error)}`
+        if (opts.json) console.log(JSON.stringify({ success: false, code: 'INVALID_ARGUMENT', field: 'since', error: msg }))
+        else console.log(chalk.red(msg))
+        process.exit(1)
+      }
+      const limit = parseCliInteger(opts.limit, 'limit', 1, NEW_MESSAGES_LIMIT_MAX, !!opts.json)
+      const sessionsLimit = parseCliInteger(opts.sessions, 'sessions', 1, NEW_MESSAGES_SESSIONS_MAX, !!opts.json)
+      const interval = parseCliInteger(opts.interval, 'interval', 1, 300, !!opts.json)
+      if (!configService.isConfigured()) {
+        if (opts.json) { console.log(JSON.stringify({ success: false, code: 'NOT_INITIALIZED', error: '未完成初始化' })); process.exit(1) }
+        console.log(chalk.red('\n❌ 还没配置\n  运行: weflow-cli init\n'))
+        process.exit(1)
+      }
+      let talker: string | undefined
+      if (opts.talker) talker = await resolveTalker(opts.talker, !!opts.json, true)
+      let cursor = { since, boundary: [] as string[] }
+      let stopped = false
+      const stop = () => { stopped = true }
+      process.once('SIGINT', stop)
+      try {
+        do {
+          const result = await collectNewMessages({ since: cursor.since, boundary: cursor.boundary, talker, limit, sessionsLimit })
+          cursor = result.cursor
+          if (opts.watch) {
+            for (const item of result.messages) {
+              if (opts.json) console.log(JSON.stringify(item))
+              else console.log(`${new Date(item.time * 1000).toLocaleString('zh-CN')} ${item.contact}: ${item.text.replace(/\n/g, ' ')}`)
+            }
+            if (stopped) break
+            await new Promise(resolve => setTimeout(resolve, interval * 1000))
+          } else {
+            if (opts.json) console.log(JSON.stringify(result, null, 2))
+            else {
+              if (!result.messages.length) console.log('没有新消息')
+              for (const item of result.messages) {
+                console.log(chalk.gray(`[${new Date(item.time * 1000).toLocaleString('zh-CN')}]`) + ` ${item.contact}: ${item.text.replace(/\n/g, ' ').slice(0, 120)}`)
+              }
+            }
+            break
+          }
+        } while (!stopped)
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error)
+        if (opts.json) console.log(JSON.stringify({ success: false, code: 'NEW_MESSAGES_FAILED', error: msg.slice(0, 200) }))
+        else console.log(chalk.red(`获取新消息失败：${msg.slice(0, 200)}`))
+        process.exitCode = 1
+      } finally {
+        process.removeListener('SIGINT', stop)
       }
     })
 }

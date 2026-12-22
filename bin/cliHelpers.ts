@@ -9,6 +9,55 @@ import chalk from 'chalk'
 import { safeSubprocessError } from '../src/utils/pythonProcessEnv.js'
 import { DateRangeError, parseLocalDateOrIso } from '../src/utils/dateRange.js'
 
+export const OUTPUT_FORMATS = ['json', 'text'] as const
+export type OutputFormat = (typeof OUTPUT_FORMATS)[number]
+
+/**
+ * 全局输出格式（生态调研 P1-6）：`--format json|text` 或环境变量 `WEFLOW_OUTPUT_FORMAT`。
+ *
+ * 不改任何一个命令的默认行为（仍是人类文本）：`json` 会被翻译成命令本来就支持的 `--json`
+ * （`test/json-surface.test.ts` 钉住每个叶子命令都声明了它），这样不用改上百个 action；
+ * `text` 用来覆盖环境变量里的 json。`--format` 自己在 Commander 解析前被移除。
+ * 只有 `mcp` 没有 `--json`（json-surface 白名单），跳过它；没有子命令（如 --help/--version）也不注入。
+ * yaml 暂未支持，遇到时给出明确的 JSON 错误。
+ */
+export function normalizeOutputFormatArgs(
+  argv: string[],
+  envValue?: string,
+): { argv: string[]; error?: string; code?: string } {
+  const next: string[] = []
+  let requested: string | undefined
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]
+    if (arg === '--format') {
+      if (i + 1 >= argv.length) {
+        return { argv, error: '--format 需要参数（json 或 text）', code: 'INVALID_FORMAT' }
+      }
+      requested = String(argv[++i]).trim().toLowerCase()
+      continue
+    }
+    if (arg.startsWith('--format=')) {
+      requested = arg.slice('--format='.length).trim().toLowerCase()
+      continue
+    }
+    next.push(arg)
+  }
+  const envFormat = String(envValue ?? '').trim().toLowerCase()
+  const format = requested ?? (envFormat || undefined)
+  if (format !== undefined && !(OUTPUT_FORMATS as readonly string[]).includes(format)) {
+    return {
+      argv: next,
+      code: 'INVALID_FORMAT',
+      error: `不支持的输出格式 '${format}'（支持 json / text；yaml 暂未支持）`,
+    }
+  }
+  if (format === 'json' && !next.includes('--json')) {
+    const command = next.find(arg => !arg.startsWith('-'))
+    if (command && command !== 'mcp') next.push('--json')
+  }
+  return { argv: next }
+}
+
 export function parseCliInteger(value: unknown, field: string, minimum: number, maximum: number, json = false): number {
   const parsed = Number(value)
   if (Number.isInteger(parsed) && parsed >= minimum && parsed <= maximum) return parsed

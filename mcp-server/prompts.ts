@@ -56,6 +56,11 @@ export function listStaticPrompts(): PromptDescriptor[] {
       description: '看看谁在等我回话（注意：会把部分会话文本发给云端判断模型，需要用户确认）',
       arguments: [{ name: 'days', description: '最近多少天（默认 14）', required: false }],
     },
+    {
+      name: 'annual_report',
+      description: '生成某年的本地年度报告统计（用 wechat.annual_report；纯本地、不调用 AI）',
+      arguments: [{ name: 'year', description: '年份 YYYY（默认今年）', required: false }],
+    },
   ]
 }
 
@@ -88,5 +93,14 @@ export function getStaticPrompt(name: string, args?: Record<string, string>): Pr
     const text = `如果用户同意把部分会话文本发给云端判断模型，请带 confirm:true 调用 wechat.who_owes_reply（days: ${days}），把结果按等待最久的会话排序并给出建议；如果用户没同意，先只说明这个工具会外发什么，不要调用。`
     return { description: '待回复会话检查', messages: [{ role: 'user', content: { type: 'text', text } }] }
   }
-  throw new Error('未知提示词（支持 daily_brief、chat_brief、concept_lesson、who_owes_reply）')
+  if (name === 'annual_report') {
+    const raw = cleanArg(args?.year, 6)
+    const year = raw || String(new Date().getFullYear())
+    if (!/^\d{4}$/.test(year) || Number(year) < 1970 || Number(year) > 2100) {
+      throw new Error('year 必须是 1970-2100 的年份（YYYY）')
+    }
+    const text = `请调用 wechat.annual_report（year: ${year}）获取本地年度统计，按：活跃天数/最长连续/夜猫比例、高峰时段、月度趋势、消息类型与常用表情、最常聊的私聊/群、回复时长（若为 null 就说明本地库缺少自己的 sender id）组织一段 200-300 字的总结。只依据返回数据，不要编造；不要生成或发送任何文件。`
+    return { description: '年度报告统计', messages: [{ role: 'user', content: { type: 'text', text } }] }
+  }
+  throw new Error('未知提示词（支持 daily_brief、chat_brief、concept_lesson、who_owes_reply、annual_report）')
 }

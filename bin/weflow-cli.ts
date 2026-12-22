@@ -30,6 +30,7 @@ import { DateRangeError, parseLocalDateOrIso, resolveExportDateRange } from '../
 // 公共 helper 已抽到 cliHelpers（方向 3）：命令域拆分时各域直接 import 它
 import {
   parseCliInteger, requireCliChoice, requireCliDate, pythonFailureMessage, runPythonCli, runPythonCliJson,
+  normalizeOutputFormatArgs,
 } from './cliHelpers.js'
 // cache 域已搬到 bin/commands/cache.ts（方向 3）
 import { registerCacheCommands } from './commands/cache.js'
@@ -56,6 +57,10 @@ import { registerImportqchatCommands } from './commands/importQchat.js'
 import { registerAuditCommands } from './commands/audit.js'
 import { registerSkillCommands } from './commands/skill.js'
 import { registerListenCommands } from './commands/listen.js'
+import { registerServeCommands } from './commands/serve.js'
+import { registerIndexCommands } from './commands/search_index.js'
+import { registerDaemonCommands } from './commands/daemon.js'
+import { registerKeyProviderCommands } from './commands/key_provider.js'
 import { registerLoginWechatCommands } from './commands/login_wechat.js'
 import { registerLogoutWechatCommands } from './commands/logout_wechat.js'
 import { registerSetupCommands } from './commands/setup.js'
@@ -252,6 +257,7 @@ program
   .name('weflow-cli')
   .description('WeFlow CLI - 微信聊天记录命令行查询与导出工具')
   .version(CLI_VERSION)
+  .option('--format <format>', '全局输出格式：json 或 text（json 等价于给命令加 --json；也可用 WEFLOW_OUTPUT_FORMAT；默认 text）')
 
 program
   .command('capabilities')
@@ -1324,6 +1330,7 @@ const configurableKeys = [
   'aiApiKey',
   'wechatMediaDownload',
   'emoticonSeed',
+  'keyProviders',
 ] as const
 
 function setConfigValue(key: string, value: string, quiet = false): void {
@@ -2798,6 +2805,10 @@ snsCmd
 registerFavCommands(program)
 
 registerListenCommands(program)
+registerServeCommands(program)
+registerIndexCommands(program)
+registerDaemonCommands(program)
+registerKeyProviderCommands(program)
 registerSendCommands(program)
 
 // ==================== report ====================
@@ -4490,19 +4501,31 @@ program
     .option('--share', '分享模式（紧凑卡片）')
     .option('--api-key <key>', 'DeepSeek API key')
     .option('--skip-ai', '跳过 AI 总结')
+    .option('--template <name>', 'HTML 主题模板（scripts/data/annual_templates/<name>.html）', 'classic')
+    .option('--report-format <format>', '报告格式：html（默认）| json（纯本地结构化统计，不写文件/不调用 AI）', 'html')
     .option('--output <file>', '输出文件')
     .option('--dry-run', '仅预览，不读取数据、调用 AI 或写入报告')
     .option('--yes', '确认生成年度报告')
-    .option('--json', '输出机器可读结果，不返回本地路径')
+    .option('--json', '输出机器可读结果，不返回本地路径（年度报告 = 结构化统计 JSON）')
     .action(async (year, opts) => {
       const reportYear = parseCliInteger(year || String(new Date().getFullYear()), 'year', 1970, 2100, opts.json)
+      const reportFormat = requireCliChoice(opts.reportFormat, ['html', 'json'], 'report-format', !!opts.json)
+      if (!/^[A-Za-z0-9_-]+$/.test(String(opts.template || 'classic'))) {
+        const msg = 'template 只能包含字母/数字/下划线/连字符'
+        if (opts.json) console.log(JSON.stringify({ success: false, code: 'INVALID_ARGUMENT', field: 'template', error: msg }))
+        else console.log(chalk.red(msg))
+        process.exit(1)
+      }
+      const wantsJson = !!opts.json || reportFormat === 'json'
       const preview = {
         success: true,
         dryRun: true,
         action: 'annual-report.generate',
         year: reportYear,
         shareMode: !!opts.share,
-        aiEnabled: !opts.skipAi,
+        aiEnabled: !opts.skipAi && !wantsJson,
+        format: wantsJson ? 'json' : 'html',
+        template: opts.template || 'classic',
         readsLocalData: true,
       }
       if (opts.dryRun) {
@@ -4518,7 +4541,7 @@ program
         const { confirmed } = await inquirer.prompt([{
           type: 'confirm',
           name: 'confirmed',
-          message: `确认生成 ${reportYear} 年度报告？${opts.skipAi ? '仅执行本地统计。' : '统计摘要可能发送到已配置的 AI 服务。'}`,
+          message: `确认生成 ${reportYear} 年度报告？${opts.skipAi || reportFormat === 'json' ? '仅执行本地统计。' : '统计摘要可能发送到已配置的 AI 服务。'}`,
           default: false,
         }])
         if (!confirmed) {
@@ -4529,17 +4552,18 @@ program
       const a = [String(reportYear)]
       if (opts.share) a.push('--share')
       if (opts.skipAi) a.push('--skip-ai')
+      if (opts.template) a.push('--template', String(opts.template))
       if (opts.output) a.push('--output', opts.output)
-      if (opts.json) {
+      if (wantsJson) a.push('--format', 'json', '--skip-ai')
+      if (wantsJson) {
+        // 脚本输出 {success, schema:'weflow-annual-report/v1', year, ...统计}，原样转发给调用方
         await runPythonCli(join(resolvePackageRoot(), 'scripts/annual_report.py'), a, {
           json: true,
           code: 'ANNUAL_REPORT_FAILED',
           humanLabel: '生成失败',
-          timeoutMs: 120_000,
-          suppressStdout: true,
+          timeoutMs: 180_000,
           env: opts.apiKey ? { DEEPSEEK_API_KEY: String(opts.apiKey) } : undefined,
         })
-        console.log(JSON.stringify({ success: true, action: 'annual-report.generate', year: reportYear }))
       } else {
         await runPython('scripts/annual_report.py', a, opts.apiKey)
       }
@@ -6448,7 +6472,7 @@ program
   .option('--index-status', '只看补充索引状态')
   .option('--force', '与 --build-index 一起用：强制重建')
   .option('--all', '所有关键词都要命中（默认任一命中即可）')
-  .option('--sort <mode>', 'time=按时间倒序（默认）| relevance=按命中词数', 'time')
+  .option('--sort <mode>', 'time=按时间倒序（默认）| relevance=按相关度（命中词数 + 补充索引 FTS5 bm25）', 'time')
   .option('--json', '输出 JSON 格式')
   .action(async (opts) => {
     const indexOnly = Boolean(opts.buildIndex || opts.indexStatus)
@@ -6605,6 +6629,13 @@ program
       ['wechat.search_public', '搜索全网公众号文章'],
       ['wechat.export_messages', '按稳定数据契约读取会话消息'],
       ['wechat.read_image', '按会话+消息编号读取单张聊天图片'],
+      ['wechat.read_attachment', '按会话+消息编号读取单条附件（图片/语音/文件/视频）'],
+      ['wechat.storage_overview', '微信数据目录磁盘占用盘点'],
+      ['wechat.bonds', '关系温度（谁在冷却/变热）'],
+      ['wechat.promises', '欠账清单（承诺与后续证据）'],
+      ['wechat.leads', '线索雷达（报价/采购/合作信号）'],
+      ['wechat.get_new_messages', '按时间窗跨会话取新消息（带续传游标）'],
+      ['wechat.annual_report', '年度报告结构化统计（只读、不调用 AI）'],
     ]
     const { MCP_TOOL_DEFS } = await import('../src/services/assistantTools.js')
     const all = [
@@ -6684,6 +6715,52 @@ program
         daemonAlive = isDaemonAlive().alive
       } catch {}
       const engine = String(configService.get('aiEngine') || 'deepseek')
+      const { buildDbCoverage } = await import('../src/services/dbCoverage.js')
+      const { parseKeyProviders } = await import('../src/services/keyProviderService.js')
+      const fsProbe = await import('node:fs')
+      const statSize = (p: string): number | null => {
+        try { return p && fsProbe.existsSync(p) ? fsProbe.statSync(p).size : null } catch { return null }
+      }
+      const providerParse = parseKeyProviders(configService.get('keyProviders'))
+      const msgDbPath = String(configService.get('ntDbPath') || '')
+      const contactDbPath = String(configService.get('contactDbPath') || '')
+      const snsDbPath = String(configService.get('snsDbPath') || '')
+      const favDbPath = String(configService.get('favDbPath') || '')
+      const coverage = buildDbCoverage({
+        clientVersion: client.version || null,
+        dataVersion: String(configService.get('dataVersion') || ''),
+        providerCount: providerParse.valid.length,
+        dbs: {
+          message: {
+            path: msgDbPath,
+            exists: msgDbPath ? fsProbe.existsSync(msgDbPath) : undefined,
+            size: statSize(msgDbPath),
+            key: String(configService.get('ntKey') || ''),
+            salt: String(configService.get('ntSalt') || ''),
+          },
+          contact: {
+            path: contactDbPath,
+            exists: contactDbPath ? fsProbe.existsSync(contactDbPath) : undefined,
+            size: statSize(contactDbPath),
+            key: String(configService.get('contactKey') || ''),
+            salt: String(configService.get('contactSalt') || ''),
+          },
+          sns: {
+            path: snsDbPath,
+            exists: snsDbPath ? fsProbe.existsSync(snsDbPath) : undefined,
+            size: statSize(snsDbPath),
+            key: String(configService.get('snsKey') || ''),
+            salt: String(configService.get('snsSalt') || ''),
+          },
+          favorites: {
+            path: favDbPath,
+            exists: favDbPath ? fsProbe.existsSync(favDbPath) : undefined,
+            size: statSize(favDbPath),
+            key: String(configService.get('favKey') || ''),
+            passphrase: String(configService.get('favPassphrase') || ''),
+          },
+        },
+      })
       const data = {
         success: true,
         schema: 'weflow-check/v1',
@@ -6714,6 +6791,8 @@ program
           messageChannelLoggedIn: !!configService.get('wechatOcToken'),
           daemonRunning: daemonAlive,
         },
+        coverage,
+        keyProviders: { configured: providerParse.valid.length, invalid: providerParse.invalid.length },
         // `version` 只从活进程取；取不到就是 null + 一句 `note`（**不是**"没问题"）。
         // `unusableVersionDirs` 是磁盘上的残留版本目录（没有 `Weixin.dll`）—— 指向它们的加载会失败。
         wechatClient: {
@@ -6778,6 +6857,7 @@ program
         unusableVersionDirs: data.wechatClient.unusableVersionDirs,
         compatibility: data.wechatClient.compatibility,
       },
+      coverage: data.coverage,
     })
 
     if (opts.json) {
@@ -6929,7 +7009,50 @@ program
             lastInitError: lastFailure ? { message: lastFailure.message } : null,
           })
           if (!plan) {
-            console.log(chalk.gray('  --fix：没有可以替你执行的一步（探测不到数据目录，或配置已可用）'))
+            // P1-5：消息库缺密钥且用户配置了 keyProviders 时，建议并（确认后）执行 provider 取钥
+            const { buildDbCoverage } = await import('../src/services/dbCoverage.js')
+            const { parseKeyProviders } = await import('../src/services/keyProviderService.js')
+            const probe = await import('node:fs')
+            const providers = parseKeyProviders(configService.get('keyProviders'))
+            const msgPath = String(configService.get('ntDbPath') || '')
+            const size = msgPath && probe.existsSync(msgPath) ? probe.statSync(msgPath).size : null
+            const cov = buildDbCoverage({
+              clientVersion: client.version || null,
+              dataVersion: String(configService.get('dataVersion') || ''),
+              providerCount: providers.valid.length,
+              dbs: {
+                message: {
+                  path: msgPath,
+                  exists: msgPath ? probe.existsSync(msgPath) : undefined,
+                  size,
+                  key: String(configService.get('ntKey') || ''),
+                  salt: String(configService.get('ntSalt') || ''),
+                },
+              },
+            })
+            const msgCov = cov.find(c => c.db === 'message')
+            if (msgCov?.state === 'missing_key' && providers.valid.length > 0) {
+              console.log(chalk.cyan('\n我准备执行：'))
+              console.log(chalk.gray('  weflow-cli key-provider resolve --yes'))
+              console.log(chalk.gray(`  原因：配置了 ${providers.valid.length} 个 keyProviders，消息库缺少密钥`))
+              const { createInterface } = await import('node:readline/promises')
+              let proceed = Boolean(opts.yes)
+              if (!proceed) {
+                const rl = createInterface({ input: process.stdin, output: process.stdout })
+                const answer = (await rl.question('  继续？[y/N] ')).trim().toLowerCase()
+                rl.close()
+                proceed = answer === 'y' || answer === 'yes'
+              }
+              if (!proceed) {
+                console.log(chalk.gray('  已取消，配置未改动。'))
+              } else {
+                const { spawn } = await import('node:child_process')
+                const child = spawn(process.execPath, [process.argv[1], 'key-provider', 'resolve', '--yes'], { stdio: 'inherit', windowsHide: true })
+                await new Promise<void>((resolve) => child.on('exit', (code) => { process.exitCode = code || 0; resolve() }))
+              }
+            } else {
+              console.log(chalk.gray('  --fix：没有可以替你执行的一步（探测不到数据目录，或配置已可用）'))
+            }
           } else {
             console.log(chalk.cyan('\n我准备执行：'))
             console.log(chalk.gray(`  ${plan.command}`))
@@ -7381,6 +7504,17 @@ async function showInteractiveMenu() {
       await runCmd('init')
       break
   }
+}
+
+// 全局输出格式（P1-6）：--format json|text / WEFLOW_OUTPUT_FORMAT；在 Commander 解析前归一化
+const rawCliArgs = process.argv.slice(2)
+if (rawCliArgs.length) {
+  const normalized = normalizeOutputFormatArgs(rawCliArgs, process.env.WEFLOW_OUTPUT_FORMAT)
+  if (normalized.error) {
+    console.log(JSON.stringify({ success: false, code: normalized.code || 'INVALID_FORMAT', error: normalized.error }))
+    process.exit(1)
+  }
+  process.argv = [process.argv[0], process.argv[1], ...normalized.argv]
 }
 
 // 检测是否无参数启动（显示交互式菜单）

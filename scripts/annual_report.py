@@ -9,7 +9,9 @@
 输出: output/annual-report-2026.html
 """
 
-import sys, os, json, hashlib
+from __future__ import annotations
+
+import sys, os, json, hashlib, re, statistics
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from collections import defaultdict, Counter
@@ -57,70 +59,187 @@ def get_name_map(contact_db, contact_key, contact_salt):
 
 # ====== Data Collection ======
 
-def collect_chat_stats(conn, year, name_map):
-    """Collect monthly message stats and top contacts."""
+_MSG_TYPE_NAMES = {
+    1: 'text', 3: 'image', 34: 'voice', 42: 'card', 43: 'video', 47: 'emoji',
+    48: 'location', 49: 'app', 10000: 'system', 10002: 'quote',
+}
+_EMOJI_RE = re.compile(r'\[[^\[\]\s]{1,8}\]')
+
+
+def _type_label(local_type) -> str:
+    try:
+        t = int(local_type or 0)
+    except Exception:
+        t = 0
+    if t > 0xffffffff:
+        t &= 0xffffffff
+    return _MSG_TYPE_NAMES.get(t, 'other')
+
+
+def _longest_streak(dates) -> int:
+    ordered = sorted(set(dates))
+    best = cur = 0
+    prev = None
+    for d in ordered:
+        cur = (cur + 1) if prev is not None and (d - prev).days == 1 else 1
+        best = max(best, cur)
+        prev = d
+    return best
+
+
+def _find_self_id(conn, wxid):
+    """尽力从 Name2Id 找「自己」的 real_sender_id；找不到就返回 None（回复时长如实为 null）。"""
+    if not wxid:
+        return None
+    try:
+        cur = conn.cursor()
+        cur.execute('SELECT rowid FROM Name2Id WHERE user_name = ?', (wxid,))
+        row = cur.fetchone()
+        return int(row[0]) if row else None
+    except Exception:
+        return None
+
+
+def collect_chat_stats_multi(conns, year, name_map, self_id=None):
+    """跨全部分片聚合年度聊天统计（P2-2）：保留旧字段并补结构化字段。"""
     monthly_msg = [0] * 12
     monthly_chars = [0] * 12
-    contact_count = Counter()
     hourly = [0] * 24
+    heatmap = [[0] * 24 for _ in range(7)]
+    weekday = [0] * 7
+    day_counts = Counter()
+    by_type = Counter()
+    emojis = Counter()
+    private_count = Counter()
+    group_count = Counter()
+    contact_count = Counter()
     sender_count = Counter()
+    latencies = []
+    pending = {}
 
-    c = conn.cursor()
-    try:
-        c.execute("SELECT user_name FROM Name2Id WHERE is_session = 1")
-        sessions = [r[0] for r in c.fetchall()]
-    except:
-        c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'Msg_%'")
-        sessions = [r[0] for r in c.fetchall()]
+    start_ts = int(datetime(year, 1, 1, tzinfo=TZ).timestamp())
+    end_ts = int(datetime(year + 1, 1, 1, tzinfo=TZ).timestamp())
 
-    for talker in sessions[:100]:
-        tbl = f"Msg_{hashlib.md5(talker.encode()).hexdigest()}"
+    for shard_idx, conn in enumerate(conns):
+        c = conn.cursor()
         try:
-            c.execute(f'SELECT COUNT(*) FROM sqlite_master WHERE name="{tbl}"')
-            if c.fetchone()[0] == 0:
+            c.execute("SELECT user_name FROM Name2Id WHERE is_session = 1")
+            sessions = [r[0] for r in c.fetchall()]
+        except Exception:
+            c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'Msg_%'")
+            sessions = [r[0] for r in c.fetchall()]
+
+        for talker in sessions[:200]:
+            tbl = f"Msg_{hashlib.md5(talker.encode()).hexdigest()}" if not str(talker).startswith('Msg_') else talker
+            try:
+                c.execute(f'SELECT COUNT(*) FROM sqlite_master WHERE name="{tbl}"')
+                if not c.fetchone()[0]:
+                    continue
+                try:
+                    c.execute(
+                        f'SELECT create_time, real_sender_id, local_type, message_content FROM "{tbl}" '
+                        'WHERE create_time >= ? AND create_time < ?',
+                        (start_ts, end_ts))
+                    rows = [(ts, sid, ltype, content) for ts, sid, ltype, content in c.fetchall()]
+                except Exception:
+                    c.execute(
+                        f'SELECT create_time, real_sender_id, message_content FROM "{tbl}" '
+                        'WHERE create_time >= ? AND create_time < ?',
+                        (start_ts, end_ts))
+                    rows = [(ts, sid, 0, content) for ts, sid, content in c.fetchall()]
+            except Exception:
                 continue
 
-            c.execute(f'''
-                SELECT create_time, real_sender_id, message_content
-                FROM "{tbl}"
-                WHERE create_time >= ? AND create_time < ?
-            ''', (
-                int(datetime(year, 1, 1, tzinfo=TZ).timestamp()),
-                int(datetime(year + 1, 1, 1, tzinfo=TZ).timestamp()),
-            ))
-
-            for ts, sender_id, content in c.fetchall():
-                content = decode_content(content)   # 压缩正文（issue #12）
+            rows.sort(key=lambda r: int(r[0] or 0))
+            name = name_map.get(talker, talker)
+            is_group = '@chatroom' in str(talker)
+            pending_key = (shard_idx, talker)
+            for ts, sender_id, local_type, content in rows:
+                content = decode_content(content)
                 if not content:
+                    continue
+                try:
+                    ts = int(ts or 0)
+                except Exception:
                     continue
                 dt = datetime.fromtimestamp(ts, tz=TZ)
                 if dt.year != year:
                     continue
-
                 month_idx = dt.month - 1
                 monthly_msg[month_idx] += 1
                 monthly_chars[month_idx] += len(content)
                 hourly[dt.hour] += 1
-
-                talker_name = name_map.get(talker, talker)
-                contact_count[talker_name] += 1
+                weekday[dt.weekday()] += 1
+                heatmap[dt.weekday()][dt.hour] += 1
+                day_counts[dt.date()] += 1
+                by_type[_type_label(local_type)] += 1
+                for emo in _EMOJI_RE.findall(content):
+                    emojis[emo] += 1
+                contact_count[name] += 1
                 sender_count[str(sender_id)] += 1
-        except:
-            pass
+                if is_group:
+                    group_count[name] += 1
+                else:
+                    private_count[name] += 1
+                if self_id is not None:
+                    try:
+                        is_self = int(sender_id) == int(self_id)
+                    except Exception:
+                        is_self = False
+                    if is_self:
+                        arrived = pending.pop(pending_key, None)
+                        if arrived is not None:
+                            delta = ts - arrived
+                            if 0 <= delta <= 86400:
+                                latencies.append(delta)
+                    else:
+                        # 以「最近一条对方消息」为待回复起点（连发多条时按最后一条计时）
+                        pending[pending_key] = ts
 
-    # Top contacts (exclude system/self)
-    top_contacts = [(name, cnt) for name, cnt in contact_count.most_common(15)
-                    if not name.startswith('wxid_')]
-
+    top_contacts = [(n, c) for n, c in contact_count.most_common(15) if not n.startswith('wxid_')]
+    top_chats = [(n, c) for n, c in private_count.most_common(15) if not n.startswith('wxid_')]
+    top_groups = [(n, c) for n, c in group_count.most_common(15) if not n.startswith('wxid_')]
+    total_msgs = sum(monthly_msg)
+    peak_day = None
+    if day_counts:
+        d, cnt = max(day_counts.items(), key=lambda kv: (kv[1], kv[0]))
+        peak_day = {'date': d.isoformat(), 'messages': cnt}
+    reply_latency = None
+    if latencies:
+        reply_latency = {
+            'avg_seconds': round(sum(latencies) / len(latencies), 1),
+            'median_seconds': round(statistics.median(latencies), 1),
+            'samples': len(latencies),
+        }
     return {
         'monthly_msg': monthly_msg,
+        'monthly': monthly_msg,
         'monthly_chars': monthly_chars,
         'hourly': hourly,
+        'heatmap': heatmap,
         'top_contacts': top_contacts[:10],
-        'total_msgs': sum(monthly_msg),
+        'top_chats': top_chats[:10],
+        'top_group_chats': top_groups[:10],
+        'top_emojis': emojis.most_common(10),
+        'by_type': dict(by_type),
+        'total_msgs': total_msgs,
         'total_chars': sum(monthly_chars),
         'contact_count': len([c for c in contact_count if not c.startswith('wxid_')]),
+        'active_days': len(day_counts),
+        'longest_streak_days': _longest_streak(day_counts.keys()),
+        'night_owl_ratio': round(sum(hourly[:6]) / total_msgs, 4) if total_msgs else 0,
+        'peak_day': peak_day,
+        'peak_hour': hourly.index(max(hourly)) if total_msgs else None,
+        'peak_weekday': weekday.index(max(weekday)) if total_msgs else None,
+        'peak_month': (monthly_msg.index(max(monthly_msg)) + 1) if total_msgs else None,
+        'reply_latency': reply_latency,
+        'skipped_shards': [],
     }
+
+
+def collect_chat_stats(conn, year, name_map, self_id=None):
+    """单连接兼容入口（旧调用方/测试）。"""
+    return collect_chat_stats_multi([conn], year, name_map, self_id)
 
 
 def collect_article_stats(year):
@@ -132,6 +251,11 @@ def collect_article_stats(year):
     all_sources = Counter()
     all_tags = Counter()
 
+    if not biz_dir.is_dir():
+        return {
+            'monthly_count': monthly_count, 'monthly_topic': {}, 'topic_totals': {},
+            'total_articles': 0, 'top_sources': [], 'top_tags': [], 'active_months': 0,
+        }
     for date_dir in biz_dir.iterdir():
         if not date_dir.is_dir():
             continue
@@ -721,8 +845,26 @@ new Chart(document.getElementById('paymentChart'), {{
 
 # ====== Main ======
 
+def apply_template(html: str, template: str, templates_dir: Path | None = None) -> str:
+    """把 scripts/data/annual_templates/<name>.html 作为主题样式注入 `</head>` 前（自包含）。"""
+    name = template or 'classic'
+    if not re.fullmatch(r'[a-zA-Z0-9_-]+', name):
+        raise ValueError('模板名只能包含字母/数字/下划线/连字符')
+    folder = templates_dir or (Path(__file__).resolve().parent / 'data' / 'annual_templates')
+    path = folder / (name + '.html')
+    if not path.is_file():
+        raise ValueError('模板不存在: %s' % name)
+    extra = path.read_text(encoding='utf-8')
+    if not extra.strip():
+        return html
+    return html.replace('</head>', extra + '\n</head>', 1)
+
+
 def main():
-    sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+    try:
+        sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+    except Exception:
+        pass
     import argparse
     parser = argparse.ArgumentParser(description='年度报告生成器')
     parser.add_argument('year', nargs='?', type=int, default=datetime.now(TZ).year,
@@ -731,19 +873,40 @@ def main():
     parser.add_argument('--share', action='store_true', help='分享模式（卡片布局）')
     parser.add_argument('--api-key', help='DeepSeek API key')
     parser.add_argument('--skip-ai', action='store_true', help='跳过 AI 总结')
+    parser.add_argument('--format', choices=['html', 'json'], default='html',
+                        help='输出格式；json = 纯本地结构化统计（不写文件、不调用 AI）')
+    parser.add_argument('--template', default='classic',
+                        help='HTML 主题模板（scripts/data/annual_templates/<name>.html）')
+    parser.add_argument('--json', action='store_true', help='（兼容）等同 --format json')
     args = parser.parse_args()
+    if args.json:
+        args.format = 'json'
+
+    def fail(msg):
+        emit({'success': False, 'code': 'ANNUAL_REPORT_FAILED', 'error': msg})
+        return 1
+
+    if not 1970 <= args.year <= 2100:
+        return fail('year 必须在 1970-2100 之间')
+    if args.format == 'html':
+        try:
+            apply_template('</head>', args.template or 'classic')
+        except ValueError as exc:
+            return fail(str(exc))
 
     year = args.year
-    config = load_config()
-    # 一律走 get_api_key：它会解密 lock: 前缀，而直接 config.get 拿到的是密文。
-    # 原先这四处直接读，恰好因为本机那把 key 是明文而没暴露。
+    config = load_config() or {}
     api_key = args.api_key or os.environ.get('DEEPSEEK_API_KEY', '') or get_api_key(config)
+    quiet = args.format == 'json'
 
-    print(f'📊 正在生成 {year} 年度报告...')
+    def note(message):
+        if not quiet:
+            print(message)
 
-    # Load DB
+    note(f'📊 正在生成 {year} 年度报告...')
     nt_db = config.get('ntDbPath', '')
     stats = {'year': year}
+    stats.update(collect_chat_stats_multi([], year, {}))
     if nt_db:
         nt_key = decrypt_lock(config.get('ntKey', ''))
         nt_salt = config.get('ntSalt', '')
@@ -752,49 +915,78 @@ def main():
         msg_dir = os.path.dirname(nt_db.replace('\\', '/'))
         wxid_dir = os.path.dirname(os.path.dirname(msg_dir))
         contact_db = os.path.join(wxid_dir, 'db_storage', 'contact', 'contact.db')
-
         name_map = get_name_map(contact_db, contact_key, contact_salt)
-
+        conns = []
         try:
-            conn = open_db(nt_db, nt_key, nt_salt)
-            chat_stats = collect_chat_stats(conn, year, name_map)
+            try:
+                from nt_decrypt import connect_message_shards_detailed
+                passphrase = decrypt_lock(config.get('favPassphrase') or config.get('decryptKey') or '')
+                pairs, failures = connect_message_shards_detailed(nt_db, nt_key, nt_salt, passphrase)
+                conns = [c for _p, c in pairs]
+                stats['skipped_shards'] = failures or []
+            except Exception as exc:
+                note(f'  [WARN] 分片打开失败，回退主库: {exc}')
+                conns = [open_db(nt_db, nt_key, nt_salt)]
+            if not conns:
+                raise RuntimeError('没有可打开的消息分片')
+            self_id = _find_self_id(conns[0], config.get('wxid', ''))
+            chat_stats = collect_chat_stats_multi(conns, year, name_map, self_id)
             stats.update(chat_stats)
-            print(f'  ✓ 聊天数据: {chat_stats["total_msgs"]:,} 条消息')
+            note(f'  ✓ 聊天数据: {chat_stats["total_msgs"]:,} 条消息')
+            merged_payments = None
+            for conn in conns:
+                part = collect_payments(conn, year)
+                if not part:
+                    continue
+                if merged_payments is None:
+                    merged_payments = {'monthly_income': list(part['monthly_income']),
+                                       'monthly_expense': list(part['monthly_expense']),
+                                       'total_count': part['total_count']}
+                else:
+                    merged_payments['total_count'] += part['total_count']
+                    for i in range(12):
+                        merged_payments['monthly_income'][i] = round(merged_payments['monthly_income'][i] + part['monthly_income'][i], 2)
+                        merged_payments['monthly_expense'][i] = round(merged_payments['monthly_expense'][i] + part['monthly_expense'][i], 2)
+            if merged_payments:
+                stats['payments'] = merged_payments
+                note(f'  ✓ 支付数据: {merged_payments["total_count"]} 条')
+        except Exception as exc:
+            note(f'  [WARN] 聊天数据: {exc}')
+        finally:
+            for c in conns:
+                try:
+                    c.close()
+                except Exception:
+                    pass
 
-            payments = collect_payments(conn, year)
-            if payments:
-                stats['payments'] = payments
-                print(f'  ✓ 支付数据: {payments["total_count"]} 条')
-            conn.close()
-        except Exception as e:
-            print(f'  [WARN] 聊天数据: {e}')
-
-    # Article stats
     try:
         article_stats = collect_article_stats(year)
         stats.update(article_stats)
-        print(f'  ✓ 文章数据: {article_stats["total_articles"]} 篇')
-    except Exception as e:
-        print(f'  [WARN] 文章数据: {e}')
+        note(f'  ✓ 文章数据: {article_stats["total_articles"]} 篇')
+    except Exception as exc:
+        note(f'  [WARN] 文章数据: {exc}')
 
-    # AI summary
+    if args.format == 'json':
+        emit({'success': True, 'schema': 'weflow-annual-report/v1', **stats})
+        return 0
+
     ai_summary = ''
     if not args.skip_ai and api_key:
-        print('  ⏳ 生成 AI 总结...')
+        note('  ⏳ 生成 AI 总结...')
         ai_summary = generate_ai_summary(stats, api_key)
         if ai_summary:
-            print('  ✓ AI 总结生成完成')
+            note('  ✓ AI 总结生成完成')
 
-    # Generate HTML
     html = generate_html(year, stats, ai_summary, share_mode=args.share)
+    html = apply_template(html, args.template or 'classic')
     out_path = args.output or os.path.join(OUTPUT_ROOT, f'annual-report-{year}.html')
     os.makedirs(os.path.dirname(out_path) or '.', exist_ok=True)
     with open(out_path, 'w', encoding='utf-8') as f:
         f.write(html)
-
-    print(f'\n✓ 报告已生成: {out_path}')
-    print(f'  文件大小: {len(html) / 1024:.1f} KB')
+    note(f'\n✓ 报告已生成: {out_path}')
+    note(f'  文件大小: {len(html) / 1024:.1f} KB')
+    return 0
 
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main() or 0)

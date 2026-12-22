@@ -6927,6 +6927,52 @@ ad-hoc 重签；只在 4.2.1 + Ventura(x86_64) 验证过。
 旧值不是合法 JSON 时退回只用新值（一条坏 JSON 不能把功能堵死）、新值为空时不动旧值。
 三处写入（`applyScannedKeys`、`dbkey --scan-macos --save`、`dbkey --scan --json --save`）统一走它。
 
+## D-236 安装脚本 + tag 发布流水线 + 排障/提示词文档（P2-1/P2-3/P2-4，2026-12-22）
+
+**决定**：① 安装脚本只从 `https://registry.npmjs.org` 安装，先检查 Node ≥22.13 / Python ≥3.10，再 `npm install -g weflow-cli` → `weflow-cli setup --json` → `check --json`；支持 `--dry-run`；不下载/执行额外脚本。② `.github/workflows/release.yml`：`v*` tag 或手动 `workflow_dispatch`；要求 package/lock/server.json 版本与 tag 一致，跑文档命令面/TS/Python 测试/`npm pack --dry-run`；发布必须存在 `NPM_TOKEN` secret，dispatch 默认 dry-run；成功后 `gh release create`。③ `docs/COMPATIBILITY.md` 加风险矩阵并链到 SECURITY/FAQ，FAQ/SKILL 加统一排障顺序（`check --json` coverage → `check --report` → COMPATIBILITY → provider/daemon/MCP 检查），`docs/prompts.md` 提供 Agent 提示词示例；不扩写取钥/自动化细节，不做账号安全/兼容性保证。
+
+**没做的**：Homebrew tap / 预编译二进制分发（当前走 npm + Node/Python）；自动签名/公证；发布后的 registry 校验（见 docs/NPM-PUBLISH.md，手动/后续 workflow 可加）。
+
+## D-235 年度报告产品化：结构化统计 + 主题模板 + MCP 仅只读统计（P2-2，2026-12-22）
+
+**背景**：`annual_report.py` 只出 HTML、只读主库分片、缺结构化字段与模板选择；生态里年报是 12 月拉新场景，但分享前需脱敏。
+
+**决定**：① `annual_report.py` 加 `--format html|json`（`--json` 兼容）与 `--template <name>`（`scripts/data/annual_templates/{classic,minimal,dark}.html` 作为主题 `<style>` 注入 `</head>`，模板名仅字母数字下划线连字符）。JSON 模式纯本地：静默进度、不写文件、不调用 AI（即使带 `--api-key`）。② 数据层改为 `connect_message_shards_detailed` 扫全部分片（失败记 `skipped_shards`），补齐结构化字段：`active_days`/`longest_streak_days`/`night_owl_ratio`/`peak_day`/`peak_hour`/`peak_weekday`/`peak_month`/`monthly`/`heatmap`/`by_type`/`top_emojis`/`reply_latency`/`top_chats`/`top_group_chats`/`skipped_shards`；`reply_latency` 只在能从 Name2Id 找到自己的 sender id 时计算，否则如实为 `null`（不猜）。③ MCP 只加手写只读工具 `wechat.annual_report`（`annual_report.py <year> --format json --skip-ai`，输出脱敏、无路径、不写文件）与提示词 `annual_report`；不加入助手工具表（避免 agentVersion/云端行为联动）。
+
+**没做的**：年份对比/多套完整 HTML 版式（当前模板是主题样式叠加）；在线体验页；`--json` 不输出图片/图表。
+
+## D-234 取钥 provider 插件层 + 逐库 coverage（P1-5，2026-12-22）
+
+**背景**：取钥路径分散在 `KeyService`/`dbkey_scan.py`/各平台 capture 脚本；新微信版本/新平台只能改核心；`check` 也没有逐库告诉用户「缺密钥 / 密钥过期 / 文件不完整」。
+
+**决定**：① 配置键 `keyProviders`（字符串 JSON 数组，默认空=关闭）由 `scripts/key_provider.py`（协议/校验/不回显）与 `src/services/keyProviderService.ts`（解析/收敛/注入 runner）实现链式调用。provider 是**用户自己配置的本地命令**；stdin 只传 `dbPath/wechatVersion/platform`（不含密钥），只接受 `{keys:{<basename>|"primary":{key(64hex),salt(8-64hex)}}}`；失败/无效/超时的错误文案不含 provider stdout/stderr；`platforms`/`wechatVersions` 过滤（版本未知时跳过版本受限 provider）。内置取钥保持不变，`KeyService.autoExtractKey` 仅在内置失败且配置了 provider 时兜底。新增 `weflow-cli key-provider status|resolve [--dry-run] --yes`；resolve 成功用 `configService` 加密写 `ntKey`/`ntSalt`，输出不回显密钥。② `src/services/dbCoverage.ts::buildDbCoverage` 纯函数产出每库 `{db,state,note}`（`ready/missing_key/stale_key/incomplete_header/no_databases`；版本主版本不一致/格式异常 → stale_key；文件 <4096 字节 → incomplete_header）；`check --json` 含 `coverage` + `keyProviders{configured,invalid}`，`--report` 渲染逐库覆盖；消息库缺密钥且配置了 provider 时 `check --fix` 先打印再确认执行 `key-provider resolve --yes`。③ `docs/NT_DATABASES.md` 记录 provider 协议（不展开取钥细节）；新 `docs/COMPATIBILITY.md` 汇总平台 × 微信版本 × 已验证能力（以 `WECHAT_VERIFIED` 与 CHANGELOG 验证行为准）。
+
+**没做的**：provider 不自动在每次读库时调用（只在显式 resolve 或 KeyService 内置失败时）；覆盖状态不实际开库验钥（不增加每次 check 的 SQLCipher 开销）；provider 的签名/权限校验留给用户配置与操作系统。
+
+## D-233 本地常驻 daemon + MCP 预热（P1-1，2026-12-22）
+
+**背景**：`pythonBridge` 每次调用都 spawn Python；`read_image.py` 每次重建媒体索引（单聊 1–2s、大群 18–24s），MCP 首查尤其慢。
+
+**决定**：新增 `scripts/daemon_server.py`（Python 常驻；POSIX Unix socket / Windows 回环临时端口；`~/.weflow-cli/daemon.json` 0600 含 pid + 随机 token，请求常量时间校验）与 `src/services/localDaemon.ts`（连接/超时/回退/启停）。**只**允许白名单只读脚本（默认 `read_image.py`；`WEFLOW_DAEMON_ALLOWED_SCRIPTS` 仅测试/诊断，basename 校验）；不落明文库，只在进程内缓存模块与 `read_image` 的媒体索引（按会话媒体根的路径/大小/mtime 签名 + 300s TTL；微信没运行/派生不出 v2 key 时不缓存；≤64MB、最多 2 个会话）。`pythonBridge.runPythonJson` 在真实 runner、无 stdin/env 覆盖时对 `read_image.py` 优先走 daemon，传输失败/超时/不可用返回 null 回退 spawn（测试注入 runner 不走）。`weflow-cli daemon start|stop|status`；MCP `startServer()` 后台 `warmupForMcp()`（不阻塞/不写 stdout；`WEFLOW_DAEMON=0`、`WEFLOW_WARMUP=0`、`WEFLOW_MCP_WARMUP=0` 可关）。
+
+**没做的**：daemon 不代理全部脚本（先只覆盖最慢的读图）；不缓存 sqlcipher 连接（先避免跨调用持有连接/锁）；不做跨版本热升级（版本失配的状态文件忽略，由 start/ensure 重新拉取）。
+
+## D-232 补充索引升级 FTS5 + 增量（2026-12-22）
+
+**背景**：微信 `message_fts.db` 只覆盖约 74%（纯媒体/文件不在内）；自家补充索引原为普通 SQLite 表 + `LIKE '%词%'` 且主库 mtime/大小一变就全量重建。
+
+**决定**：`scripts/msg_index.py`（索引版本 2）改为 SQLite FTS5：文本切成 ASCII 词（小写）+ 中文 bigram，末尾隔一个分隔 token 放中文 unigram（单字查询用）；查询用 `MATCH`（多字中文为 bigram 短语、ASCII 词前缀）。按分片 `basename` 记录 mtime+size（含 `-wal`）签名，只重扫变了的 shard（删除该 shard 旧行 + FTS 行后重写）；首次/版本升级/`--force` 走临时库全量重建再原子替换。`connect_message_shards_detailed` 的失败记入 meta `skipped_shards`，不删旧行；从未索引过的分片缺失 → `status.stale=True`（查询拒绝半份索引），下次 build 会重试（`skippedShards` 非空时 build 不提前 skipped）。`coverage.index` 暴露 `mode/built/stale/rows/updatedAt/skippedShards`。索引仍为本地明文缓存（默认 `~/.weflow-cli/search-index.db`，0600），不存原图/二进制。
+
+**没做的**：FTS5 trigram / 外部分词器（自定义 bigram 已够）；索引加密（本地 0600，按 CACHE/SECURITY 的既有边界）。
+
+## D-231 全局输出格式 opt-in：`--format json|text`（2026-12-22）
+
+**背景**：调研里 wxkit / wechat-cli 把默认输出做成 YAML / JSON 以省 token；我们的命令默认是人类文本、`--json` 显式传，Agent 每次要记得加，错误面也各自处理。
+
+**决定**：新增 `--format json|text` 与 `WEFLOW_OUTPUT_FORMAT`（`bin/cliHelpers.ts::normalizeOutputFormatArgs`）：`json` 在 Commander 解析前被翻译成命令本来就支持的 `--json`（`test/json-surface.test.ts` 钉住每个叶子命令都有它；`mcp` 例外不注入），`text` 覆盖 env，无子命令时不注入；`yaml` 暂不支持，返回 `INVALID_FORMAT`。**不改任何命令的默认输出**，避免破坏既有脚本/文档命令校验；文档（README×2/COMMANDS/llms）与 `test/output-format.test.ts` 同步。
+
+**没做的**：yaml 序列化（需要新依赖或自写 emitter，收益不确定）；默认自动 JSON（等 Agent 调用方明确需要再议）。
+
 ## D-230 专题空间（Topic）：按「一件事」组织的本地业务层（2026-12-18）
 
 **背景**：现有能力按数据来源组织（聊天检索 / 公众号日报 / 收藏 / 待办 / 知识库 / 关系分析），用户推进一件事

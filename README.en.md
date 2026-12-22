@@ -54,7 +54,7 @@ weflow-cli search-messages -q "keyword" --since 30d   # find where something was
 weflow-cli ask "what did I promise last month"  # ask in plain language; every claim carries its source
 ```
 
-It ships no GUI on purpose. The effort goes into **making chat history into data that scripts and AI can call**: 43 assistant tools; the MCP interface serves 40 tools (35 derived from the assistant table + 5 hand-written), plugging into Claude Code and other AI editors.
+It ships no GUI on purpose. The effort goes into **making chat history into data that scripts and AI can call**: 43 assistant tools; the MCP interface serves 47 tools (35 derived from the assistant table + 12 hand-written), plugging into Claude Code and other AI editors.
 
 ## At a glance
 
@@ -86,6 +86,8 @@ It does exactly one thing: **turn what is already retrievable into a paragraph y
 
 ## Quick start
 
+> You can also run the repository's `scripts/install.sh` (macOS/Linux) or `scripts/install.ps1` (Windows): it checks Node ≥22.13 / Python ≥3.10, installs from the official npm registry, and runs `setup` / `check` (supports `--dry-run`).
+
 You need Node.js 22.13+, Python 3.10+, and a machine where WeChat is already logged in.
 
 ```powershell
@@ -112,9 +114,13 @@ Grouped by what you want to do — jump to your own goal:
 
 | What you want to do | Command |
 | --- | --- |
-| Export chat history (HTML / Markdown / JSON / TXT / Excel) | `weflow-cli export "Contact A" html` |
+| Export chat history (HTML / Markdown / JSON / JSONL / TXT / Excel / CSV) | `weflow-cli export "Contact A" html` (big exports: `jsonl` + `--incremental`/`--resume`) |
 | Read what someone said in a period | `weflow-cli messages "Contact A" -n 20` |
 | Find where something was said, across chats | `weflow-cli search-messages -q "keyword" --since 30d` |
+| Complete search coverage (local FTS5 index for media/files) | `weflow-cli index build` · `index status` · `index clear` (incremental per shard; index at `~/.weflow-cli/search-index.db`, 0600) |
+| Local daemon (faster repeated image reads) | `weflow-cli daemon start` · `daemon status` · `daemon stop` (persistent Python process reusing modules/media-index cache; MCP pre-warms it by default; `WEFLOW_DAEMON=0` disables) |
+| Annual report (templates + structured stats) | `weflow-cli annual-report 2026 --report-format html` (`--template classic\|minimal\|dark`; `--json` returns active/streak days, night-owl ratio, peaks, heatmap, types, emojis, reply latency — local, no AI) |
+| Key-provider plugin layer (off by default) | `weflow-cli key-provider status` · `key-provider resolve --yes` (configure local commands in `keyProviders`; key is encrypted into config and never echoed) |
 | Favorites export (markdown / json / **csv**) | `weflow-cli fav export csv -o fav.csv` |
 | Search WeChat favorites | `weflow-cli fav list -t article -k keyword` |
 | Contacts export (csv/md/json; **no wxid exported**) | `weflow-cli contacts --export csv --out ./output` |
@@ -186,6 +192,8 @@ Grouped by what you want to do — jump to your own goal:
 >
 > You can also pass `--tool-prefix <prefix> --tool-sep <.|_>`. The server also exposes Resources (`weflow://daily/latest`, `weflow://daily/YYYY-MM-DD`, `weflow://vault/overview`), Prompts (`daily_brief`, `chat_brief`, `concept_lesson`, `who_owes_reply`) and tool annotations (read-only / open-world hints); see [docs/MCP.md](./docs/MCP.md).
 
+> **Script/agent output**: every command accepts `--format json` (equivalent to adding `--json`, e.g. `weflow-cli sessions --format json`) or the `WEFLOW_OUTPUT_FORMAT=json` environment variable; `--format text` overrides back to human text. The default stays human-readable (existing scripts keep their behavior); `yaml` is not supported yet.
+
 > **Why Jev for routing**: the assistant uses a decision model (Jev) that **only judges, never generates text** to decide "does this need local data, and which kind" — instead of letting the generating model guess. Measured on 17 questions: **0 routed to a wrong tool**, ~1.3 s per decision, and every uncertain case falls back safely (byte-identical to having it off). Numbers and caveats in [docs/AGENT.md](./docs/AGENT.md) ("Why Jev for routing").
 
 ## How it compares
@@ -193,11 +201,11 @@ Grouped by what you want to do — jump to your own goal:
 | | weflow-cli | [Moect](https://github.com/mofan6/Moect) | [WeFlow](https://weflow.top) |
 | --- | --- | --- | --- |
 | Form | CLI + MCP | Desktop GUI | Desktop GUI |
-| Chat export | ✅ HTML/MD/JSON/TXT/Excel/**CSV** | ✅ seven formats | ✅ several formats |
+| Chat export | ✅ HTML/MD/JSON/JSONL/TXT/Excel/**CSV** | ✅ seven formats | ✅ several formats |
 | Transfers, red packets, mini-programs, files | ✅ `extras money/mini/files` | ❌ | ❌ |
 | Daily report of official accounts (fetch + AI digest + mail) | ✅ | ❌ | ❌ |
 | Personal knowledge base / semantic search / concept graph | ✅ | ❌ | ❌ |
-| MCP / tool interface for AI editors | ✅ 40 tools | ❌ | ❌ |
+| MCP / tool interface for AI editors | ✅ 47 tools | ❌ | ❌ |
 | Natural-language Q&A with evidence | ✅ | ❌ | ❌ |
 | Windows | ✅ | ✅ | ✅ |
 | Linux | ✅ verified | ❌ | ⚠️ official pkg Windows-only; community builds exist |
@@ -257,7 +265,10 @@ Full navigation (organised as "I want to do X → read Y", covering all docs) is
 | Cross-machine setup | [docs/SETUP.md](./docs/SETUP.md) (Chinese) |
 | Moments archiving and media | [docs/SNS_GUIDE.md](./docs/SNS_GUIDE.md) (Chinese) |
 | The AI assistant (memory, tools, panel, scenes, skills) | [docs/AGENT.md](./docs/AGENT.md) |
-| MCP integration (40 tools, permission boundaries) | [docs/MCP.md](./docs/MCP.md) |
+| MCP integration (47 tools, permission boundaries) | [docs/MCP.md](./docs/MCP.md) |
+| Local HTTP API (read-only + SSE, token/loopback/allow-list) | [docs/HTTP_API.md](./docs/HTTP_API.md) |
+| Platform × WeChat version × verified capabilities | [docs/COMPATIBILITY.md](./docs/COMPATIBILITY.md) |
+| Agent prompt examples (daily/find/cleanup/annual report/evidence) | [docs/prompts.md](./docs/prompts.md) |
 | macOS / Linux platform notes | [docs/MACOS.md](./docs/MACOS.md) · [docs/LINUX.en.md](./docs/LINUX.en.md) |
 | **Build on top of it** (contracts / exit codes / three integration paths) | [docs/DOWNSTREAM.md](./docs/DOWNSTREAM.md) |
 | Upgrading (will a new version break me?) | [docs/UPGRADING.md](./docs/UPGRADING.md) |

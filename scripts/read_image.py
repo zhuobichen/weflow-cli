@@ -48,6 +48,81 @@ except Exception:
     CACHE_DIR = os.path.join(SCRIPT_DIR, 'output', '.cache', 'read-image')
 MAX_SIDE = 720
 
+# P1-1：daemon 长驻进程里的媒体索引缓存（只在 WEFLOW_MEDIA_CACHE=1 时启用，CLI 一次性进程不碰）。
+# 键 (account_dir, own_wxid, talker) → (roots 签名 + v2 可用性, image_map, 时间戳)；签名变了/超时即作废。
+# 只在 v2 key 能派生时缓存（微信没运行时结果可能缺 V2 缩略图，不能把"暂时看不到"缓存住）。
+_MEDIA_INDEX_CACHE = {}
+_MEDIA_CACHE_TTL = 300
+_MEDIA_CACHE_MAX_ENTRIES = 2
+_MEDIA_CACHE_MAX_BYTES = 64 * 1024 * 1024
+
+
+def _media_roots(account_dir, talker):
+    md5 = hashlib.md5(talker.encode()).hexdigest()
+    roots = [os.path.join(account_dir, 'msg', 'attach', md5)]
+    cache_root = os.path.join(account_dir, 'cache')
+    try:
+        for month in sorted(os.listdir(cache_root)):
+            d = os.path.join(cache_root, month, 'Message', md5)
+            if os.path.isdir(d):
+                roots.append(d)
+    except OSError:
+        pass
+    return roots
+
+
+def _media_index_signature(account_dir, talker):
+    """会话媒体根下所有文件的 (相对路径, 大小, mtime) 摘要——只 stat，不解码。"""
+    import time
+    digest = hashlib.sha1()
+    for root in _media_roots(account_dir, talker):
+        if not os.path.isdir(root):
+            continue
+        for current, dirs, files in os.walk(root):
+            dirs.sort()
+            for name in sorted(files):
+                path = os.path.join(current, name)
+                try:
+                    st = os.stat(path)
+                    digest.update(('%s|%d|%d\n' % (os.path.relpath(path, root), st.st_size, int(st.st_mtime))).encode('utf-8', 'replace'))
+                except OSError:
+                    continue
+    return digest.hexdigest()
+
+
+def _scan_account_media_cached(account_dir, own_wxid, talker):
+    import time
+    if not os.environ.get('WEFLOW_MEDIA_CACHE'):
+        return E.scan_account_media(account_dir, own_wxid, talker)
+    try:
+        v2 = E.resolve_v2_media_key(account_dir, own_wxid)
+    except Exception:
+        v2 = None
+    if v2 is None:
+        # 微信没在运行：结果可能只是"暂时看不到"，不缓存
+        _MEDIA_INDEX_CACHE.pop((account_dir, own_wxid, talker), None)
+        return E.scan_account_media(account_dir, own_wxid, talker)
+    signature = _media_index_signature(account_dir, talker) + '|v2=1'
+    key = (account_dir, own_wxid, talker)
+    now = time.time()
+    entry = _MEDIA_INDEX_CACHE.get(key)
+    if entry and entry[0] == signature and now - entry[2] < _MEDIA_CACHE_TTL:
+        return entry[1]
+    result = E.scan_account_media(account_dir, own_wxid, talker)
+    total = sum(len(v[0]) for v in result.values())
+    if total <= _MEDIA_CACHE_MAX_BYTES:
+        _MEDIA_INDEX_CACHE[key] = (signature, result, now)
+        while len(_MEDIA_INDEX_CACHE) > _MEDIA_CACHE_MAX_ENTRIES:
+            oldest = min(_MEDIA_INDEX_CACHE, key=lambda k: _MEDIA_INDEX_CACHE[k][2])
+            _MEDIA_INDEX_CACHE.pop(oldest, None)
+    return result
+
+
+def cache_stats():
+    return {'entries': len(_MEDIA_INDEX_CACHE),
+            'bytes': sum(sum(len(v[0]) for v in e[1].values()) for e in _MEDIA_INDEX_CACHE.values())}
+
+
 
 def _ok(payload):
     emit(dict(success=True, **payload))
@@ -263,7 +338,7 @@ def main():
     content = row[8] or ''
 
     image_map = E.scan_nt_cache(cache_dir, args.talker, account_dir, own_wxid)
-    account_media = E.scan_account_media(account_dir, own_wxid, args.talker)
+    account_media = _scan_account_media_cached(account_dir, own_wxid, args.talker)
     for media_key, media in account_media.items():
         if media_key in image_map:
             continue

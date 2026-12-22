@@ -176,7 +176,7 @@ class FailureEnvelopeCodeTest(unittest.TestCase):
                     j += 1
                 block = src[i:j + 1]
                 if "'code'" not in block and '"code"' not in block:
-                    missing.append('%s:%d' % (path.name, src[:i].count(String.fromCharCode(10)) + 1))
+                    missing.append('%s:%d' % (path.name, src[:i].count('\n') + 1))
         self.assertEqual(missing, [], '这些失败信封没有 code（下游分支会落空）：%s' % missing)
 
     def test_fail_helper_defaults_to_a_code(self):

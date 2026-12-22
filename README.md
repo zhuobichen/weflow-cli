@@ -54,7 +54,7 @@ weflow-cli search-messages -q "关键词" --since 30d   # 全库找一句话在�
 weflow-cli ask "上个月我答应过谁什么"          # 用自然语言问，每条结论挂原话
 ```
 
-它不做图形界面，把力气花在**让聊天记录变成能被脚本和 AI 调用的数据**：43 个助手工具；MCP 接口共 40 个工具（35 个由助手工具派生 + 5 个手写），接进 Claude Code 等 AI 编辑器。
+它不做图形界面，把力气花在**让聊天记录变成能被脚本和 AI 调用的数据**：43 个助手工具；MCP 接口共 47 个工具（35 个由助手工具派生 + 12 个手写），接进 Claude Code 等 AI 编辑器。
 
 ## 效果一览
 
@@ -86,6 +86,8 @@ $ weflow-cli fav list -n 3
 
 ## 三分钟上手
 
+> 也可以运行仓库里的 `scripts/install.sh`（macOS/Linux）或 `scripts/install.ps1`（Windows）：检查 Node ≥22.13 / Python ≥3.10，从官方 npm 源安装并运行 `setup` / `check`（支持 `--dry-run` 只看要执行的命令）。
+
 需要 Node.js 22.13+、Python 3.10+，以及一台已登录微信的电脑。
 
 ```powershell
@@ -112,9 +114,13 @@ weflow-cli sessions
 
 | 你想做的事 | 命令 |
 | --- | --- |
-| 导出聊天记录（HTML / Markdown / JSON / TXT / Excel） | `weflow-cli export "联系人" html` |
+| 导出聊天记录（HTML / Markdown / JSON / JSONL / TXT / Excel / CSV） | `weflow-cli export "联系人" html`（大导出用 `jsonl` + `--incremental`/`--resume`） |
 | 查某人某段时间说了什么 | `weflow-cli messages "联系人" -n 20` |
 | 找一句话在哪说的（可限时间/群聊） | `weflow-cli search-messages -q "关键词" --since 30d` |
+| 补全搜索（本地 FTS5 索引：纯媒体/文件） | `weflow-cli index build` · `index status` · `index clear`（按分片增量；索引在 `~/.weflow-cli/search-index.db`，0600） |
+| 本地 daemon（加速连续读图） | `weflow-cli daemon start` · `daemon status` · `daemon stop`（常驻 Python 进程复用模块/媒体索引缓存；MCP 启动默认后台预热；`WEFLOW_DAEMON=0` 关闭） |
+| 年度报告（模板 + 结构化统计） | `weflow-cli annual-report 2026 --report-format html`（`--template classic\|minimal\|dark`；`--json` 输出活跃天数/连续/夜猫/高峰/热力/类型/表情/回复时长等统计、纯本地不调用 AI） |
+| 取钥 provider 插件层（默认关闭） | `weflow-cli key-provider status` · `key-provider resolve --yes`（`keyProviders` 配置本地命令；密钥加密写入配置、不回显） |
 | 微信收藏导出（markdown / json / **csv**） | `weflow-cli fav export csv -o fav.csv` |
 | 微信收藏检索 | `weflow-cli fav list -t article -k 关键词` |
 | 联系人导出（csv/md/json；**不导出 wxid**） | `weflow-cli contacts --export csv --out ./output` |
@@ -186,6 +192,8 @@ weflow-cli sessions
 >
 > 也可以用启动参数 `--tool-prefix <前缀> --tool-sep <.|_>`；服务还提供 Resources（`weflow://daily/latest`、`weflow://daily/YYYY-MM-DD`、`weflow://vault/overview`）、Prompts（`daily_brief` / `chat_brief` / `concept_lesson` / `who_owes_reply`）与工具 annotations（只读/联网提示），详见 [docs/MCP.md](./docs/MCP.md)。
 
+> **脚本/Agent 输出**：任何命令都可以加 `--format json`（等价于给该命令加 `--json`，例如 `weflow-cli sessions --format json`），也可以设环境变量 `WEFLOW_OUTPUT_FORMAT=json`；`--format text` 覆盖回人类文本。默认仍是人类可读文本（不改变既有脚本行为）；`yaml` 暂未支持。
+
 > **为什么用 Jev 做路由**：助手用一个只做判断、不生成文本的决策模型（Jev）决定"该不该查本机数据、查哪一种"，而不是让生成模型顺手猜。实测 17 问 **0 次路由到错误工具**、单次判断约 1.3s、任何不确定都安全回退（回退与不开时逐字节一致）。数字与边界见 [docs/AGENT.md「为什么用 Jev 做路由」](./docs/AGENT.md)。
 
 ## 与同类工具怎么选
@@ -197,7 +205,7 @@ weflow-cli sessions
 | 转账/红包 · 小程序 · 文件汇总 | ✅ `extras money/mini/files` | ❌ | ❌ |
 | 公众号日报（抓取＋AI 摘要＋邮件） | ✅ | ❌ | ❌ |
 | 个人知识库 / 语义检索 / 概念图谱 | ✅ | ❌ | ❌ |
-| MCP / 给 AI 编辑器的工具接口 | ✅ 40 个工具 | ❌ | ❌ |
+| MCP / 给 AI 编辑器的工具接口 | ✅ 47 个工具 | ❌ | ❌ |
 | 自然语言问答（结果挂证据） | ✅ | ❌ | ❌ |
 | Windows | ✅ | ✅ | ✅ |
 | Linux | ✅ 已验证 | ❌ | ⚠️ 官方包仅 Windows；有社区构建 |
@@ -257,7 +265,10 @@ macOS 详见 [docs/MACOS.md](./docs/MACOS.md)，Linux 详见 [docs/LINUX.md](./d
 | 跨电脑部署 | [docs/SETUP.md](./docs/SETUP.md) |
 | 朋友圈归档与媒体 | [docs/SNS_GUIDE.md](./docs/SNS_GUIDE.md) |
 | AI 助手（记忆、工具、面板、场景、技能） | [docs/AGENT.md](./docs/AGENT.md) |
-| MCP 集成（40 个工具、权限边界） | [docs/MCP.md](./docs/MCP.md) |
+| MCP 集成（47 个工具、权限边界） | [docs/MCP.md](./docs/MCP.md) |
+| 本地 HTTP API（只读 + SSE，令牌/回环/白名单） | [docs/HTTP_API.md](./docs/HTTP_API.md) |
+| 平台 × 微信版本 × 已验证能力 | [docs/COMPATIBILITY.md](./docs/COMPATIBILITY.md) |
+| 给 Agent 的提示词示例（日报/查找/清理/年报/证据包） | [docs/prompts.md](./docs/prompts.md) |
 | macOS / Linux 平台说明 | [docs/MACOS.md](./docs/MACOS.md) · [docs/LINUX.md](./docs/LINUX.md) |
 | **在下游项目里接入**（契约 / 退出码 / 三种接法） | [docs/DOWNSTREAM.md](./docs/DOWNSTREAM.md) |
 | 升级（跨版本会不会改坏我） | [docs/UPGRADING.md](./docs/UPGRADING.md) |

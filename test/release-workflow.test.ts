@@ -1,0 +1,120 @@
+/**
+ * P2-1/P2-3/P2-4：安装脚本、发布 workflow、排障/风险文档与 Agent 提示词的存在性与安全约束。
+ * 只做静态检查 + 可用的 shell/pwsh 语法检查，不执行安装。
+ */
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { spawnSync } from 'node:child_process'
+
+const root = process.cwd()
+const read = (p: string) => readFileSync(join(root, p), 'utf8')
+
+test('install.sh：官方源、版本检查、setup/check、无下载/提权模式', () => {
+  const text = read('scripts/install.sh')
+  assert.match(text, /^#!\/usr\/bin\/env bash/)
+  assert.match(text, /22\.13/)
+  assert.match(text, /\(3, 10\)|\(3,10\)/)
+  assert.match(text, /https:\/\/registry\.npmjs\.org/)
+  assert.match(text, /npm install -g weflow-cli/)
+  assert.match(text, /weflow-cli setup --json/)
+  assert.match(text, /weflow-cli check --json/)
+  assert.match(text, /--dry-run/)
+  assert.match(text, /mcp-config/)
+  assert.match(text, /SKILL\.md/)
+  for (const banned of ['curl ', 'wget ', '| sh', '| bash', 'eval ']) {
+    assert.equal(text.includes(banned), false, `install.sh 不应包含 ${banned}`)
+  }
+  const hasBash = spawnSync('bash', ['--version'], { encoding: 'utf8' }).status === 0
+  if (hasBash) {
+    const syntax = spawnSync('bash', ['-n', join(root, 'scripts', 'install.sh')], { encoding: 'utf8' })
+    assert.equal(syntax.status, 0, syntax.stderr)
+  }
+})
+
+test('install.ps1：官方源、版本检查、无下载/执行表达式模式', () => {
+  const text = read('scripts/install.ps1')
+  assert.match(text, /param\(\s*\[switch\]\$DryRun/)
+  assert.match(text, /Get-Command node/)
+  assert.match(text, /22\.13/)
+  assert.match(text, /\(3, 10\)/)
+  assert.match(text, /https:\/\/registry\.npmjs\.org/)
+  assert.match(text, /npm install -g weflow-cli/)
+  assert.match(text, /weflow-cli setup --json/)
+  assert.match(text, /weflow-cli check --json/)
+  assert.match(text, /mcp-config/)
+  for (const banned of ['Invoke-WebRequest', 'Invoke-Expression', 'Start-BitsTransfer', 'curl ']) {
+    assert.equal(text.includes(banned), false, `install.ps1 不应包含 ${banned}`)
+  }
+  const pwsh = spawnSync('pwsh', ['-NoProfile', '-Command', '[scriptblock]::Create((Get-Content -Raw scripts/install.ps1)) | Out-Null'], {
+    cwd: root, encoding: 'utf8',
+  })
+  if (pwsh.status !== null && pwsh.status !== 0) {
+    // 某些环境没有 pwsh：只在真的运行了且语法错时失败
+    if (!/not recognized|不是内部或外部命令|No such file/i.test(pwsh.stderr || '')) {
+      assert.equal(pwsh.status, 0, pwsh.stderr)
+    }
+  }
+})
+
+test('release.yml：tag/workflow_dispatch、版本一致性、全量测试、NPM_TOKEN 门、GitHub Release', () => {
+  const text = read('.github/workflows/release.yml')
+  assert.match(text, /tags:\s*\n\s*-\s*'v\*'/)
+  assert.match(text, /workflow_dispatch:/)
+  assert.match(text, /publish:[\s\S]*?default:\s*false/)
+  assert.match(text, /package-lock\.json/)
+  assert.match(text, /server\.json/)
+  assert.match(text, /check_readme_commands\.py/)
+  assert.match(text, /npm test/)
+  assert.match(text, /pytest/)
+  assert.match(text, /npm pack --dry-run/)
+  assert.match(text, /secrets\.NPM_TOKEN/)
+  assert.match(text, /npm publish --access public/)
+  assert.match(text, /already published; skipping npm publish/, '已发布过的版本再次触发 workflow 时不应重复 npm publish（但仍建 Release）')
+  assert.match(text, /registry\.npmjs\.org\/weflow-cli/)
+  assert.match(text, /gh release create/)
+  assert.match(text, /registry-url:\s*'https:\/\/registry\.npmjs\.org'/)
+  assert.equal(/npm_[A-Za-z0-9]{20,}/.test(text), false, '不能硬编码 npm token')
+})
+
+test('release.yml 的 actions major 与 ci.yml 一致（v7 已核实存在，防版本漂移）', () => {
+  const release = read('.github/workflows/release.yml')
+  const ci = read('.github/workflows/ci.yml')
+  const actionRefs = (text: string) => [...text.matchAll(/uses:\s+([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)@([A-Za-z0-9_.-]+)/g)]
+    .map(m => `${m[1]}@${m[2]}`)
+  const rel = actionRefs(release)
+  const ciRefs = actionRefs(ci)
+  assert.ok(rel.length >= 3)
+  for (const ref of rel) {
+    assert.ok(ciRefs.includes(ref), `${ref} 不在 ci.yml 的已验证 action 列表里（先核实 tag 存在再同步）`)
+  }
+})
+
+test('P2-3/P2-4 文档：风险矩阵、排障顺序、SKILL、提示词示例、README/llms 入口', () => {
+  const compat = read('docs/COMPATIBILITY.md')
+  assert.match(compat, /## Risk matrix/)
+  assert.match(compat, /SECURITY\.md/)
+  assert.match(compat, /keyProviders/)
+  const faq = read('docs/FAQ.md')
+  assert.match(faq, /check --json/)
+  assert.match(faq, /check --report/)
+  assert.match(faq, /COMPATIBILITY\.md/)
+  assert.match(faq, /key-provider resolve/)
+  const skill = read('skills/weflow-cli/SKILL.md')
+  assert.match(skill, /## 排障/)
+  assert.match(skill, /check --report/)
+  assert.match(skill, /docS\/COMPATIBILITY\.md/i)
+  const prompts = read('docs/prompts.md')
+  for (const topic of ['Daily brief', 'Storage cleanup', 'Annual report', 'Evidence package', 'Check / troubleshooting']) {
+    assert.ok(prompts.includes(topic), `prompts.md 缺 ${topic}`)
+  }
+  const zh = read('README.md')
+  const en = read('README.en.md')
+  assert.match(zh, /docs\/prompts\.md/)
+  assert.match(en, /docs\/prompts\.md/)
+  assert.match(zh, /scripts\/install\.sh/)
+  assert.match(en, /scripts\/install\.sh/)
+  assert.match(read('docs/llms.txt'), /docs\/prompts\.md/)
+  assert.ok(existsSync(join(root, 'docs', 'prompts.md')))
+})

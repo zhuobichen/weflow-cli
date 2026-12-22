@@ -19,6 +19,7 @@ import {
   ListResourceTemplatesRequestSchema,
   ListToolsRequestSchema,
   ReadResourceRequestSchema,
+  type CallToolResult,
 } from '@modelcontextprotocol/sdk/types.js'
 import { readFileSync, readdirSync, existsSync, statSync } from 'fs'
 import { join } from 'path'
@@ -35,6 +36,9 @@ import {
   resolveToolNaming,
 } from './toolNaming.js'
 import { readImageForMcp } from './readImageTool.js'
+import { readAttachmentForMcp } from './readAttachmentTool.js'
+import { runPythonJson } from '../src/services/pythonBridge.js'
+import { warmupForMcp } from '../src/services/localDaemon.js'
 import { annotationsForTool } from './toolAnnotations.js'
 import { MCP_SERVER_INSTRUCTIONS } from './instructions.js'
 import {
@@ -43,6 +47,9 @@ import {
   readStaticResource,
 } from './resources.js'
 import { getStaticPrompt, listStaticPrompts } from './prompts.js'
+import { redactWxidStrings, sanitizeStorageOverview } from './redact.js'
+import { collectNewMessages } from '../src/services/newMessagesService.js'
+import { resolveSince } from '../src/utils/dateRange.js'
 
 // ---- 微信公众号文章抓取 ----
 
@@ -206,6 +213,32 @@ function searchArticles(args: Record<string, any>): string {
   ).join('\n\n')
 }
 
+/** 整数参数校验（0 也允许的那种；越界抛错，由调用处转成文本）。 */
+function intOption(args: Record<string, any>, name: string, fallback: number, min: number, max: number): number {
+  const raw = args?.[name]
+  if (raw === undefined || raw === null || raw === '') return fallback
+  const value = Number(raw)
+  if (!Number.isInteger(value) || value < min || value > max) {
+    throw new Error(`${name} 必须是 ${min}-${max} 的整数`)
+  }
+  return value
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+/** 只读脚本工具的通用返回：成功给 JSON 文本，失败给可读原因（不带本机路径/密钥）。 */
+async function readonlyScriptTool(
+  script: string, argv: string[], label: string, timeoutMs = 120_000,
+): Promise<CallToolResult> {
+  const r = await runPythonJson<Record<string, unknown>>(script, ['--json', ...argv], { timeoutMs })
+  if (!r.ok) {
+    return { content: [{ type: 'text', text: `(${label}失败：${String(r.error || '脚本没有给出原因').slice(0, 200)})` }] }
+  }
+  return { content: [{ type: 'text', text: JSON.stringify(redactWxidStrings(r.data), null, 2) }] }
+}
+
 /** 建一个 MCP Server（工具表与处理器）。stdio 与 HTTP 两条传输都用它，**每次都新建**无状态。 */
 export function buildServer(): Server {
   const server = new Server(
@@ -291,6 +324,94 @@ export function buildServer(): Server {
             verify: { type: 'boolean', description: '仅用于 file_id：先核对这个 file_id 被本会话的图片消息引用（默认 false，不查消息行）；local_id 本身已定位到消息' },
           },
           required: ['contact'],
+        },
+      },
+      {
+        name: 'wechat.read_attachment',
+        description: '按会话 + 消息 local_id（或 file_id / 附件 md5）读取一条消息的附件：图片返回 image 块、语音（SILK→WAV）返回 audio 块、文件/视频返回 MCP 嵌入资源（blob，≤8 MiB）。只读本机，不导出整段会话。',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            contact: { type: 'string', description: '会话 ID，或唯一匹配的会话名称' },
+            local_id: { type: 'number', description: '消息的 local_id；与 file_id 二选一' },
+            file_id: { type: 'string', description: '磁盘文件名里的 file_id / 附件 md5（32 位十六进制）；与 local_id 二选一' },
+          },
+          required: ['contact'],
+        },
+      },
+      {
+        name: 'wechat.storage_overview',
+        description: '微信数据目录磁盘占用盘点（只读，按类别汇总；可选 top 列图片缓存最大的会话）。返回 weflow-storage/v1 JSON。',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            top: { type: 'number', description: '列图片缓存最大的 N 个会话（0-100，默认 0）' },
+          },
+        },
+      },
+      {
+        name: 'wechat.bonds',
+        description: '关系温度：谁在冷却、谁在变热、谁只有微信这一条线（只读本地库，不联网、不调模型）。',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            days: { type: 'number', description: '看最近多少天（1-3650，默认 30）' },
+            top: { type: 'number', description: '每组列几条（1-50，默认 12）' },
+          },
+        },
+      },
+      {
+        name: 'wechat.promises',
+        description: '欠账清单：我说过要给谁做什么、后来做了没有（规则判定，带原话与后续证据；只读本地库）。',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            days: { type: 'number', description: '最近多少天（1-3650，默认 60）' },
+            limit: { type: 'number', description: '最多列几条（1-200，默认 30）' },
+            talker: { type: 'string', description: '只看某个会话（wxid 或昵称子串）' },
+          },
+        },
+      },
+      {
+        name: 'wechat.leads',
+        description: '线索雷达：聊天里的报价/采购/合作/需求信号，带原话与跟进状态（规则判定，不调模型；只读本地库）。',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            days: { type: 'number', description: '最近多少天（1-3650，默认 30）' },
+            min_score: { type: 'number', description: '最低分（0-100，默认 2）' },
+            limit: { type: 'number', description: '最多列几条（1-200，默认 20）' },
+          },
+        },
+      },
+      {
+        name: 'wechat.annual_report',
+        description: '某年的本地年度报告结构化统计（只读、不调用 AI、不写文件、不返回路径）：活跃天数/最长连续/夜猫比例/高峰日/时/星期/月/月度/小时/热力/类型/表情/回复时长（找不到自己 id 时为 null）/最常聊的私聊与群/跳过的分片。默认今年。',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            year: { type: 'number', description: '年份（1970-2100，默认今年）' },
+          },
+        },
+      },
+      {
+        name: 'wechat.get_new_messages',
+        description: '按时间窗跨会话取新消息（本地只读）。返回可续传 cursor{since,boundary}；把 cursor 原样传回可避免重复/漏。可选 contact 只看一个会话。',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            since: { type: 'string', description: '相对时间 30m/1h/24h/7d 或 YYYY-MM-DD（默认 1h）' },
+            contact: { type: 'string', description: '只看某个会话（会话 ID 或唯一匹配的名称）' },
+            limit: { type: 'number', description: '最多返回几条（1-500，默认 50）' },
+            cursor: {
+              type: 'object',
+              description: '上次返回的 cursor（可选；给了就优先于 since）',
+              properties: {
+                since: { type: 'number' },
+                boundary: { type: 'array', items: { type: 'string' } },
+              },
+            },
+          },
         },
       },
       // ---- 本地微信数据 (与 weflow-cli assistant / 微信 bot 共享工具层) ----
@@ -385,6 +506,91 @@ export function buildServer(): Server {
           return await readImageForMcp(args, resolveMcpTalker)
         }
 
+        case 'wechat.read_attachment': {
+          return await readAttachmentForMcp(args, resolveMcpTalker)
+        }
+
+        case 'wechat.storage_overview': {
+          try {
+            const top = intOption(args, 'top', 0, 0, 100)
+            const argv = top > 0 ? ['--top', String(top)] : []
+            const r = await runPythonJson<Record<string, any>>('storage.py', ['--json', ...argv], { timeoutMs: 300_000 })
+            if (!r.ok) return { content: [{ type: 'text', text: `(存储盘点失败：${String(r.error || '脚本没有给出原因').slice(0, 200)})` }] }
+            const data = sanitizeStorageOverview(r.data || {})   // 去掉 accountDir / raw wxid
+            return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] }
+          } catch (error) {
+            return { content: [{ type: 'text', text: `参数错误：${errorText(error)}` }] }
+          }
+        }
+
+        case 'wechat.bonds': {
+          try {
+            const days = intOption(args, 'days', 30, 1, 3650)
+            const top = intOption(args, 'top', 12, 1, 50)
+            return await readonlyScriptTool('bonds.py', ['--days', String(days), '--top', String(top)], '关系温度')
+          } catch (error) {
+            return { content: [{ type: 'text', text: `参数错误：${errorText(error)}` }] }
+          }
+        }
+
+        case 'wechat.promises': {
+          try {
+            const days = intOption(args, 'days', 60, 1, 3650)
+            const limit = intOption(args, 'limit', 30, 1, 200)
+            const argv = ['--days', String(days), '--limit', String(limit)]
+            const talker = String(args.talker ?? '').trim().slice(0, 100)
+            if (talker) argv.push('--talker', talker)
+            return await readonlyScriptTool('promises.py', argv, '欠账清单')
+          } catch (error) {
+            return { content: [{ type: 'text', text: `参数错误：${errorText(error)}` }] }
+          }
+        }
+
+        case 'wechat.leads': {
+          try {
+            const days = intOption(args, 'days', 30, 1, 3650)
+            const minScore = intOption(args, 'min_score', 2, 0, 100)
+            const limit = intOption(args, 'limit', 20, 1, 200)
+            return await readonlyScriptTool(
+              'leads.py', ['--days', String(days), '--min-score', String(minScore), '--limit', String(limit)], '线索雷达')
+          } catch (error) {
+            return { content: [{ type: 'text', text: `参数错误：${errorText(error)}` }] }
+          }
+        }
+
+        case 'wechat.annual_report': {
+          try {
+            const year = intOption(args, 'year', new Date().getFullYear(), 1970, 2100)
+            const r = await runPythonJson<Record<string, any>>(
+              'annual_report.py', [String(year), '--format', 'json', '--skip-ai'], { timeoutMs: 180_000 })
+            if (!r.ok) {
+              return { content: [{ type: 'text', text: `(年度报告失败：${String(r.error || '脚本没有给出原因').slice(0, 200)})` }] }
+            }
+            return { content: [{ type: 'text', text: JSON.stringify(redactWxidStrings(r.data), null, 2) }] }
+          } catch (error) {
+            return { content: [{ type: 'text', text: `参数错误：${errorText(error)}` }] }
+          }
+        }
+
+        case 'wechat.get_new_messages': {
+          try {
+            let talker = ''
+            if (args.contact) talker = await resolveMcpTalker(args.contact)
+            const cursor = args.cursor && typeof args.cursor === 'object' ? args.cursor as any : undefined
+            const since = cursor && Number.isFinite(Number(cursor.since))
+              ? Number(cursor.since)
+              : (resolveSince(args.since ?? '1h') ?? resolveSince('1h')!)
+            const limit = intOption(args, 'limit', 50, 1, 500)
+            const boundary = Array.isArray(cursor?.boundary)
+              ? cursor.boundary.map(String).slice(0, 500)
+              : []
+            const r = await collectNewMessages({ since, talker: talker || undefined, limit, boundary })
+            return { content: [{ type: 'text', text: JSON.stringify(redactWxidStrings(r), null, 2) }] }
+          } catch (error) {
+            return { content: [{ type: 'text', text: `(获取新消息失败：${errorText(error)})` }] }
+          }
+        }
+
         default: {
           // 插件工具先分流：确认门与转发都在 `pluginService`，这里不要自己再判一遍。
           if (name.startsWith(PLUGIN_TOOL_PREFIX)) {
@@ -438,6 +644,8 @@ export function buildServer(): Server {
  */
 /** 显式启动入口：给 `mcp-entry.mjs` 这类薄包装用（它们不是"被当脚本跑"，下面的 guard 不成立）。 */
 export async function startServer() {
+  // P1-1：后台预热 daemon（不阻塞、不写 stdout；WEFLOW_DAEMON=0 / WEFLOW_WARMUP=0 可关）。
+  void warmupForMcp().catch(() => {})
   // 插件是**子进程**：本服务退出时不关，它们会留在后台。所以两条传输都在这里收尾。
   let closing = false
   const shutdown = async (code: number) => {

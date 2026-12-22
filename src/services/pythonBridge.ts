@@ -181,6 +181,18 @@ export async function runPythonJson<T = any>(
   options: { timeoutMs?: number; stdin?: string; env?: Record<string, string> } = {},
 ): Promise<JsonResult<T>> {
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
+  // P1-1：真实的 runner 才优先走常驻 daemon（测试注入的假 runner 不走，避免碰本机 daemon）；
+  // 只对白名单只读脚本（read_image.py）、且没有 stdin/env 覆盖时尝试；daemon 不可用/超时/传输失败
+  // 返回 null → 继续走原来的 spawn，行为逐字不变。
+  if (runner === realRunner && !options.stdin && !options.env) {
+    try {
+      const { tryDaemonRun } = await import('./localDaemon.js')
+      const via = await tryDaemonRun<T>(script, args, { timeoutMs })
+      if (via) return via as JsonResult<T>
+    } catch {
+      /* 回退 spawn */
+    }
+  }
   let run: ScriptRun
   try {
     run = await runner(scriptPath(script), args, { timeoutMs, stdin: options.stdin, env: options.env })

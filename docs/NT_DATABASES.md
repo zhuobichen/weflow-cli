@@ -203,3 +203,33 @@ AES-128-CBC，key 同时当 IV                      # decrypt()
 4. `SessionTable.last_msg_type` / `last_msg_sub_type` / `last_msg_ext_type` 的语义未逐值验证
    （`draft` / `summary` 只是原样搬运，也没有语义结论）。
 5. `contact_pack_data` 的字段 8–12（256 / 177 行有）含义未验证。
+
+
+## 取钥 provider 插件层（keyProviders，P1-5）
+
+默认**关闭**（`keyProviders` 为空）。用户可以在 `~/.weflow-cli/config.json` 里配置一串**本地命令**，
+在需要时由调用方显式链式调用；内置取钥路径与其细节不在本文展开。配置写法（`weflow-cli config set keyProviders '[…]'`）：
+
+```json
+[
+  {
+    "id": "my-provider",
+    "command": "python",
+    "args": ["C:/path/to/my_provider.py"],
+    "platforms": ["win32", "darwin", "linux"],
+    "wechatVersions": ["4.2"]
+  }
+]
+```
+
+- `platforms` 为空表示任意平台；`wechatVersions` 为空表示任意版本；版本受限的 provider 在版本未知时会被跳过。
+- **协议**：调用方把一行 JSON 写到 provider 的 stdin：`{"dbPath": "<主库路径>", "wechatVersion": "<版本或空>", "platform": "win32|darwin|linux"}`
+  （**不传任何密钥**）；provider 在 stdout 输出 `{"keys": {"<basename(dbPath)>" 或 "primary": {"key": "<64位hex>", "salt": "<hex>"}}}`
+  （最后一行是 JSON 即可，前面可以有日志行，但调用方不读取/不回显 stderr）。
+- 调用方校验 key 为 64 位 hex、salt 为 8–64 位偶数长度 hex；无效输出/非 0 退出/超时都记为该 provider 失败并继续下一个，
+  **错误文案不回显 provider 的 stdout/stderr**（避免密钥泄漏）。
+- 命令入口：`weflow-cli key-provider status [--json]`（只看列表，不执行，不回显 command/args）；
+  `weflow-cli key-provider resolve [--dry-run] --yes [--json]`（显式执行并加密写入 `ntKey`/`ntSalt`，输出不含密钥）。
+- `weflow-cli check --json` 的 `coverage` 逐库报告 `ready | missing_key | stale_key | incomplete_header | no_databases`；
+  消息库缺密钥且配置了 `keyProviders` 时，`check --fix` 会先打印 `weflow-cli key-provider resolve --yes` 再确认执行。
+- 安全边界：provider 是**用户自己配置的可执行本地命令**（默认关闭）；`keyProviders` 的 `args` 在 config.json 里是明文（可能含路径/参数），**不要在 args 里放敏感凭据**；不要把 provider 配置/密钥写进公开日志或仓库。
