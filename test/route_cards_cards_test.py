@@ -63,9 +63,23 @@ class CardsIndexTests(unittest.TestCase):
         self.tmp = tempfile.mkdtemp(prefix='rc-cards-')
         self.old_path = rc.CARDS_PATH
         rc.CARDS_PATH = os.path.join(self.tmp, 'cards', 'sessions.json')
+        # 这些用例只验证「缺索引自动建 / 已有索引不重建」的流程，不依赖本机微信库；
+        # CI 没有真实配置，所以把建索引与本地检索替换成合成实现（hermetic）。
+        self._old_build = rc.build_cards
+        self._old_count = rc.count_hits
+        self._synthetic_cards = {
+            'built_at': '2026-01-01 00:00:00', 'source': 'synthetic',
+            'sessions': 1, 'messages': 1,
+            'cards': [{'id': 1, 'kind': 'private', 'label': '示例会话',
+                       'messages': 1, 'span_days': 0, 'last_days_ago': 0.1}],
+        }
+        rc.build_cards = lambda *a, **k: self._synthetic_cards
+        rc.count_hits = lambda config, terms: {t: {} for t in terms}
 
     def tearDown(self):
         rc.CARDS_PATH = self.old_path
+        rc.build_cards = self._old_build
+        rc.count_hits = self._old_count
         for root, dirs, files in os.walk(self.tmp, topdown=False):
             for name in files:
                 os.unlink(os.path.join(root, name))
