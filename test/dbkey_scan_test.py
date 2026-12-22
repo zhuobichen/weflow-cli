@@ -14,6 +14,9 @@ SCRIPTS = HERE.parent / 'scripts'
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
+if sys.platform != 'win32':
+    raise unittest.SkipTest('dbkey_scan 依赖 ctypes.WinDLL，仅 Windows 可测')
+
 spec = importlib.util.spec_from_file_location('dbkey_scan', SCRIPTS / 'dbkey_scan.py')
 ds = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ds)

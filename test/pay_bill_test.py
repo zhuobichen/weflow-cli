@@ -17,12 +17,18 @@ import tempfile
 import unittest
 from datetime import datetime
 
-import openpyxl
+try:
+    import openpyxl
+except ImportError:
+    openpyxl = None
 
 SCRIPTS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'scripts')
 sys.path.insert(0, SCRIPTS)
 
 import pay_bill as pb  # noqa: E402
+
+if openpyxl is None:
+    raise unittest.SkipTest('需要可选依赖 openpyxl（合成账单用）')
 
 HEADER = ['交易时间', '交易类型', '交易对方', '商品', '收/支', '金额(元)',
           '支付方式', '当前状态', '交易单号', '商户单号', '备注']
