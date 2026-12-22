@@ -758,6 +758,22 @@ def keep_daily_images(config=None, cli_flag=False) -> bool:
     return str(cfg.get('dailyKeepImages') or '').strip().lower() in ('true', '1', 'yes', 'on')
 
 
+def skip_daily_images(config=None, cli_flag: bool = False) -> bool:
+    """日报写入文章时要不要跳过正文图片下载。默认 **False（下载）**。
+
+    图片只用于单篇阅读器（article.html）的本地图；日报主页、邮件、Markdown 都是远程 URL。
+    跳过能省去 qpic 图片请求和磁盘写入（每天 0.6–1.3G 的 `images/`），代价是单篇阅读器
+    走远程代理。优先级：命令行 `--skip-images` > 配置 `dailySkipImages=true` > 默认下载。
+    """
+    if cli_flag:
+        return True
+    try:
+        cfg = config if config is not None else (load_config() or {})
+    except Exception:
+        return False
+    return str(cfg.get('dailySkipImages') or '').strip().lower() in ('true', '1', 'yes', 'on')
+
+
 def cleanup_day_images(out_dir, keep: bool = False, config=None, cli_flag: bool = False) -> dict:
     """删掉某一天的 `images/`（除非要求保留）。返回 `{'removed', 'bytes', 'kept'}`。
 

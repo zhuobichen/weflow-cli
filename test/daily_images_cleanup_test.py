@@ -37,6 +37,18 @@ class KeepDailyImagesTests(unittest.TestCase):
         self.assertTrue(U.keep_daily_images(config={'dailyKeepImages': 'false'}, cli_flag=True))
 
 
+class SkipDailyImagesTests(unittest.TestCase):
+    def test_cli_flag_wins_and_config_true_skips(self):
+        self.assertTrue(U.skip_daily_images(config={}, cli_flag=True))
+        self.assertFalse(U.skip_daily_images(config={}, cli_flag=False))
+        for value in ('true', 'True', '1', 'yes', 'on'):
+            self.assertTrue(U.skip_daily_images(config={'dailySkipImages': value}),
+                            f'dailySkipImages={value!r} 应当跳过下载')
+        for value in ('false', '', '0', 'nope'):
+            self.assertFalse(U.skip_daily_images(config={'dailySkipImages': value}),
+                             f'dailySkipImages={value!r} 应当下载')
+
+
 class CleanupDayImagesTests(unittest.TestCase):
     def setUp(self):
         self.day = pathlib.Path(mkdtemp('wf-images-'))

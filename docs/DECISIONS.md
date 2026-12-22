@@ -6927,6 +6927,14 @@ ad-hoc 重签；只在 4.2.1 + Ventura(x86_64) 验证过。
 旧值不是合法 JSON 时退回只用新值（一条坏 JSON 不能把功能堵死）、新值为空时不动旧值。
 三处写入（`applyScannedKeys`、`dbkey --scan-macos --save`、`dbkey --scan --json --save`）统一走它。
 
+## D-238 日报新增 `--skip-images` / `dailySkipImages`：跳过正文图片下载（2026-12-23）
+
+**背景**：日报写文章 Markdown 时会把正文里的 `qpic.cn` 图片并发下载到 `output/biz-daily/<日期>/images/`（6 线程，每张 ≤10MB），只为单篇阅读器 `article.html` 的本地图；日报主页、邮件、Markdown 都使用远程图片 URL。默认清理会删掉 `images/`（每天 0.6–1.3G），但下载本身仍耗时/耗带宽。
+
+**决定**：新增 `--skip-images`（CLI / pipeline / biz_daily）与配置键 `dailySkipImages`（默认 false；优先级 CLI > 配置 > 默认下载）；跳过时 Markdown 保留远程 URL，`article.html` 走 `/proxy?url=...` 远程代理，不创建当天 `images/`。
+
+**边界**：这是速度/磁盘优化，不改变日报内容与收集逻辑；代价是单篇阅读器在没有本地图时依赖网络代理。`--keep-images` 仍保留已有行为（若同时给 `--skip-images`，新文章不下载，但旧图/旧映射不主动删除）。
+
 ## D-237 Windows 信息流读取改为只读主进程内存 + 本地留存（M-05，2026-12-22）
 
 **背景**：4.2.1.11 实测 `biz_message_0.db` 只剩服务号/通知（近 10 天每天 10–25 行）；旧脚本从 AppEx 内存只得到 6 篇，而微信主进程内存里有同步到的信息流推送。

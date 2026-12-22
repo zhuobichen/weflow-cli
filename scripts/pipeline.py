@@ -62,6 +62,9 @@ def main():
                         help='保留当天的 images/ 目录（**默认删**：它每天 0.6–1.3G，'
                              '而日报主页与 md 都不引用它，只有单篇阅读视图用得上）。'
                              '等价配置：dailyKeepImages=true')
+    parser.add_argument('--skip-images', action='store_true',
+                        help='跳过正文图片下载（更快/更省盘）：只影响单篇阅读器的本地图，'
+                             '日报主页、邮件与 Markdown 仍用远程图片 URL。等价配置：dailySkipImages=true')
     parser.add_argument('--skip-ai-report', action='store_true', help='跳过 AI 深度阅读报告')
     parser.add_argument('--no-ai', action='store_true', help='关闭所有 AI 调用，但保留抓取和本地输出')
     parser.add_argument('--no-summary', action='store_true',
@@ -143,6 +146,8 @@ def main():
         step1_args += ['--articles-json', art_path]
     if args.no_ai:
         step1_args += ['--no-ai']
+    if getattr(args, 'skip_images', False):
+        step1_args += ['--skip-images']
     if args.no_summary and not args.no_ai:
         # 只对 biz_daily 转发：它跳过摘要/简报的生成，判断仍走 Jev。
         step1_args += ['--no-summary']

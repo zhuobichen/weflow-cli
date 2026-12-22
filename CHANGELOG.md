@@ -22,6 +22,7 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 
 > 验证过的微信：**4.2.1.11**（`WECHAT_VERIFIED`）。本版新增 Windows 4.2 订阅号信息流的内存读取与本地留存（M-05）；不涉及新的微信版本验证，沿用上一版基线。
 
+- **日报图片开关**：新增 `weflow-cli daily --skip-images`、`scripts/pipeline.py --skip-images`、`scripts/biz_daily.py --skip-images` 与配置键 `dailySkipImages`（默认 false；CLI > 配置）；跳过正文 qpic 图片下载（更快、更省盘），Markdown/主页/邮件仍用远程图片 URL，`article.html` 走远程代理。
 - **Windows 信息流读取补强（M-05）**：新增 `scripts/feed_memory.py`——只读主进程内存读取信息流（方法见 `docs/VERSION_METHODS.md` M-05），支持历史页同次群发多篇展开、按 URL 去重，`--date/--since/--name/--json/--out`；默认并入本地留存 `~/.weflow-cli/feed-memory.json`（0600 明文，只存标题/公众号/时间/URL/摘要，不含正文；`--no-store`/`--watch`；`WEFLOW_FEED_MEMORY_STORE` 可改路径）。`biz_daily --feed-memory` 改用新脚本（旧脚本保留兼容提示）；仍在 4.2.1.11 实测多次 **102–115 篇、约 73–76 个号**（同日本地库只有 18 条服务号通知）。只读、不注入、不联网、不操作界面；覆盖是同步/滚动到内存/留存里的子集，**不等于服务端当天全量**（全量仍靠 RSS/OPML/articles-json）。
 
 ## 1.37.1
