@@ -21,6 +21,6 @@ COPY . .
 RUN npm run build \
     && python3 -m pip install --no-cache-dir --break-system-packages \
        sqlcipher3-binary zstandard pycryptodome numpy cryptography html2text \
-    && python3 -c "import sqlcipher3, zstandard, cryptography, html2text"
+    && python3 -c "import sqlcipher3, zstandard, cryptography, html2text, numpy, Crypto"
 
 ENTRYPOINT ["node", "mcp-entry.mjs"]
