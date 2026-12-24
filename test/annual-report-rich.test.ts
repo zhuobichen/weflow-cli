@@ -102,11 +102,14 @@ test('rich 年报：整卷打印铺开全部章节并在 afterprint 恢复当前
   }
   assert.ok(app.innerHTML.includes('整卷打印'))
   assert.equal(app.querySelector('#sharePrint'), null)
+  const ps = d.getElementById('printPageStyle')!
+  assert.match(ps.textContent || '', /@page\{size:210mm \d+mm;margin:0\}/, '应动态生成单张长页 @page')
   dom.window.dispatchEvent(new dom.window.Event('afterprint'))
   assert.equal(app.classList.contains('print-scroll'), false)
   assert.ok(app.querySelectorAll('.chapter').length <= 1)
   assert.ok(app.innerHTML.includes('聊天搭档'))
-  assert.ok(template.includes('@page{size:A4 portrait'), '打印样式应定义卷轴纸张')
+  assert.equal(ps.textContent, '', '打印后应清除动态 @page')
+  assert.ok(template.includes('@page{size:A4 portrait'), '打印样式应定义回退纸张')
 })
 
 test('rich 年报：恶意联系人名经 esc 转义（XSS 回归）', () => {

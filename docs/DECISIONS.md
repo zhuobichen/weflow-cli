@@ -6931,7 +6931,7 @@ ad-hoc 重签；只在 4.2.1 + Ventura(x86_64) 验证过。
 
 **背景**：用户反馈打印 / 存 PDF 时只输出当前章节（或交互壳），应像卷轴一样连续呈现整份报告。
 
-**决定**：rich 版 `preparePrint()` 在 `beforeprint`（及“打印 / 存 PDF（整卷）”按钮）时临时把除 `share` 外的全部正文章节按顺序渲染到 `#app`，调用 `drawAll()` 画齐全部图表，并加 `.print-scroll`/`.print-end`；`@media print` 隐藏工具栏/章节导航/按钮/弹层，使用 A4 连续流、章节间分隔线、卡片和 canvas 不跨页拆开、保留主题配色（`print-color-adjust: exact`）；`afterprint`（或按钮打印返回后 500ms）恢复当前章节并重绘。Ctrl+P 同样走 `beforeprint`。**边界**：PDF 仍由浏览器按 A4 分页，并非单张无限长图片；分享章只有按钮不进入卷轴；图表在打印前按当前主题重绘。
+**决定**：rich 版 `preparePrint()` 在 `beforeprint`（及“打印 / 存 PDF（整卷）”按钮）时临时把除 `share` 外的全部正文章节按顺序渲染到 `#app`，调用 `drawAll()` 画齐全部图表，并加 `.print-scroll`/`.print-end`；按 210mm 版心测量内容高度，动态注入 `@page{size:210mm Hmm;margin:0}` 生成**单张长页卷轴**（失败/超 5000mm 时回退 A4 连续流）；`@media print` 隐藏工具栏/章节导航/按钮/弹层，使用章节分隔线、卡片和 canvas 不跨页拆开、保留主题配色（`print-color-adjust: exact`）；`afterprint`（或按钮打印返回后 500ms）恢复当前章节并重绘。Ctrl+P 同样走 `beforeprint`。**边界**：单页高度由 JS 测量加约 6% 余量，浏览器不支持自定义 @page 尺寸时会退回 A4 多页；margin:0 通常让浏览器页眉页脚消失，但打印对话框仍建议手动关闭“页眉和页脚”；分享章只有按钮不进入卷轴。
 
 ## D-247 年报自动过滤广告群（2026-12-25）
 

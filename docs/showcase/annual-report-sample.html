@@ -163,11 +163,12 @@ a{color:inherit}
 .no-script{padding:24px}
 @media(max-width:860px){.card.big,.card.side,.card.half,.card.third,.card.fourth{grid-column:span 12}.hero-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.share-layout{grid-template-columns:1fr}.podium{grid-template-columns:1fr}.podium .p:nth-child(1){transform:none}.hero-chapter{padding:30px 20px}}
 @media(max-width:560px){.wrap{padding:10px 12px 40px}.bar{padding:10px 12px}.chapter-nav{padding:8px 12px 2px}.hero-year{letter-spacing:-5px}.hero-chapter{padding:24px 16px 28px}.card{padding:16px 14px}.chapter-head h2{font-size:32px}.card h3{font-size:14px}.bar-row{grid-template-columns:88px 1fr 76px}.bar-row .name{max-width:88px}}
+.print-scroll{width:210mm!important;max-width:210mm!important;margin:0 auto!important;padding:12mm!important;box-sizing:border-box!important}
 @media print{
-  @page{size:A4 portrait;margin:10mm}
+  @page{size:A4 portrait;margin:0}
   .bar,.chapter-nav,.chapter-foot,.overlay,.tools,.cover-actions,.btn,button,.no-print{display:none!important}
-  html,body{background:var(--bg);color:var(--ink);-webkit-print-color-adjust:exact;print-color-adjust:exact}
-  .wrap{max-width:none!important;margin:0!important;padding:0!important}
+  html,body{background:var(--bg);color:var(--ink);-webkit-print-color-adjust:exact;print-color-adjust:exact;width:210mm;margin:0!important;padding:0!important}
+  .wrap{width:210mm!important;max-width:210mm!important;margin:0!important;padding:12mm!important;box-sizing:border-box!important}
   .chapter{display:block!important;animation:none!important;break-inside:auto;page-break-inside:auto}
   .chapter + .chapter{margin-top:10mm;padding-top:10mm;border-top:1px solid var(--line);break-before:auto}
   .chapter-head{break-after:avoid}
@@ -178,6 +179,7 @@ a{color:inherit}
 }
 @media (prefers-reduced-motion: reduce){*{animation:none!important;scroll-behavior:auto!important;transition:none!important}}
 </style>
+<style id="printPageStyle"></style>
 </head>
 <body data-theme="warm-editorial">
 <header class="bar">
@@ -510,8 +512,8 @@ a{color:inherit}
   }
   function shareHtml() {
     const summary = `我的 ${D.year}：${n(D.total_msgs)} 条消息、${n(D.total_articles)} 篇文章、${n(D.active_days)} 个活跃日。`;
-    return chapterHead('Chapter 08 · Share', '分享海报', '海报在本地生成，每次打开默认脱敏；打印 / 存 PDF 会按“整卷”输出全部正文章节（不再只打印当前章节）。')
-      + `<div class="bento"><div class="card full"><div class="big-line">${esc(summary)}</div><p>原始 HTML 含嵌入数据；分享前请检查预览，不要把它当作匿名副本。</p><div class="cover-actions"><button type="button" class="btn primary" id="shareOpenPoster">打开海报工坊</button><button type="button" class="btn" id="sharePrint">打印 / 存 PDF（整卷）</button><button type="button" class="btn" id="shareCopy">复制摘要</button></div></div></div>`;
+    return chapterHead('Chapter 08 · Share', '分享海报', '海报在本地生成，每次打开默认脱敏；打印 / 存 PDF 会按“整卷”输出全部正文章节为一张长页；打印对话框里请选“另存为 PDF”，并关闭“页眉和页脚”（否则浏览器会带日期/标题/网址页眉）。')
+      + `<div class="bento"><div class="card full"><div class="big-line">${esc(summary)}</div><p>原始 HTML 含嵌入数据；分享前请检查预览，不要把它当作匿名副本。打印时请选“另存为 PDF”并关闭“页眉和页脚”；整卷为一张长页（卷轴）。</p><div class="cover-actions"><button type="button" class="btn primary" id="shareOpenPoster">打开海报工坊</button><button type="button" class="btn" id="sharePrint">打印 / 存 PDF（整卷）</button><button type="button" class="btn" id="shareCopy">复制摘要</button></div></div></div>`;
   }
   function chapterFoot() {
     const i = chapterIds.indexOf(state.chapter);
@@ -551,6 +553,13 @@ a{color:inherit}
     const body = chapterIds.filter(id => id !== 'share').map(id => `<section class="chapter">${chapterHtml(id)}</section>`).join('');
     app.innerHTML = body + `<div class="print-end">weflow-cli · ${esc(String(D.year || ''))} 年度报告${D.scope?.chat ? ' · 双人年报' : ''} · 整卷打印 · 数据留在本机</div>`;
     drawAll();
+    // 单页卷轴：按 210mm 版心高度算出一张长页，PDF 不再拆成 A4 多页/大段留白。
+    try {
+      const mm = app.scrollHeight * 25.4 / 96;
+      const pageH = Math.min(5000, Math.max(120, Math.ceil(mm * 1.06 + 10)));
+      const ps = $('printPageStyle');
+      if (ps) ps.textContent = `@page{size:210mm ${pageH}mm;margin:0}`;
+    } catch (e) { /* 测量失败时退回 A4 连续流 */ }
   }
   function restorePrint() {
     if (printBackup === null) return;
@@ -558,6 +567,7 @@ a{color:inherit}
     app.classList.remove('print-scroll');
     app.innerHTML = printBackup;
     printBackup = null;
+    const ps = $('printPageStyle'); if (ps) ps.textContent = '';
     drawAll();
     if (state.chapter === 'share') bindShare();
   }
