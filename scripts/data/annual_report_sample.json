@@ -1,0 +1,922 @@
+{
+  "year": 2026,
+  "total_msgs": 162,
+  "total_messages": 162,
+  "sent": 62,
+  "received": 100,
+  "unknown_sender": 0,
+  "total_articles": 384,
+  "contact_count": 5,
+  "active_days": 12,
+  "longest_streak_days": 7,
+  "night_owl_ratio": 0.0617,
+  "monthly_msg": [
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19
+  ],
+  "monthly": [
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19
+  ],
+  "monthly_activity": [
+    {
+      "month": "2026-01",
+      "total": 8,
+      "sent": 4,
+      "received": 4,
+      "unknown_sender": 0
+    },
+    {
+      "month": "2026-02",
+      "total": 9,
+      "sent": 4,
+      "received": 5,
+      "unknown_sender": 0
+    },
+    {
+      "month": "2026-03",
+      "total": 10,
+      "sent": 5,
+      "received": 5,
+      "unknown_sender": 0
+    },
+    {
+      "month": "2026-04",
+      "total": 11,
+      "sent": 5,
+      "received": 6,
+      "unknown_sender": 0
+    },
+    {
+      "month": "2026-05",
+      "total": 12,
+      "sent": 5,
+      "received": 7,
+      "unknown_sender": 0
+    },
+    {
+      "month": "2026-06",
+      "total": 13,
+      "sent": 6,
+      "received": 7,
+      "unknown_sender": 0
+    },
+    {
+      "month": "2026-07",
+      "total": 14,
+      "sent": 6,
+      "received": 8,
+      "unknown_sender": 0
+    },
+    {
+      "month": "2026-08",
+      "total": 15,
+      "sent": 5,
+      "received": 10,
+      "unknown_sender": 0
+    },
+    {
+      "month": "2026-09",
+      "total": 16,
+      "sent": 6,
+      "received": 10,
+      "unknown_sender": 0
+    },
+    {
+      "month": "2026-10",
+      "total": 17,
+      "sent": 6,
+      "received": 11,
+      "unknown_sender": 0
+    },
+    {
+      "month": "2026-11",
+      "total": 18,
+      "sent": 5,
+      "received": 13,
+      "unknown_sender": 0
+    },
+    {
+      "month": "2026-12",
+      "total": 19,
+      "sent": 5,
+      "received": 14,
+      "unknown_sender": 0
+    }
+  ],
+  "monthly_chars": [
+    100,
+    105,
+    110,
+    115,
+    120,
+    125,
+    130,
+    135,
+    140,
+    145,
+    150,
+    155
+  ],
+  "hourly": [
+    7,
+    7,
+    7,
+    6,
+    7,
+    7,
+    6,
+    7,
+    7,
+    7,
+    6,
+    7,
+    7,
+    6,
+    7,
+    7,
+    7,
+    6,
+    7,
+    7,
+    6,
+    7,
+    7,
+    7
+  ],
+  "heatmap": [
+    [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      0,
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      0
+    ],
+    [
+      1,
+      1,
+      1,
+      1,
+      0,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      0,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      0,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      0,
+      1,
+      1,
+      1,
+      1
+    ]
+  ],
+  "weekday_totals": [
+    24,
+    23,
+    23,
+    23,
+    23,
+    23,
+    23
+  ],
+  "weekday_averages": [
+    0.46,
+    0.44,
+    0.44,
+    0.43,
+    0.44,
+    0.44,
+    0.44
+  ],
+  "workday_avg": 0.44,
+  "weekend_avg": 0.44,
+  "top_contacts": [
+    [
+      "联系人A",
+      52
+    ],
+    [
+      "联系人B",
+      38
+    ],
+    [
+      "联系人C",
+      27
+    ],
+    [
+      "联系人D",
+      19
+    ],
+    [
+      "联系人E",
+      12
+    ]
+  ],
+  "top_chats": [
+    [
+      "联系人A",
+      52
+    ],
+    [
+      "联系人B",
+      38
+    ],
+    [
+      "联系人C",
+      27
+    ]
+  ],
+  "top_group_chats": [
+    [
+      "示例群",
+      21
+    ],
+    [
+      "示例群二",
+      9
+    ]
+  ],
+  "top_emojis": [
+    [
+      "[微笑]",
+      18
+    ],
+    [
+      "[赞]",
+      15
+    ],
+    [
+      "[捂脸]",
+      9
+    ]
+  ],
+  "by_type": {
+    "text": 110,
+    "image": 20,
+    "emoji": 15,
+    "voice": 8,
+    "file": 5,
+    "app": 4
+  },
+  "type_percent": {
+    "text": 67.9,
+    "image": 12.35,
+    "emoji": 9.26,
+    "voice": 4.94,
+    "file": 3.09,
+    "app": 2.47
+  },
+  "total_chars": 1530,
+  "peak_day": {
+    "date": "2026-12-15",
+    "messages": 19
+  },
+  "peak_hour": 10,
+  "peak_weekday": 3,
+  "peak_month": 12,
+  "daily": [
+    {
+      "date": "2026-01-15",
+      "total": 8,
+      "sent": 4,
+      "received": 4,
+      "unknown_sender": 0
+    },
+    {
+      "date": "2026-02-15",
+      "total": 9,
+      "sent": 4,
+      "received": 5,
+      "unknown_sender": 0
+    },
+    {
+      "date": "2026-03-15",
+      "total": 10,
+      "sent": 5,
+      "received": 5,
+      "unknown_sender": 0
+    },
+    {
+      "date": "2026-04-15",
+      "total": 11,
+      "sent": 5,
+      "received": 6,
+      "unknown_sender": 0
+    },
+    {
+      "date": "2026-05-15",
+      "total": 12,
+      "sent": 5,
+      "received": 7,
+      "unknown_sender": 0
+    },
+    {
+      "date": "2026-06-15",
+      "total": 13,
+      "sent": 6,
+      "received": 7,
+      "unknown_sender": 0
+    },
+    {
+      "date": "2026-07-15",
+      "total": 14,
+      "sent": 6,
+      "received": 8,
+      "unknown_sender": 0
+    },
+    {
+      "date": "2026-08-15",
+      "total": 15,
+      "sent": 5,
+      "received": 10,
+      "unknown_sender": 0
+    },
+    {
+      "date": "2026-09-15",
+      "total": 16,
+      "sent": 6,
+      "received": 10,
+      "unknown_sender": 0
+    },
+    {
+      "date": "2026-10-15",
+      "total": 17,
+      "sent": 6,
+      "received": 11,
+      "unknown_sender": 0
+    },
+    {
+      "date": "2026-11-15",
+      "total": 18,
+      "sent": 5,
+      "received": 13,
+      "unknown_sender": 0
+    },
+    {
+      "date": "2026-12-15",
+      "total": 19,
+      "sent": 5,
+      "received": 14,
+      "unknown_sender": 0
+    }
+  ],
+  "quarterly": [
+    27,
+    36,
+    45,
+    54
+  ],
+  "reply_latency": {
+    "avg_seconds": 180.5,
+    "median_seconds": 120.0,
+    "samples": 100
+  },
+  "reply_buckets": {
+    "self": {
+      "under_1m": 40,
+      "m1_to_5": 25,
+      "m5_to_30": 20,
+      "m30_to_4h": 15,
+      "samples": 100
+    },
+    "other": {
+      "under_1m": 30,
+      "m1_to_5": 30,
+      "m5_to_30": 25,
+      "m30_to_4h": 15,
+      "samples": 100
+    }
+  },
+  "concentration": {
+    "top5_chats": 148,
+    "top5_chats_share": 0.9136,
+    "top5_emojis": 42,
+    "top5_emojis_share": 1.0
+  },
+  "extensions": {
+    "voice": {
+      "status": "ok",
+      "count": 8,
+      "sent": 3,
+      "received": 5,
+      "unknown_sender": 0,
+      "months": [
+        0,
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        0,
+        0
+      ],
+      "active_days": 8
+    },
+    "files": {
+      "status": "ok",
+      "count": 5,
+      "sent": 2,
+      "received": 3,
+      "unknown_sender": 0,
+      "months": [
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        1,
+        0,
+        1,
+        0,
+        1
+      ],
+      "active_days": 5
+    },
+    "favorites": {
+      "status": "ok",
+      "count": 35,
+      "months": [
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        2
+      ],
+      "active_days": 20,
+      "by_type": {
+        "文章": 20,
+        "笔记": 15
+      },
+      "scope": "update_time",
+      "truncated": false
+    },
+    "sns": {
+      "status": "ok",
+      "count": 12,
+      "months": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "active_days": 12,
+      "with_text": 10,
+      "with_media": 4,
+      "with_link": 3,
+      "scope": "cached_timeline",
+      "own_count": 2,
+      "authors": 4
+    }
+  },
+  "monthly_count": [
+    20,
+    24,
+    28,
+    30,
+    31,
+    32,
+    34,
+    35,
+    36,
+    37,
+    38,
+    39
+  ],
+  "monthly_topic": {
+    "AI": [
+      14,
+      17,
+      20,
+      22,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      27,
+      28
+    ],
+    "学术": [
+      6,
+      7,
+      8,
+      8,
+      9,
+      9,
+      10,
+      10,
+      10,
+      10,
+      11,
+      11
+    ]
+  },
+  "topic_totals": {
+    "AI": 275,
+    "学术": 109
+  },
+  "top_sources": [
+    [
+      "示例公众号",
+      24
+    ],
+    [
+      "示例公众号二",
+      18
+    ],
+    [
+      "示例公众号三",
+      12
+    ]
+  ],
+  "top_tags": [
+    [
+      "AI",
+      30
+    ],
+    [
+      "示例标签",
+      21
+    ],
+    [
+      "阅读",
+      15
+    ]
+  ],
+  "active_months": 12,
+  "scope": {
+    "mode": "year",
+    "year": 2026,
+    "since": "",
+    "until": "",
+    "tz": "+08:00",
+    "chat": "",
+    "top": 15
+  },
+  "skipped_shards": [],
+  "word_cloud": [
+    {
+      "word": "示例词",
+      "count": 8,
+      "note": "合成演示数据，非真实统计"
+    }
+  ],
+  "word_cloud_scope": "合成演示数据；非真实聊天统计",
+  "integrity": {
+    "ok": true,
+    "checks": [
+      {
+        "name": "sent+received+unknown",
+        "expected": 162,
+        "actual": 162,
+        "ok": true
+      },
+      {
+        "name": "sum(monthly_activity)",
+        "expected": 162,
+        "actual": 162,
+        "ok": true
+      },
+      {
+        "name": "sum(daily)",
+        "expected": 162,
+        "actual": 162,
+        "ok": true
+      }
+    ]
+  },
+  "first_message": {
+    "ts": 1768435200,
+    "date": "2026-01-15",
+    "time": "09:00"
+  },
+  "last_message": {
+    "ts": 1797292800,
+    "date": "2026-12-15",
+    "time": "22:00"
+  },
+  "calendar_days": 365,
+  "avg_per_active_day": 13.5,
+  "avg_per_calendar_day": 0.44,
+  "active_ratio": 0.0329,
+  "emoji_total": 18,
+  "monthly_top_chats": [
+    {
+      "month": "2026-01",
+      "items": [
+        {
+          "name": "联系人A",
+          "count": 3
+        }
+      ]
+    },
+    {
+      "month": "2026-02",
+      "items": [
+        {
+          "name": "联系人B",
+          "count": 4
+        }
+      ]
+    },
+    {
+      "month": "2026-03",
+      "items": [
+        {
+          "name": "联系人C",
+          "count": 5
+        }
+      ]
+    },
+    {
+      "month": "2026-04",
+      "items": [
+        {
+          "name": "联系人A",
+          "count": 6
+        }
+      ]
+    },
+    {
+      "month": "2026-05",
+      "items": [
+        {
+          "name": "联系人B",
+          "count": 3
+        }
+      ]
+    },
+    {
+      "month": "2026-06",
+      "items": [
+        {
+          "name": "联系人C",
+          "count": 4
+        }
+      ]
+    },
+    {
+      "month": "2026-07",
+      "items": [
+        {
+          "name": "联系人A",
+          "count": 5
+        }
+      ]
+    },
+    {
+      "month": "2026-08",
+      "items": [
+        {
+          "name": "联系人B",
+          "count": 6
+        }
+      ]
+    },
+    {
+      "month": "2026-09",
+      "items": [
+        {
+          "name": "联系人C",
+          "count": 3
+        }
+      ]
+    },
+    {
+      "month": "2026-10",
+      "items": [
+        {
+          "name": "联系人A",
+          "count": 4
+        }
+      ]
+    },
+    {
+      "month": "2026-11",
+      "items": [
+        {
+          "name": "联系人B",
+          "count": 5
+        }
+      ]
+    },
+    {
+      "month": "2026-12",
+      "items": [
+        {
+          "name": "联系人C",
+          "count": 6
+        }
+      ]
+    }
+  ],
+  "excluded_chats": [
+    {
+      "name": "示例好价福利群",
+      "messages": 123,
+      "text_messages": 100,
+      "promo_ratio": 0.41,
+      "reason": "ad_group"
+    }
+  ]
+}

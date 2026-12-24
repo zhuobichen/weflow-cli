@@ -32,7 +32,7 @@ paste wxid values, keys, tokens, or absolute paths into public issues/screenshot
 ## 5. Annual report
 
 ```text
-用 wechat.annual_report（或 weflow-cli annual-report 2026 --json）生成本地年度统计，按活跃天数、最长连续、夜猫比例、高峰时段、类型、常用表情、最常聊的私聊/群、回复时长讲一段总结；纯本地、不要调用 AI，也可以再生成 HTML（--report-format html --template minimal；另有 warm-editorial / swiss-mono / linear-bento / precision-data / song-block / tanaka 可选）。
+用 wechat.annual_report（或 weflow-cli annual-report 2026 --json）生成本地年度统计，核对 integrity 与 skipped_shards，按活跃天数、最长连续、夜猫比例、高峰时段、类型、常用表情、最常聊的私聊/群、回复时长讲一段总结；纯本地、不要调用 AI，也可以再生成 HTML（--report-format html --template rich，或 minimal/dark/warm-editorial 等主题）。默认显示真实姓名（分享/截图前可用 --hide-names）；词云默认本地自动生成（--no-word-cloud 关闭），不要调用云端 AI；详见 docs/ANNUAL_REPORT.md。
 ```
 
 ## 6. Evidence package

@@ -74,6 +74,7 @@ scripts/regen_wsl_keys.mjs
 !docs/HEALTH-CHECK.md
 !docs/NPM-PUBLISH.md
 !docs/DISTRIBUTION.md
+!docs/ANNUAL_REPORT.md
 !skills/
 !skills/**/SKILL.md
 !docs/FUNCTIONAL-IMPROVEMENT-SPEC.md

@@ -106,6 +106,207 @@ class AnnualStatsTests(unittest.TestCase):
             conn.close()
         self.assertIsNone(stats['reply_latency'])
 
+    def test_upgraded_dimensions_and_integrity(self):
+        conn = make_conn()
+        orig = ar.decode_content
+        ar.decode_content = lambda raw: raw if isinstance(raw, str) else ''
+        try:
+            stats = ar.collect_chat_stats_multi([conn], 2026, {'wxid_peer': '联系人A', '123@chatroom': '示例群'}, self_id=1)
+            self.assertEqual(stats['sent'], 2)
+            self.assertEqual(stats['received'], 6)
+            self.assertEqual(stats['unknown_sender'], 0)
+            self.assertEqual(sum(d['total'] for d in stats['daily']), 8)
+            self.assertEqual(sum(m['total'] for m in stats['monthly_activity']), 8)
+            self.assertEqual(sum(stats['quarterly']), 8)
+            self.assertEqual(stats['extensions']['voice']['status'], 'ok')
+            self.assertIn('text', stats['type_percent'])
+            self.assertIn('self', stats['reply_buckets'])
+            self.assertEqual(stats['extensions']['voice']['count'], 0)
+            self.assertEqual(stats['first_message']['date'], '2026-01-01')
+            self.assertEqual(stats['last_message']['date'], '2026-02-03')
+            self.assertEqual(len(stats['monthly_top_chats']), 12)
+            self.assertEqual(stats['monthly_top_chats'][0]['items'][0]['name'], '联系人A')
+            # 未映射显示名的 wxid_* 不进入月度榜单（与 top_* 同一口径）
+            unnamed = ar.collect_chat_stats_multi([conn], 2026, {}, self_id=1, top=15)
+            self.assertTrue(all(not it['name'].startswith('wxid_') for m in unnamed['monthly_top_chats'] for it in m['items']))
+            self.assertEqual(stats['emoji_total'], 3)
+            self.assertEqual(stats['calendar_days'], 365)
+            self.assertEqual(stats['avg_per_active_day'], 1.6)
+            self.assertIsInstance(stats['word_cloud'], list)
+            self.assertIn('自动抽取', stats['word_cloud_scope'])
+            off = ar.collect_chat_stats_multi([conn], 2026, {'wxid_peer': '联系人A'}, self_id=1, word_cloud=False)
+            self.assertEqual(off['word_cloud'], [])
+            self.assertIn('--no-word-cloud', off['word_cloud_scope'])
+            self.assertFalse(ar.compute_integrity(stats)['ok'] is False)
+            self.assertTrue(ar.compute_integrity({'total_msgs': 5, 'sent': 1, 'received': 1,
+                                                  'unknown_sender': 0, 'monthly_activity': [],
+                                                  'daily': []})['ok'] is False)
+        finally:
+            ar.decode_content = orig
+            conn.close()
+
+    def test_chat_filter_and_date_range(self):
+        conn = make_conn()
+        orig = ar.decode_content
+        ar.decode_content = lambda raw: raw if isinstance(raw, str) else ''
+        try:
+            one = ar.collect_chat_stats_multi([conn], 2026, {'wxid_peer': '联系人A'}, self_id=1, chat_filter='wxid_peer')
+            self.assertEqual(one['total_msgs'], 7)
+            self.assertEqual(one['top_group_chats'], [])
+            two = ar.collect_chat_stats_multi([conn], 2026, {'wxid_peer': '联系人A'}, self_id=1,
+                                              start_ts=ts(2026, 1, 1, 0), end_ts=ts(2026, 1, 3, 0))
+            self.assertEqual(two['total_msgs'], 5)
+            self.assertEqual(two['active_days'], 2)
+        finally:
+            ar.decode_content = orig
+            conn.close()
+
+    def test_self_id_accepts_account_suffix(self):
+        conn = make_conn()
+        try:
+            self.assertEqual(ar._find_self_id(conn, 'wxid_peer_abcd'), 2)
+            self.assertIsNone(ar._find_self_id(conn, 'wxid_missing_abcd'))
+        finally:
+            conn.close()
+
+    def test_emoji_chat_only_and_assets(self):
+        conn = sqlite3.connect(':memory:')
+        try:
+            conn.execute('CREATE TABLE Name2Id (user_name TEXT, is_session INTEGER)')
+            conn.execute('INSERT INTO Name2Id VALUES (?, 1)', ('wxid_peer',))
+            tbl = 'Msg_' + hashlib.md5(b'wxid_peer').hexdigest()
+            conn.execute(f'CREATE TABLE {tbl} (create_time INTEGER, real_sender_id INTEGER, '
+                         'local_type INTEGER, message_content TEXT)')
+            conn.execute(f'INSERT INTO {tbl} VALUES (?,?,?,?)', (ts(2026, 1, 1, 10), 2, 1, '聊天 [呲牙] [Awesome] [图片]'))
+            conn.execute(f'INSERT INTO {tbl} VALUES (?,?,?,?)',
+                         (ts(2026, 1, 2, 10), 2, 49, '<appmsg>[煲仔正明火煲仔饭]</appmsg>'))
+            conn.commit()
+            stats = ar.collect_chat_stats_multi([conn], 2026, {'wxid_peer': '联系人A'}, self_id=1)
+            emojis = dict(stats['top_emojis'])
+            self.assertIn('[呲牙]', emojis)
+            self.assertIn('[Awesome]', emojis, '官方 ASCII 名表情不能被中文启发式误杀')
+            self.assertNotIn('[图片]', emojis)
+            self.assertNotIn('[煲仔正明火煲仔饭]', emojis)
+            ar.attach_emoji_assets(stats)
+            asset = stats['emoji_assets']['[呲牙]']
+            self.assertEqual(asset['kind'], 'image')
+            self.assertTrue(asset['src'].startswith('data:image/png;base64,'))
+            self.assertEqual(stats['emoji_assets']['[Awesome]']['kind'], 'image')
+        finally:
+            conn.close()
+
+    def test_sns_extension_uses_config_key_and_reads_cached_timeline(self):
+        import types
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_db = Path(tmp) / 'sns.db'
+            fake_db.write_bytes(b'x')
+            fake_conn = types.SimpleNamespace(close=lambda: None)
+            payload = {'success': True, 'timeline': [
+                {'create_time': ts(2026, 1, 1, 10), 'content': 'x', 'media_count': 1, 'username': 'wxid_peer'},
+                {'create_time': ts(2026, 2, 1, 10), 'content': 'http://x', 'media_count': 0, 'username': 'friend'},
+            ]}
+            with patch.object(ar, 'decrypt_lock', lambda x: x), \
+                 patch('nt_decrypt.connect_nt_db', return_value=(fake_conn, object())), \
+                 patch('nt_decrypt.get_sns_timeline', return_value=payload):
+                res = ar._collect_sns_extension(
+                    {'snsDbPath': str(fake_db), 'snsKey': 'k', 'snsSalt': 's', 'wxid': 'wxid_peer_abcd'},
+                    ts(2026, 1, 1, 0), ts(2027, 1, 1, 0))
+            self.assertEqual(res['status'], 'ok')
+            self.assertEqual(res['count'], 2)
+            self.assertEqual(res['own_count'], 1)
+            self.assertEqual(res['authors'], 2)
+            self.assertEqual(res['with_text'], 2)
+            self.assertEqual(res['with_media'], 1)
+            self.assertEqual(res['with_link'], 1)
+            self.assertEqual(res['months'].count(0), 10)
+
+    def test_auto_excludes_ad_group(self):
+        conn = sqlite3.connect(':memory:')
+        try:
+            conn.execute('CREATE TABLE Name2Id (user_name TEXT, is_session INTEGER)')
+            for user in ('wxid_peer', '456@chatroom'):
+                conn.execute('INSERT INTO Name2Id VALUES (?, 1)', (user,))
+            for talker in ('wxid_peer', '456@chatroom'):
+                tbl = 'Msg_' + hashlib.md5(talker.encode()).hexdigest()
+                conn.execute(f'CREATE TABLE {tbl} (create_time INTEGER, real_sender_id INTEGER, '
+                             'local_type INTEGER, message_content TEXT)')
+            peer = 'Msg_' + hashlib.md5(b'wxid_peer').hexdigest()
+            ad = 'Msg_' + hashlib.md5(b'456@chatroom').hexdigest()
+            conn.execute(f'INSERT INTO {peer} VALUES (?,?,?,?)', (ts(2026, 1, 1, 10), 2, 1, '正常聊天'))
+            for i in range(25):
+                conn.execute(f'INSERT INTO {ad} VALUES (?,?,?,?)',
+                             (ts(2026, 1, 2, 10, i), 2, 1, '好价领券 淘宝 下单 复制口令'))
+            conn.commit()
+            orig = ar.decode_content
+            ar.decode_content = lambda raw: raw if isinstance(raw, str) else ''
+            try:
+                stats = ar.collect_chat_stats_multi(
+                    [conn], 2026, {'wxid_peer': '联系人A', '456@chatroom': 'G8好价福利群'}, self_id=1)
+            finally:
+                ar.decode_content = orig
+            self.assertEqual(stats['total_msgs'], 1)
+            self.assertEqual(len(stats['excluded_chats']), 1)
+            self.assertEqual(stats['excluded_chats'][0]['messages'], 25)
+            self.assertEqual(stats['excluded_chats'][0]['reason'], 'ad_group')
+            self.assertEqual(stats['top_group_chats'], [])
+            off = ar.collect_chat_stats_multi(
+                [conn], 2026, {'wxid_peer': '联系人A', '456@chatroom': 'G8好价福利群'},
+                self_id=1, ad_filter=False)
+            self.assertEqual(off['total_msgs'], 26)
+            self.assertEqual(off['excluded_chats'], [])
+        finally:
+            conn.close()
+
+    def test_top_limits_rankings(self):
+        conn = make_conn()
+        orig = ar.decode_content
+        ar.decode_content = lambda raw: raw if isinstance(raw, str) else ''
+        try:
+            stats = ar.collect_chat_stats_multi([conn], 2026, {'wxid_peer': '联系人A', '123@chatroom': '示例群'},
+                                                self_id=1, top=1)
+            self.assertLessEqual(len(stats['top_contacts']), 1)
+            self.assertLessEqual(len(stats['top_emojis']), 1)
+        finally:
+            ar.decode_content = orig
+            conn.close()
+
+    def test_article_stats_respects_date_range(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for day in ('2026-01-05', '2026-02-05'):
+                d = root / 'biz-daily' / day / 'AI'
+                d.mkdir(parents=True)
+                (d / 'a.md').write_text('---\nsource: 示例号\ntags: [AI]\n---\n正文', encoding='utf-8')
+            old = ar.OUTPUT_ROOT
+            ar.OUTPUT_ROOT = str(root)
+            try:
+                all_stats = ar.collect_article_stats(2026)
+                self.assertEqual(all_stats['total_articles'], 2)
+                one = ar.collect_article_stats(2026, ts(2026, 1, 1, 0), ts(2026, 2, 1, 0))
+                self.assertEqual(one['total_articles'], 1)
+                self.assertEqual(one['monthly_count'][0], 1)
+                self.assertEqual(one['monthly_count'][1], 0)
+            finally:
+                ar.OUTPUT_ROOT = old
+
+    def test_payments_respects_date_range(self):
+        conn = sqlite3.connect(':memory:')
+        try:
+            conn.execute('CREATE TABLE Name2Id (user_name TEXT, is_session INTEGER)')
+            conn.execute('INSERT INTO Name2Id VALUES (?, 1)', ('wxid_pay',))
+            tbl = 'Msg_' + hashlib.md5(b'wxid_pay').hexdigest()
+            conn.execute(f'CREATE TABLE {tbl} (create_time INTEGER, message_content TEXT)')
+            conn.execute(f'INSERT INTO {tbl} VALUES (?, ?)', (ts(2026, 1, 10, 12), '￥1.00 收入'))
+            conn.execute(f'INSERT INTO {tbl} VALUES (?, ?)', (ts(2026, 2, 10, 12), '￥2.00 收入'))
+            conn.commit()
+            one = ar.collect_payments(conn, 2026, ts(2026, 1, 1, 0), ts(2026, 2, 1, 0), TZ)
+            self.assertEqual(one['total_count'], 1)
+            self.assertEqual(one['monthly_income'][0], 1.0)
+            self.assertEqual(one['monthly_income'][1], 0)
+        finally:
+            conn.close()
+
 
 class TemplateTests(unittest.TestCase):
     def test_apply_template_injects_and_validates(self):
@@ -136,7 +337,6 @@ class MainModeTests(unittest.TestCase):
     def _run(self, argv):
         out = io.StringIO()
         with patch.object(ar, 'load_config', return_value={}), \
-             patch.object(ar, 'get_api_key', return_value='dummy-key'), \
              patch.object(ar, 'generate_ai_summary', side_effect=AssertionError('JSON 模式不应调用 AI')), \
              patch.object(sys, 'argv', ['annual_report.py'] + argv), \
              contextlib.redirect_stdout(out):
@@ -152,6 +352,7 @@ class MainModeTests(unittest.TestCase):
         self.assertEqual(data['year'], 2026)
         self.assertEqual(data['total_msgs'], 0)
         self.assertIn('skipped_shards', data)
+        self.assertNotIn('emoji_assets', data, 'JSON/MCP 不应携带 base64 表情图片')
         self.assertFalse(Path('/nonexistent/x.html').exists())
 
     def test_bad_year_and_bad_template_fail_with_envelope(self):
@@ -165,6 +366,51 @@ class MainModeTests(unittest.TestCase):
         data = json.loads(text.strip().splitlines()[-1])
         self.assertFalse(data['success'])
         self.assertEqual(data['code'], 'ANNUAL_REPORT_FAILED')
+        code, text = self._run(['2026', '--format', 'json', '--tz', 'bogus'])
+        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(text.strip().splitlines()[-1])['code'], 'ANNUAL_REPORT_FAILED')
+        code, text = self._run(['2026', '--since', '2026-02-01', '--until', '2026-01-01', '--format', 'json'])
+        self.assertEqual(code, 1)
+        code, text = self._run(['2026', '--since', '2025-11-01', '--format', 'json'])
+        self.assertEqual(code, 1)
+        self.assertIn('必须落在 2026 年内', text)
+
+    def test_ai_is_opt_in_for_html(self):
+        sample_path = SCRIPTS / 'data' / 'annual_report_sample.json'
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / 'plain.html'
+            with patch.object(ar, 'load_config', return_value={'deepseekApiKey': 'lock:configured'}):
+                code, text = self._run(['2026', '--stats-json', str(sample_path), '--template', 'warm-editorial',
+                                        '--output', str(out)])
+            self.assertEqual(code, 0, text)
+            self.assertTrue(out.is_file())
+
+    def test_rich_render_stats_json_privacy_and_placeholder(self):
+        sample_path = SCRIPTS / 'data' / 'annual_report_sample.json'
+        sample = json.loads(sample_path.read_text(encoding='utf-8'))
+        html = ar.render_rich_html(sample)
+        self.assertNotIn('__WEFLOW_REPORT_JSON__', html)
+        self.assertIn('id="weflow-report-data"', html)
+        self.assertIn('privacy_default', html)
+        self.assertIn('"privacy_default": false', html, '默认应显示姓名')
+        for theme in ('warm-editorial', 'swiss-mono', 'linear-bento', 'precision-data', 'song-block', 'tanaka'):
+            self.assertIn(theme, html)
+        html_hide = ar.render_rich_html(sample, show_names=False)
+        self.assertIn('"privacy_default": true', html_hide)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / 'rich.html'
+            code, text = self._run(['2026', '--stats-json', str(sample_path), '--template', 'rich',
+                                    '--skip-ai', '--output', str(out)])
+            self.assertEqual(code, 0, text)
+            page = out.read_text(encoding='utf-8')
+            self.assertIn('weflow-report-data', page)
+            self.assertNotIn('__WEFLOW_REPORT_JSON__', page)
+            self.assertIn('"privacy_default": false', page)
+            hidden = Path(tmp) / 'hidden.html'
+            code, text = self._run(['2026', '--stats-json', str(sample_path), '--template', 'rich',
+                                    '--hide-names', '--skip-ai', '--output', str(hidden)])
+            self.assertEqual(code, 0, text)
+            self.assertIn('"privacy_default": true', hidden.read_text(encoding='utf-8'))
 
 
 if __name__ == '__main__':

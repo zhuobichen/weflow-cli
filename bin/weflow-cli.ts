@@ -4501,15 +4501,26 @@ program
     .option('--share', '分享模式（紧凑卡片）')
     .option('--api-key <key>', 'DeepSeek API key')
     .option('--skip-ai', '跳过 AI 总结')
-    .option('--template <name>', 'HTML 主题模板（scripts/data/annual_templates/<name>.html）', 'classic')
+    .option('--template <name>', 'HTML 主题模板（scripts/data/annual_templates/<name>.html），或 rich（完整交互版式，6 套设计工作台主题）', 'classic')
     .option('--report-format <format>', '报告格式：html（默认）| json（纯本地结构化统计，不写文件/不调用 AI）', 'html')
     .option('--output <file>', '输出文件')
+    .option('--since <date>', '起始日期 YYYY-MM-DD（含当天）')
+    .option('--until <date>', '截止日期 YYYY-MM-DD（含当天）')
+    .option('--tz <offset>', '时区偏移，如 +08:00 / -05:30 / Z（默认 +08:00）')
+    .option('--chat <name>', '只统计一个会话（username 或显示名）')
+    .option('--top <n>', '榜单条数 1-50（默认 15）', '15')
+    .option('--no-word-cloud', '不自动抽取正文生成词云（默认自动生成；仅本地词频）')
+    .option('--no-ad-filter', '不自动过滤广告群（默认自动识别并跳过）')
+    .option('--hide-names', 'HTML 隐藏姓名（默认显示真实姓名；分享/截图前用）')
+    .option('--show-names', '（兼容）默认已显示真实姓名；保留此参数不改变行为')
+    .option('--stats-json <file>', '从已有 --format json 统计文件渲染 HTML（不重新读库）')
     .option('--dry-run', '仅预览，不读取数据、调用 AI 或写入报告')
     .option('--yes', '确认生成年度报告')
     .option('--json', '输出机器可读结果，不返回本地路径（年度报告 = 结构化统计 JSON）')
     .action(async (year, opts) => {
       const reportYear = parseCliInteger(year || String(new Date().getFullYear()), 'year', 1970, 2100, opts.json)
       const reportFormat = requireCliChoice(opts.reportFormat, ['html', 'json'], 'report-format', !!opts.json)
+      const reportTop = parseCliInteger(opts.top || '15', 'top', 1, 50, !!opts.json)
       if (!/^[A-Za-z0-9_-]+$/.test(String(opts.template || 'classic'))) {
         const msg = 'template 只能包含字母/数字/下划线/连字符'
         if (opts.json) console.log(JSON.stringify({ success: false, code: 'INVALID_ARGUMENT', field: 'template', error: msg }))
@@ -4526,7 +4537,17 @@ program
         aiEnabled: !opts.skipAi && !wantsJson,
         format: wantsJson ? 'json' : 'html',
         template: opts.template || 'classic',
-        readsLocalData: true,
+        since: opts.since || null,
+        until: opts.until || null,
+        tz: opts.tz || '+08:00',
+        chat: opts.chat || null,
+        top: reportTop,
+        hideNames: !!opts.hideNames,
+        showNames: !opts.hideNames,
+        wordCloud: opts.wordCloud !== false,
+        adFilter: opts.adFilter !== false,
+        statsJson: opts.statsJson || null,
+        readsLocalData: !opts.statsJson,
       }
       if (opts.dryRun) {
         if (opts.json) console.log(JSON.stringify(preview))
@@ -4554,6 +4575,15 @@ program
       if (opts.skipAi) a.push('--skip-ai')
       if (opts.template) a.push('--template', String(opts.template))
       if (opts.output) a.push('--output', opts.output)
+      if (opts.since) a.push('--since', String(opts.since))
+      if (opts.until) a.push('--until', String(opts.until))
+      if (opts.tz) a.push('--tz', String(opts.tz))
+      if (opts.chat) a.push('--chat', String(opts.chat))
+      a.push('--top', String(reportTop))
+      if (opts.wordCloud === false) a.push('--no-word-cloud')
+      if (opts.adFilter === false) a.push('--no-ad-filter')
+      if (opts.hideNames) a.push('--hide-names')
+      if (opts.statsJson) a.push('--stats-json', String(opts.statsJson))
       if (wantsJson) a.push('--format', 'json', '--skip-ai')
       if (wantsJson) {
         // 脚本输出 {success, schema:'weflow-annual-report/v1', year, ...统计}，原样转发给调用方

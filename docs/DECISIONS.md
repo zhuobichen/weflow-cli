@@ -6927,6 +6927,48 @@ ad-hoc 重签；只在 4.2.1 + Ventura(x86_64) 验证过。
 旧值不是合法 JSON 时退回只用新值（一条坏 JSON 不能把功能堵死）、新值为空时不动旧值。
 三处写入（`applyScannedKeys`、`dbkey --scan-macos --save`、`dbkey --scan --json --save`）统一走它。
 
+## D-247 年报自动过滤广告群（2026-12-25）
+
+**背景**：用户发现词云被广告群（如“G8【果果】运动🥇美食好价”，27,344 条）污染，要求自动屏蔽广告群，而不是手工排除。
+
+**决定**：`collect_chat_stats_multi` 默认 `ad_filter=True`：仅对 `@chatroom` 群，按“群名命中广告词且促销内容占比≥25%”或“促销内容占比≥75%”（文本消息≥20 条）自动跳过；同时排除公众号/系统通知/openim 服务号（`gh_`、`@openim`、`filehelper`、`weixin` 等）不按聊天统计。被跳过的群写入 `excluded_chats`（名称/原始消息数/文本数/促销占比/reason），不计入消息合计、词云、表情、榜单；rich 在“更多年度维度”展示。`--no-ad-filter` 可关闭，`--chat` 指定会话时不自动跳过。**边界**：启发式可能误伤（例如营销主题的正当群）；阈值/词表写死在此，默认只在 2026 实测 3 个营销群与 3 个非广告群上验证过，需按 `excluded_chats` 核对；不外发正文、不联网。
+
+## D-246 年报朋友圈扩展改读 snsDbPath/snsKey/snsSalt 缓存（修复读取失败，2026-12-24）
+
+**背景**：用户看到报告“朋友圈（条动态）读取失败”，但 `weflow-cli sns` 实际可读；原实现走 `sns_export.find_account_root/open_sns_db`（依赖 `decryptKey` 且要求本人动态），在 4.x 的 `snsDbPath/snsKey/snsSalt` 配置上失败/误报。
+
+**决定**：`_collect_sns_extension` 直接用配置的 `snsDbPath` + 解密后的 `snsKey` + `snsSalt` 调 `nt_decrypt.get_sns_timeline`（本机缓存时间线，含好友与本人），只输出计数（条数/本人条数/作者数/活跃天/文字/媒体/链接/月份），不返回作者名或正文；本人按 `wxid` 及去 `_xxxx` 后缀匹配，本人 0 条仍是 `ok`；未配置/无库/读取失败才 `unavailable`。报告卡片标题改“朋友圈缓存（条动态）”，说明本机缓存（含好友）。
+
+**边界**：统计的是本机已缓存动态，不等于服务端全部朋友圈，也不等于本人全部动态；不抓取/不联网。
+
+## D-245 年报默认自动词云 + 品牌标识改为 weflow-cli（用户反馈，2026-12-24）
+
+**背景**：用户看实际报告后指出两点：词云不应要求手写 `--stats-json` 才出现；左上角品牌应是 `weflow-cli` 而非 `WeFlow`。
+
+**决定**：① `collect_chat_stats_multi` 默认在扫描文本消息时用本机 `jieba` 分词生成 `word_cloud`（最多 24 个高频词，带 count/weight；过滤停用词、URL/域名碎片、联系人名/wxid；无 jieba 时退回 CJK 分段 fallback），并写 `word_cloud_scope`/`word_cloud_engine`；`--no-word-cloud` 关闭。仅本地词频，不调用云端模型；不改其他统计口径。② rich/旧 HTML/海报/故事品牌统一为 `weflow-cli`（标题、左上角、页脚、海报抬头）。③ 表情只从本地文本聊天消息提取（不再扫描 appmsg/小程序/系统提示），只保留 WeChat 表情表/内置原图，过滤 `[图片]`/`[微信团队]`/纯 ASCII/URL 碎片/#hex/纯数字/小程序名称；`attach_emoji_assets` 只在 HTML 渲染时内嵌官方原图 data URI（缺图回退标准 Unicode；`--format json`/MCP 不携带 base64，避免工具结果膨胀），前端直接显示表情图。④ 文档/样例/测试同步；jieba 列为可选依赖（缺失时 fallback），不写入 requirements。**边界**：词云是词频展示，不等于语义主题；top 词可能受群聊/转发内容影响，scope 里写实际文本消息数/分词器。
+
+## D-244 年度报告默认显示姓名（用户要求，2026-12-24）
+
+**背景**：用户明确“默认不要隐藏姓名，反正是你自己看”。D-242/D-243 把隐私默认设成了隐藏，对本地自用多一步。
+
+**决定**：年度报告 HTML 默认**显示真实姓名**；新增 `--hide-names` 一键隐藏（旧 `--show-names` 兼容保留、不改变默认）。`rich` 页面隐私开关默认 `privacy_default=false`（显示），海报默认沿用当前状态；`--hide-names` 时默认隐藏。文档/样例/测试同步；分享/截图前仍建议 `--hide-names` 或使用海报开关，原始 HTML 含数据的事实不变。
+
+## D-243 rich 年报改为章节叙事（集合百家之长，2026-12-24）
+
+**背景**：用户对第一版 rich（单页 dashboard + 主题切换）不满意；调研 wxkit、Feltron/瑞士网格年报（设计工作台 info 库）、LifeArchive WeChatDataAnalysis Wrapped、Moect 年报、Rion 报告重设计后，确定“信息架构优先、数据为主角”。
+
+**决定**：① `annual_report_rich.html` 改为 Hash 路由章节：封面（大年份/关键词/隐私与完整性）、年度肖像（Bento + 365 天日历热力 + 首次/末次 + 年度关键词）、年度节奏（月度收发堆叠/星期/时段/7×24/季度/文章）、聊天搭档（领奖台 + 私聊/群聊 + 12 个月主角卡墙；`--chat` 显示双人对比、不混入账号整体数据）、回复速度（中位/平均/四档双方）、表达方式（类型占比/表情卡/词云位）、阅读与知识（主题/公众号/标签）、更多维度（语音/文件/收藏/朋友圈/支付/完整性）、分享海报；章节导航 + 键盘 ←/→ + `#/chapter` 路由。② 在不新增数据源的前提下补 `monthly_top_chats`、`first_message`/`last_message`、`calendar_days`、`avg_per_active_day`/`avg_per_calendar_day`/`active_ratio`、`emoji_total`；海报/故事/主题/隐私继续沿用 D-242。③ 只借鉴公开项目的**信息架构/交互**（wxkit 离线隐私/校验/海报、Wrapped 卡片/月度搭档/日历、Moect 章节/双人、Rion hash 路由/渐进披露、Feltron 信息图排版），不复制代码/资产。④ 测试更新为章节切换/隐私/主题/故事/海报/XSS；样例重生成。
+
+**没做的**：未复制他人模板/资产；未实现跨年对比、语音时长估算、SNS 互动榜；词云仍需显式 `--stats-json` 提供。
+
+## D-242 年度报告升级：统计/展示解耦 + 完整性校验 + 隐私默认隐藏 + rich 6 主题交互版式（2026-12-24）
+
+**背景**：参考 wxkit 年报（`wxkit report --json` + 独立 Agent Skill 模板 + 校验/隐私/海报），我们的 `annual_report.py` 只有 CSV 主题叠加和 Chart.js CDN，缺收发/逐日/完整性校验/隐私；用户要求在其基础上升级并全部做。
+
+**决定**：① 统计层新增 `--since/--until/--tz/--chat/--top`（`--stats-json` 可复用 JSON 重渲染），新增 `sent/received/unknown_sender`、`daily[]`、`monthly_activity[]`、季度/星期日均、`reply_buckets`、`type_percent`、`concentration`、`integrity`（三项合计校验，不通过会在报告提示）与 `extensions`（语音/文件条数；收藏按 update_time；朋友圈仅本机缓存本人 wxid；不可用标 unavailable/not_requested）；修复多分片 self_id 与账号 `_xxxx` 后缀。② 旧 CSS 主题 HTML 去掉 Chart.js CDN，改内联 Canvas JS（离线）；CLI 默认隐藏姓名，`--show-names` 才显示。③ 新增 `scripts/data/annual_report_rich.html`（`--template rich`）：单文件、CSP 无外链、6 套设计工作台主题切换、默认隐私开关、故事模式、7×24 热力、回复/类型/扩展卡片、词云/年度注记可选字段、9:16/3:4 Canvas 海报；默认不生成词云、不调用云端 AI（`--skip-ai`；如需 AI 显式传 key）。④ 合成样例 `annual_report_sample.json` + `docs/showcase/annual-report-sample.html`，文档 `docs/ANNUAL_REPORT.md`；测试覆盖 stats/校验/filter/rich 注入与 jsdom 交互。**没做的**：未复制 wxkit 模板/资产；未实现 SNS 互动榜（当前只报缓存动态计数）；未做跨年对比；`--chat` 时文章/支付/收藏/朋友圈不混入。
+
+**后续**：D-244 将默认改为显示真实姓名，新增 `--hide-names`；`--show-names` 仅兼容保留。
+
 ## D-241 消息分片深度诊断 + WAL 预分配页数审计（2026-12-24）
 
 **背景**：`check --json` 的 coverage 只到“库级”；用户/Agent 需要知道每个 `message_*.db` 是否可读、条数/时间范围、zstd 解码失败多少、哪些分片出错。wxkit 0.10 提供 `messages status --deep`；同时它修了自写 WAL 回放遇到预分配源库的页数上限 bug（PR #2）。

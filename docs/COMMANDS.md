@@ -36,7 +36,7 @@
 | 联系人头像 | `weflow-cli avatar <联系人>` · `avatar --list` · `avatar --all`（读 `head_image.db`，头像本体在库里，清理缓存不丢） |
 | 建补充索引（覆盖纯媒体/文件，检索到 100%）| `weflow-cli search-messages --build-index` · `--index-status` |
 | 关键词检索（含前一行建的索引）| `weflow-cli search-messages -q "关键词" [--since 30d] [--scope chatroom] [--talker "群名"] [--with-text] [--with-media] [--expand-forward]`（纯本地，不出网） |
-| 总结与报告 | `weflow-cli report` · `annual-report [year] [--template classic\|minimal\|dark\|warm-editorial\|swiss-mono\|linear-bento\|precision-data\|song-block\|tanaka] [--share] [--report-format html\|json]`（`--json` = 结构化统计；JSON 纯本地、不调用 AI；脚本级 `--format json\|html`） · `todos` |
+| 总结与报告 | `weflow-cli report` · `annual-report [year] [--template classic\|minimal\|dark\|warm-editorial\|swiss-mono\|linear-bento\|precision-data\|song-block\|tanaka\|rich] [--share] [--report-format html\|json] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--tz +08:00] [--chat 联系人] [--top 15] [--hide-names] [--no-word-cloud] [--no-ad-filter] [--stats-json 文件]`（`rich` = 章节叙事版式 + 6 主题；HTML 默认显示姓名、`--hide-names` 隐藏、可离线、含完整性校验；`--json` = 结构化统计；JSON 纯本地、不调用 AI；详见 docs/ANNUAL_REPORT.md） · `todos` |
 
 ## 关系与回顾（只读本地库，不联网、不调模型）
 

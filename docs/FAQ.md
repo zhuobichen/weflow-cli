@@ -77,5 +77,9 @@ weflow-cli check --report  # 脱敏结论，可直接贴给别人看
 2. 要把问题贴给 AI / Issue：用 `weflow-cli check --report`（已脱敏：不含路径、wxid、密钥）。
 3. 对照 [docs/COMPATIBILITY.md](COMPATIBILITY.md) 看你的平台 × 微信版本是否有已验证记录；新版本可能改库结构，`newer-than-verified` 是警告不是承诺。
 4. 消息库缺密钥且你配置了 `keyProviders`（默认关闭）：按 `check --json` 的 note 运行 `weflow-cli key-provider resolve --yes`（会先打印再确认；密钥不回显）；否则按 macOS/Linux/Windows 各自的取钥入口（见 [docs/SETUP.md](SETUP.md)）。
+
+## 年度报告怎么生成、能不能直接分享？
+
+推荐 `weflow-cli annual-report 2026 --report-format html --template rich --skip-ai --yes --output output/annual-report-2026.html`（纯本地；`--template rich` 带 6 套主题、隐私开关、故事/海报）。年度报告默认显示真实姓名（`--hide-names` 可隐藏）；**报告 HTML 含本地数据**，分享前请使用海报/截图并自行检查，不要把富交互报告当作匿名副本。字段口径、统计校验（`integrity`）、语音/文件/收藏/朋友圈扩展状态见 [docs/ANNUAL_REPORT.md](ANNUAL_REPORT.md)。
 5. 本地 HTTP API / daemon 相关问题：`weflow-cli serve --dry-run --token <≥24字符>`、`weflow-cli daemon status --json`；MCP 配置问题用 `weflow-cli mcp-config`。
 6. 给 Agent 的提示词示例见 [docs/prompts.md](prompts.md)。

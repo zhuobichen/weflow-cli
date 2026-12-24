@@ -1,0 +1,745 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>weflow-cli 年度报告</title>
+<style>
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+:root{
+  --bg:#f5f0e8;--card:#fffdf8;--ink:#2f2922;--muted:#8a7760;--accent:#c05a36;--accent2:#8f3f25;
+  --line:#e4d8c5;--radius:4px;--body-font:Georgia,"Noto Serif SC","Songti SC",serif;
+  --head-font:Georgia,"Noto Serif SC","Songti SC",serif;--hero-bg:linear-gradient(135deg,#f0e2ce,#fffdf8);
+  --chart-1:#c05a36;--chart-2:#8f3f25;--chart-3:#d99a6c;--chart-4:#6b5535;--chart-5:#b88a5a;
+  --shadow:0 10px 30px rgba(80,55,30,.10);--soft:rgba(47,41,34,.08);
+}
+body[data-theme="warm-editorial"]{--bg:#f5f0e8;--card:#fffdf8;--ink:#2f2922;--muted:#8a7760;--accent:#c05a36;--accent2:#8f3f25;--line:#e4d8c5;--radius:4px;--body-font:Georgia,"Noto Serif SC","Songti SC",serif;--head-font:Georgia,"Noto Serif SC","Songti SC",serif;--hero-bg:linear-gradient(135deg,#f0e2ce,#fffdf8);--chart-1:#c05a36;--chart-2:#8f3f25;--chart-3:#d99a6c;--chart-4:#6b5535;--chart-5:#b88a5a;--shadow:0 10px 30px rgba(80,55,30,.10);--soft:rgba(47,41,34,.08)}
+body[data-theme="swiss-mono"]{--bg:#fff;--card:#fff;--ink:#0a0a0a;--muted:#555;--accent:#0a0a0a;--accent2:#000;--line:#d6d6d6;--radius:0px;--body-font:"Helvetica Neue",Arial,"Noto Sans SC",sans-serif;--head-font:"Helvetica Neue",Arial,"Noto Sans SC",sans-serif;--hero-bg:#fff;--chart-1:#0a0a0a;--chart-2:#555;--chart-3:#999;--chart-4:#333;--chart-5:#777;--shadow:none;--soft:rgba(0,0,0,.06)}
+body[data-theme="linear-bento"]{--bg:#08090c;--card:#0f1117;--ink:#e8eaf1;--muted:#8d94a8;--accent:#aeb8ff;--accent2:#8f9cff;--line:#1d2130;--radius:16px;--body-font:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC",sans-serif;--head-font:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC",sans-serif;--hero-bg:radial-gradient(60% 80% at 18% 20%,rgba(104,125,255,.20),transparent 70%),radial-gradient(50% 70% at 86% 0%,rgba(147,110,255,.14),transparent 70%);--chart-1:#aeb8ff;--chart-2:#7f8bff;--chart-3:#6f7dcf;--chart-4:#9aa7ff;--chart-5:#5d6cff;--shadow:0 20px 50px rgba(0,0,0,.32);--soft:rgba(174,184,255,.10)}
+body[data-theme="precision-data"]{--bg:#f2efe9;--card:#f7f5f0;--ink:#201e1a;--muted:#6a6357;--accent:#201e1a;--accent2:#4b4439;--line:#d6d0c4;--radius:0px;--body-font:"IBM Plex Sans","Helvetica Neue",Arial,"Noto Sans SC",sans-serif;--head-font:"IBM Plex Sans","Helvetica Neue",Arial,"Noto Sans SC",sans-serif;--hero-bg:#f2efe9;--chart-1:#201e1a;--chart-2:#575247;--chart-3:#8d8475;--chart-4:#b9af9c;--chart-5:#4b4439;--shadow:none;--soft:rgba(32,30,26,.07)}
+body[data-theme="song-block"]{--bg:#e9dcc3;--card:#f4ead4;--ink:#2b1e13;--muted:#7b6141;--accent:#7a2f1e;--accent2:#6b2d1b;--line:#b79d75;--radius:0px;--body-font:"Songti SC","STSong","Noto Serif SC",serif;--head-font:"Songti SC","STSong","Noto Serif SC",serif;--hero-bg:#f4ead4;--chart-1:#7a2f1e;--chart-2:#6b2d1b;--chart-3:#a76e45;--chart-4:#8c6a43;--chart-5:#c4ab7e;--shadow:inset 0 0 0 5px #f4ead4,inset 0 0 0 6px #8c6a43;--soft:rgba(43,30,19,.08)}
+body[data-theme="tanaka"]{--bg:#f3efe4;--card:#fbf8ef;--ink:#141414;--muted:#3c3c3c;--accent:#c33522;--accent2:#d9b23c;--line:#141414;--radius:0px;--body-font:"Helvetica Neue","Arial Narrow",Arial,"Noto Sans SC",sans-serif;--head-font:"Helvetica Neue","Arial Narrow",Arial,"Noto Sans SC",sans-serif;--hero-bg:linear-gradient(135deg,#f3efe4 0 56%,#d9b23c 56% 66%,#d6402a 66% 74%,#3d6f8e 74% 80%,#f3efe4 80%);--chart-1:#c33522;--chart-2:#141414;--chart-3:#d9b23c;--chart-4:#3d6f8e;--chart-5:#6b6b6b;--shadow:none;--soft:rgba(20,20,20,.07)}
+html,body{margin:0;padding:0;min-height:100%}
+body{background:var(--bg);color:var(--ink);font-family:var(--body-font);line-height:1.6;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+button,select{font:inherit;color:inherit}
+a{color:inherit}
+.bar{position:sticky;top:0;z-index:30;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;max-width:1180px;margin:0 auto;padding:12px 18px;background:color-mix(in srgb,var(--bg) 90%,transparent);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.brand{font-family:var(--head-font);font-weight:800;letter-spacing:.02em;font-size:15px;white-space:nowrap}
+.tools{display:flex;flex-wrap:wrap;gap:7px;align-items:center}
+.tools select,.tools button{appearance:none;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:6px 10px;border-radius:999px;font-size:12px;cursor:pointer;font-family:var(--body-font)}
+.tools button:hover{border-color:var(--accent)}
+.tools button.primary,.btn.primary,.chap.active{background:var(--accent);color:var(--bg);border-color:var(--accent)}
+.tools button.on{background:var(--accent);color:var(--bg);border-color:var(--accent)}
+.chapter-nav{display:flex;gap:6px;overflow-x:auto;align-items:center;max-width:1180px;margin:0 auto;padding:8px 18px 4px;scrollbar-width:none}
+.chapter-nav::-webkit-scrollbar{display:none}
+.chap{flex:0 0 auto;border:1px solid var(--line);background:transparent;color:var(--muted);border-radius:999px;padding:6px 11px;font-size:11px;cursor:pointer;white-space:nowrap}
+.chap:hover{border-color:var(--accent);color:var(--ink)}
+.wrap{max-width:1180px;margin:0 auto;padding:12px 20px 52px}
+.chapter{animation:chapterIn .32s ease both}
+@keyframes chapterIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+.chapter-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px;margin:22px 0 16px}
+.chapter-head .kicker,.kicker{font-size:11px;letter-spacing:2.6px;text-transform:uppercase;color:var(--muted);font-family:var(--body-font)}
+.chapter-head h2{font-family:var(--head-font);font-size:clamp(30px,5vw,52px);line-height:1.02;letter-spacing:-1.5px;margin:6px 0 0;color:var(--ink)}
+.chapter-head .lead{color:var(--muted);font-size:13px;max-width:580px;line-height:1.7;margin:0}
+.hero-chapter{position:relative;padding:48px 34px 42px;border:1px solid var(--line);border-radius:var(--radius);background:var(--hero-bg);box-shadow:var(--shadow);overflow:hidden;margin-bottom:16px}
+.hero-chapter::after{content:"";position:absolute;right:-9%;top:-20%;width:42%;height:140%;border-radius:50%;background:color-mix(in srgb,var(--accent) 12%,transparent);filter:blur(18px);pointer-events:none}
+.hero-kicker{font-size:11px;letter-spacing:3px;text-transform:uppercase;color:var(--muted)}
+.hero-year{font-family:var(--head-font);font-weight:900;font-size:clamp(100px,22vw,238px);line-height:.82;letter-spacing:-8px;color:var(--ink);margin:14px 0 6px;position:relative;z-index:1}
+.hero-chapter h1{font-family:var(--head-font);font-size:clamp(26px,4.5vw,48px);line-height:1.08;letter-spacing:-1.5px;margin:0 0 10px;color:var(--ink);position:relative;z-index:1}
+.hero-lead{color:var(--muted);font-size:14px;max-width:660px;line-height:1.8;margin:0 0 24px;position:relative;z-index:1}
+.hero-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:22px 0;position:relative;z-index:1}
+.hero-stat{border-top:1px solid color-mix(in srgb,var(--line) 70%,var(--ink) 30%);padding-top:10px}
+.hero-stat b{display:block;font-family:var(--head-font);font-size:clamp(22px,3.6vw,40px);line-height:1.05;font-variant-numeric:tabular-nums;color:var(--ink)}
+.hero-stat span{font-size:11px;color:var(--muted)}
+.cover-chips{display:flex;flex-wrap:wrap;gap:7px;position:relative;z-index:1}
+.chip{font-size:11px;color:var(--muted);border:1px solid color-mix(in srgb,var(--line) 80%,var(--ink) 20%);border-radius:999px;padding:5px 10px;background:color-mix(in srgb,var(--card) 78%,transparent)}
+.chip.strong{color:var(--ink);border-color:color-mix(in srgb,var(--accent) 45%,var(--line));background:color-mix(in srgb,var(--accent) 10%,var(--card))}
+.cover-actions{display:flex;flex-wrap:wrap;gap:9px;margin-top:26px;position:relative;z-index:1}
+.btn{appearance:none;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:9px 14px;border-radius:999px;font-size:12px;cursor:pointer;font-family:var(--body-font)}
+.btn:hover{border-color:var(--accent)}
+.notice{border:1px solid var(--line);background:color-mix(in srgb,var(--card) 82%,var(--bg));border-radius:var(--radius);padding:11px 14px;margin:0 0 12px;font-size:12px;color:var(--muted);line-height:1.6}
+.notice.warn{border-color:var(--accent);color:var(--accent);background:color-mix(in srgb,var(--accent) 7%,var(--card))}
+.bento{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:20px 20px;box-shadow:var(--shadow);min-width:0}
+.card.big{grid-column:span 7}
+.card.side{grid-column:span 5}
+.card.third{grid-column:span 4}
+.card.fourth{grid-column:span 3}
+.card.half{grid-column:span 6}
+.card.full{grid-column:span 12}
+.card h3{font-family:var(--head-font);font-size:15px;margin:0 0 12px;color:var(--ink);letter-spacing:.02em}
+.card h4{font-size:12px;margin:16px 0 8px;color:var(--muted);font-weight:600}
+.card p{margin:6px 0;color:var(--muted);font-size:12px;line-height:1.65}
+.kpi{font-family:var(--head-font);font-weight:800;font-size:44px;line-height:1;font-variant-numeric:tabular-nums;color:var(--ink);margin:4px 0 8px}
+.kpi small{font-size:13px;font-weight:500;color:var(--muted);font-family:var(--body-font);margin-left:4px}
+.kpi-label{font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:var(--muted)}
+.muted{color:var(--muted)}
+.small{font-size:11px;color:var(--muted)}
+.big-line{font-family:var(--head-font);font-size:26px;line-height:1.2;color:var(--ink)}
+.ring{width:100px;height:100px;border-radius:50%;background:conic-gradient(var(--accent) calc(var(--p)*1%),color-mix(in srgb,var(--line) 70%,transparent) 0);display:grid;place-items:center;position:relative;flex:0 0 auto}
+.ring::after{content:"";position:absolute;inset:9px;border-radius:50%;background:var(--card)}
+.ring span{position:relative;z-index:1;font-family:var(--head-font);font-size:20px;font-weight:800;color:var(--ink)}
+.flexrow{display:flex;align-items:center;gap:16px}
+.bars{display:flex;flex-direction:column;gap:8px}
+.bar-row{display:grid;grid-template-columns:minmax(68px,160px) 1fr 94px;gap:10px;align-items:center;font-size:12px;color:var(--muted)}
+.bar-row .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar-row .track{height:8px;background:color-mix(in srgb,var(--line) 60%,transparent);overflow:hidden;border-radius:999px}
+.bar-row .fill{display:block;height:100%;background:linear-gradient(90deg,var(--accent),var(--accent2));border-radius:999px}
+.bar-row .val{text-align:right;font-variant-numeric:tabular-nums}
+.chart-box{width:100%;height:250px}
+.chart-box.tall{height:280px}
+.chart-box canvas{width:100%;height:100%;display:block}
+.calendar{display:grid;grid-auto-flow:column;grid-template-rows:repeat(7,10px);gap:3px;overflow-x:auto;padding:4px 0 8px}
+.cal-cell{width:10px;height:10px;border-radius:2px;background:color-mix(in srgb,var(--line) 55%,transparent);opacity:calc(.18 + var(--v)*.82);background-color:var(--accent)}
+.cal-cell.off{background:transparent;opacity:0}
+.cal-legend{display:flex;gap:4px;align-items:center;font-size:10px;color:var(--muted);justify-content:flex-end;margin-top:2px}
+.cal-legend i{display:inline-block;width:9px;height:9px;border-radius:2px;background:var(--accent);opacity:.2}
+.cal-legend i:nth-child(2){opacity:.4}.cal-legend i:nth-child(3){opacity:.65}.cal-legend i:nth-child(4){opacity:.9}
+.month-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(148px,1fr));gap:10px}
+.month-card{border:1px solid var(--line);border-radius:var(--radius);padding:13px 14px;background:color-mix(in srgb,var(--bg) 38%,var(--card));position:relative;overflow:hidden;min-height:104px}
+.month-card::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--accent);opacity:.55}
+.month-card .m{font-family:var(--body-font);font-size:11px;letter-spacing:1px;color:var(--muted)}
+.month-card .who{font-family:var(--head-font);font-size:19px;line-height:1.2;margin:12px 0 4px;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.month-card .cnt{font-size:11px;color:var(--muted)}
+.podium{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-items:end;margin:8px 0 18px}
+.podium .p{border:1px solid var(--line);border-radius:var(--radius);padding:14px;background:color-mix(in srgb,var(--accent) 5%,var(--card));min-width:0}
+.podium .p:nth-child(1){transform:translateY(-8px);border-color:color-mix(in srgb,var(--accent) 55%,var(--line))}
+.podium .rank{font-family:var(--head-font);font-size:12px;color:var(--muted)}
+.podium .who{font-family:var(--head-font);font-size:18px;margin:10px 0 2px;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.podium .cnt{font-size:12px;color:var(--accent)}
+.heatmap{display:grid;grid-template-columns:28px repeat(24,1fr);gap:3px;margin-top:8px}
+.heatmap .cell{aspect-ratio:1/1;border-radius:2px;background:var(--accent);opacity:calc(.05 + var(--v)*.95);min-width:4px}
+.heatmap .axis{font-size:9px;color:var(--muted);text-align:center;align-self:center}
+.heatmap .wlabel{font-size:9px;color:var(--muted);align-self:center;text-align:right;padding-right:2px}
+.ext-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+.ext{border:1px solid var(--line);border-radius:var(--radius);padding:15px;background:color-mix(in srgb,var(--bg) 42%,var(--card));display:flex;flex-direction:column;gap:4px;min-height:110px}
+.ext .num{font-family:var(--head-font);font-weight:800;font-size:30px;line-height:1.1;color:var(--ink);font-variant-numeric:tabular-nums}
+.ext .title{font-size:12px;color:var(--ink)}
+.ext small{font-size:11px;color:var(--muted);line-height:1.5}
+.ext.muted{opacity:.58}
+.emoji-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:8px}
+.emoji-card{border:1px solid var(--line);border-radius:var(--radius);padding:11px 10px;text-align:center;background:color-mix(in srgb,var(--accent) 4%,var(--card))}
+.emoji-card .glyph{font-size:26px;line-height:1.2;display:block;margin-bottom:4px}.emoji-card .emoji-img{width:46px;height:46px;object-fit:contain;display:block;margin:0 auto 4px}
+.emoji-card b{display:block;font-size:12px;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.emoji-card span{font-size:11px;color:var(--muted)}
+.type-seg{display:flex;height:15px;border-radius:999px;overflow:hidden;background:var(--soft);margin:8px 0 12px}
+.type-seg i{display:block;height:100%;opacity:.85}
+.tag-cloud{display:flex;flex-wrap:wrap;gap:7px;align-items:flex-start}
+.tag{display:inline-flex;align-items:baseline;gap:4px;padding:5px 10px;border-radius:999px;border:1px solid var(--line);background:color-mix(in srgb,var(--card) 65%,transparent);font-size:12px;color:var(--ink)}
+.tag b{font-size:16px;font-family:var(--head-font);font-weight:800;color:var(--accent)}
+.source-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+.source{border:1px solid var(--line);border-radius:var(--radius);padding:13px;background:color-mix(in srgb,var(--bg) 35%,var(--card));min-width:0}
+.source .s{font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.source b{display:block;font-family:var(--head-font);font-size:24px;line-height:1.2;margin-top:5px;color:var(--ink)}
+.percent-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+.pct{border:1px solid var(--line);border-radius:var(--radius);padding:13px;background:color-mix(in srgb,var(--bg) 35%,var(--card))}
+.pct b{font-family:var(--head-font);font-size:28px;line-height:1.1;color:var(--ink);font-variant-numeric:tabular-nums}
+.pct span{display:block;font-size:11px;color:var(--muted);margin-top:5px}
+.chapter-foot{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-top:22px;padding-top:14px;border-top:1px solid var(--line);color:var(--muted);font-size:11px}
+.chapter-foot .btn{font-size:12px}
+.share-layout{display:grid;grid-template-columns:1fr 300px;gap:16px;align-items:start}
+.poster-preview{border:1px solid var(--line);border-radius:var(--radius);padding:12px;background:color-mix(in srgb,var(--bg) 35%,var(--card));position:relative}
+#posterCanvas{width:100%;height:auto;display:block;border-radius:2px}
+.poster-controls{border:1px solid var(--line);border-radius:var(--radius);padding:16px;background:var(--card)}
+.poster-controls label{display:block;font-size:11px;color:var(--muted);margin:12px 0 5px}
+.poster-controls select{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
+.poster-controls .btn{width:100%;margin-top:12px;border-radius:6px;padding:10px}
+.poster-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+.poster-actions select{padding:7px 10px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.story-card{min-height:220px;display:flex;flex-direction:column;justify-content:center}
+.story-card .small{font-size:11px;letter-spacing:2px;color:var(--muted);text-transform:uppercase}
+.story-card .big{font-family:var(--head-font);font-size:34px;line-height:1.2;margin:10px 0;color:var(--ink)}
+.story-nav{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:18px}
+.story-nav button{border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:8px 12px;border-radius:999px;cursor:pointer}
+.overlay{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.58);display:flex;align-items:center;justify-content:center;padding:18px}
+.modal{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius);max-width:580px;width:100%;max-height:90vh;overflow:auto;padding:26px;box-shadow:var(--shadow);position:relative}
+.modal h2{font-family:var(--head-font);margin:0 0 12px}
+.modal .close{position:absolute;right:12px;top:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);width:32px;height:32px;border-radius:50%;cursor:pointer}
+.info-modal p{font-size:12px;color:var(--muted);line-height:1.8}
+.info-modal ul{padding-left:18px;color:var(--muted);font-size:12px;line-height:1.8}
+.footer{max-width:1180px;margin:0 auto;color:var(--muted);font-size:11px;padding:10px 20px 36px;text-align:center}
+.no-script{padding:24px}
+@media(max-width:860px){.card.big,.card.side,.card.half,.card.third,.card.fourth{grid-column:span 12}.hero-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.share-layout{grid-template-columns:1fr}.podium{grid-template-columns:1fr}.podium .p:nth-child(1){transform:none}.hero-chapter{padding:30px 20px}}
+@media(max-width:560px){.wrap{padding:10px 12px 40px}.bar{padding:10px 12px}.chapter-nav{padding:8px 12px 2px}.hero-year{letter-spacing:-5px}.hero-chapter{padding:24px 16px 28px}.card{padding:16px 14px}.chapter-head h2{font-size:32px}.card h3{font-size:14px}.bar-row{grid-template-columns:88px 1fr 76px}.bar-row .name{max-width:88px}}
+@media print{.bar,.chapter-nav,.chapter-foot,.overlay,.tools{display:none!important}body{background:#fff;color:#000}.card,.hero-chapter,.month-card,.ext{break-inside:avoid;box-shadow:none}.chapter{display:block!important}}
+@media (prefers-reduced-motion: reduce){*{animation:none!important;scroll-behavior:auto!important;transition:none!important}}
+</style>
+</head>
+<body data-theme="warm-editorial">
+<header class="bar">
+  <div class="brand" id="brand">weflow-cli · 年度报告</div>
+  <div class="tools">
+    <button type="button" id="btnInfo">?</button>
+    <select id="themeSelect" aria-label="主题">
+      <option value="warm-editorial">暖色出版物</option>
+      <option value="swiss-mono">Swiss 极致黑白</option>
+      <option value="linear-bento">Linear 暗色发光</option>
+      <option value="precision-data">Precision Data</option>
+      <option value="song-block">宋刻本版式</option>
+      <option value="tanaka">田中一光几何构成</option>
+    </select>
+    <button type="button" id="btnPrivacy" aria-pressed="true">已隐藏姓名</button>
+    <button type="button" id="btnStory">故事模式</button>
+    <button type="button" id="btnPoster" class="primary">分享海报</button>
+  </div>
+</header>
+<nav class="chapter-nav" id="chapterNav" aria-label="年报章节"></nav>
+<main class="wrap" id="app">
+  <noscript><p class="no-script">这份报告需要启用 JavaScript 才能渲染。数据已嵌入本文件，不联网。</p></noscript>
+</main>
+<footer class="footer"><span id="footerNote">数据来自本机微信记录 · 本地生成 · 不联网</span></footer>
+
+<div id="info" class="overlay" hidden>
+  <div class="modal info-modal" role="dialog" aria-modal="true" aria-label="报告说明">
+    <button type="button" class="close" id="infoClose" aria-label="关闭">×</button>
+    <h2>关于这份报告</h2>
+    <p>统计按所选账号、年份/区间和时区汇总；只覆盖本机可读记录。隐藏姓名只改变页面显示，原始 HTML 仍含嵌入数据；分享前请核对。</p>
+    <ul>
+      <li>收发：按每个分片的 Name2Id 识别自己；没有 self id 时全部计入“发送方不明”，不猜。</li>
+      <li>回复：同一会话 4 小时内换边样本，各用自己的有效样本数作分母；不能据此推断关系亲疏。</li>
+      <li>语音按条数计，不估算时长；文件按消息计数，不是磁盘占用。</li>
+      <li>收藏按更新时间归入报告期，不是“当年新增”；朋友圈只覆盖本机缓存中本人动态。</li>
+      <li>完整性：sent + received + unknown_sender == total_messages == sum(monthly) == sum(daily)；不通过会在顶部警告。</li>
+      <li>词云与表情只从真正的文本聊天消息统计（不把 appmsg/小程序/系统提示算进来）；表情优先显示内置微信表情原图，缺图回退标准 Unicode；`--no-word-cloud` 可关闭词云；不调用云端模型。</li>
+      <li>数据来自本机；本页面无外部请求（CSP 禁止外链）。</li>
+    </ul>
+    <p class="small" id="infoMeta"></p>
+  </div>
+</div>
+
+<div id="story" class="overlay" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-label="年度故事">
+    <button type="button" class="close" id="storyClose" aria-label="关闭">×</button>
+    <div class="story-card" id="storyCard"></div>
+    <div class="story-nav">
+      <button type="button" id="storyPrev">← 上一页</button>
+      <span id="storyPage" style="color:var(--muted);font-size:12px"></span>
+      <button type="button" id="storyNext">下一页 →</button>
+    </div>
+  </div>
+</div>
+
+<div id="poster" class="overlay" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-label="分享海报" style="max-width:640px">
+    <button type="button" class="close" id="posterClose" aria-label="关闭">×</button>
+    <h2>分享海报</h2>
+    <p style="color:var(--muted);font-size:12px">海报在本地 Canvas 生成；每次打开默认脱敏。原始 HTML 仍含数据，不能把关闭脱敏后的页面当作匿名文件。</p>
+    <div class="poster-actions">
+      <label>比例
+        <select id="posterRatio">
+          <option value="9:16">9:16（1080×1920）</option>
+          <option value="3:4">3:4（1080×1440）</option>
+        </select>
+      </label>
+      <label style="font-size:12px"><input type="checkbox" id="posterPrivacy" checked> 隐藏姓名</label>
+      <button type="button" id="posterDownload">保存 PNG</button>
+    </div>
+    <canvas id="posterCanvas" width="540" height="960"></canvas>
+  </div>
+</div>
+
+<script id="weflow-report-data" type="application/json">__WEFLOW_REPORT_JSON__</script>
+<script>
+(function () {
+  'use strict';
+  const D = JSON.parse(document.getElementById('weflow-report-data').textContent);
+  const CHAPTERS = [
+    ['cover', '封面'], ['overview', '年度肖像'], ['rhythm', '年度节奏'], ['people', '聊天搭档'],
+    ['reply', '回复速度'], ['expression', '表达方式'], ['reading', '阅读与知识'], ['extras', '更多维度'], ['share', '分享海报'],
+  ];
+  const TYPE_LABELS = {text:'文字',image:'图片',voice:'语音',video:'视频',emoji:'表情',app:'App / 文件',card:'名片',location:'位置',quote:'引用',system:'系统',other:'其他'};
+  const WEEK = ['周一','周二','周三','周四','周五','周六','周日'];
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  const n = (v) => v == null ? '—' : Number(v).toLocaleString('zh-CN');
+  const pct = (v, d = 1) => v == null ? '—' : (Number(v) * 100).toFixed(d) + '%';
+  const fmtDate = (x) => x && typeof x === 'object' ? `${x.date || ''} ${x.time || ''}`.trim() : '—';
+  const secText = (s) => s == null ? '—' : s < 60 ? Math.round(s) + ' 秒' : s < 3600 ? Math.floor(s / 60) + ' 分 ' + Math.round(s % 60) + ' 秒' : Math.floor(s / 3600) + ' 小时 ' + Math.round((s % 3600) / 60) + ' 分';
+  const state = { theme: 'warm-editorial', privacy: D.presentation?.privacy_default !== false, chapter: 'cover', story: 0, poster: false };
+  const cssVar = (name) => getComputedStyle(document.body).getPropertyValue(name).trim();
+  const palette = () => ['--chart-1','--chart-2','--chart-3','--chart-4','--chart-5'].map(cssVar);
+  const chapterIds = CHAPTERS.map(x => x[0]);
+  function initialChapter() { const h = (location.hash || '').replace(/^#\/?/, ''); return chapterIds.includes(h) ? h : 'cover'; }
+  function display(kind, index, raw) { return state.privacy ? kind + ' ' + String(index + 1).padStart(2, '0') : String(raw ?? ''); }
+  function topList(rows) { return (rows || []).map((r, i) => ({ name: r[0], count: r[1], idx: i })); }
+  function chapterHead(kicker, title, lead) { return `<div class="chapter-head"><div><div class="kicker">${esc(kicker)}</div><h2>${esc(title)}</h2></div><p class="lead">${lead}</p></div>`; }
+  function chartBox(id, cls = '') { return `<div class="chart-box ${cls}"><canvas id="${id}"></canvas></div>`; }
+  function card(cls, inner, title = '') { return `<section class="card ${cls}">${title ? `<h3>${esc(title)}</h3>` : ''}${inner}</section>`; }
+  function barRows(rows, opts = {}) {
+    if (!rows.length) return '<p class="muted">暂无数据。</p>';
+    const max = Math.max(1, ...rows.map(r => r.count != null ? r.count : r.value));
+    return '<div class="bars">' + rows.map((r, i) => {
+      const val = r.count != null ? r.count : r.value;
+      const label = r.label != null ? r.label : r.name;
+      const right = r.right != null ? r.right : n(val);
+      return `<div class="bar-row"><span class="name" title="${esc(label)}">${esc(label)}</span><span class="track"><span class="fill" style="width:${Math.max(2, Math.min(100, val / max * 100))}%"></span></span><span class="val">${esc(right)}</span></div>`;
+    }).join('') + '</div>';
+  }
+  function statsCard(label, value, note = '', cls = 'third') { return `<div class="card ${cls}"><div class="kpi-label">${esc(label)}</div><div class="kpi">${value}</div>${note ? `<p>${note}</p>` : ''}</div>`; }
+  function extCard(key, title, unit) {
+    const row = (D.extensions || {})[key];
+    let st = 'not_collected', msg = '尚未采集', value = '—';
+    if (row) {
+      st = row.status || 'not_collected';
+      const reasons = {not_requested:'本次未选择', not_configured:'未配置', self_user_required:'尚未确认本人账号', no_sns_db:'没有本机朋友圈缓存', read_failed:'读取失败'};
+      msg = st === 'ok' ? '' : st === 'partial' ? '部分记录' : (reasons[row.reason] || '数据暂不可用');
+      value = ['ok','partial'].includes(st) ? n(row.count) : '—';
+    }
+    let detail = msg;
+    if (row && ['ok','partial'].includes(st)) {
+      if (key === 'voice' || key === 'files') detail = `发出 ${n(row.sent)} · 收到 ${n(row.received)} · ${n(row.active_days)} 天有记录`;
+      if (key === 'favorites') detail = `${n(row.active_days)} 天有更新 · 按更新时间口径`;
+      if (key === 'sns') detail = `${n(row.active_days)} 天有动态 · 本人 ${n(row.own_count ?? 0)} 条 · 媒体 ${n(row.with_media)} · 本机缓存（含好友）`;
+    }
+    return `<div class="ext ${['ok','partial'].includes(st) ? '' : 'muted'}"><div class="num">${value}</div><div class="title">${esc(title)}${unit ? '（' + unit + '）' : ''}</div><small>${esc(detail)}</small></div>`;
+  }
+  function dailyHeatmap() {
+    const rows = D.daily || [];
+    if (!rows.length) return '<p class="muted">没有逐日消息数据。</p>';
+    const rangeNote = D.scope?.mode === 'range' ? '<p class="small">当前为区间报告：日历仍按全年显示，范围外为空白。</p>' : '';
+    const map = new Map(rows.map(r => [r.date, r.total || 0]));
+    const max = Math.max(1, ...rows.map(r => r.total || 0));
+    const year = Number(D.year) || new Date().getFullYear();
+    const first = new Date(Date.UTC(year, 0, 1));
+    const startOffset = (first.getUTCDay() + 6) % 7;
+    const dayMs = 86400000;
+    const end = new Date(Date.UTC(year, 11, 31));
+    const totalDays = Math.round((end - first) / dayMs) + 1;
+    const cells = [];
+    for (let i = 0; i < startOffset; i++) cells.push('<span class="cal-cell off"></span>');
+    for (let i = 0; i < totalDays; i++) {
+      const d = new Date(first.getTime() + i * dayMs);
+      const key = d.toISOString().slice(0, 10);
+      const v = map.get(key) || 0;
+      cells.push(`<span class="cal-cell ${v ? '' : 'off'}" style="--v:${v / max}" title="${key} · ${n(v)} 条"></span>`);
+    }
+    return `<div class="calendar">${cells.join('')}</div><div class="cal-legend"><span>少</span><i></i><i></i><i></i><i></i><span>多 · 有记录的天</span></div>${rangeNote}`;
+  }
+  function peopleAliasMap() {
+    const map = new Map();
+    (D.top_contacts || []).forEach(r => { if (!map.has(r[0])) map.set(r[0], map.size); });
+    (D.monthly_top_chats || []).forEach(m => (m.items || []).forEach(it => { if (it && it.name && !map.has(it.name)) map.set(it.name, map.size); }));
+    return map;
+  }
+  function monthlyCards() {
+    const rows = D.monthly_top_chats || [];
+    if (!rows.length) return '<p class="muted">没有月度搭档数据。</p>';
+    const aliases = peopleAliasMap();
+    return '<div class="month-grid">' + rows.map((m) => {
+      const top = (m.items || [])[0];
+      const month = String(m.month || '').slice(5) + '月';
+      if (!top) return `<div class="month-card"><div class="m">${esc(month)}</div><div class="who muted">—</div><div class="cnt">本月没有私聊记录</div></div>`;
+      const idx = aliases.has(top.name) ? aliases.get(top.name) : 0;
+      return `<div class="month-card"><div class="m">${esc(month)}</div><div class="who">${esc(display('联系人', idx, top.name))}</div><div class="cnt">${n(top.count)} 条 · 当月最常聊</div></div>`;
+    }).join('') + '</div>';
+  }
+  function notices() {
+    const bits = [];
+    if (D.integrity && D.integrity.ok === false) bits.push('<div class="notice warn">⚠ 数据完整性校验未通过：合计可能不可靠，请先核对原始统计。</div>');
+    if ((D.skipped_shards || []).length) bits.push(`<div class="notice warn">⚠ 有 ${(D.skipped_shards || []).length} 个消息分片未读取，本报告只覆盖可读消息。</div>`);
+    bits.push(`<div class="notice">${state.privacy ? '隐私模式：页面默认隐藏姓名；原始 HTML 仍含嵌入数据，分享原始文件前请自行核对。' : '当前显示真实姓名；原始 HTML 含嵌入数据，分享前请自行脱敏。'}</div>`);
+    return bits.join('');
+  }
+  function chapterHtml(id) {
+    if (id === 'cover') return coverHtml();
+    if (id === 'overview') return overviewHtml();
+    if (id === 'rhythm') return rhythmHtml();
+    if (id === 'people') return peopleHtml();
+    if (id === 'reply') return replyHtml();
+    if (id === 'expression') return expressionHtml();
+    if (id === 'reading') return readingHtml();
+    if (id === 'extras') return extrasHtml();
+    if (id === 'share') return shareHtml();
+    return '';
+  }
+  function coverHtml() {
+    const keywords = (D.top_tags || []).slice(0, 5).map(t => t[0]).concat((D.top_emojis || []).slice(0, 4).map(e => e[0])).filter(Boolean).slice(0, 8);
+    const title = D.scope?.chat ? '双人年报' : '我的数字生活年度报告';
+    const lead = D.scope?.chat
+      ? `只和 <b>${esc(display('会话', 0, D.scope.chat))}</b> 的一年：${n(D.total_msgs)} 条消息，发出 ${n(D.sent)}、收到 ${n(D.received)}。`
+      : `这一年，${n(D.total_msgs)} 条聊天消息、${n(D.total_articles)} 篇公众号文章，陪你走过 ${n(D.active_days)} 个有记录的日子。`;
+    return `<section class="hero-chapter">
+      <div class="hero-kicker">weflow-cli · Annual Report</div>
+      <div class="hero-year">${esc(D.year || '')}</div>
+      <h1>${esc(title)}</h1>
+      <p class="hero-lead">${lead}</p>
+      <div class="hero-stats">
+        <div class="hero-stat"><b>${n(D.total_msgs)}</b><span>条消息</span></div>
+        <div class="hero-stat"><b>${n(D.sent)}</b><span>发出</span></div>
+        <div class="hero-stat"><b>${n(D.received)}</b><span>收到</span></div>
+        <div class="hero-stat"><b>${n(D.active_days)}</b><span>活跃天数</span></div>
+      </div>
+      ${keywords.length ? `<div class="cover-chips">${keywords.map(k => `<span class="chip strong">${esc(k)}</span>`).join('')}</div>` : ''}
+      <div class="cover-actions"><button type="button" class="btn primary" data-go="overview">开始翻阅 →</button><button type="button" class="btn" id="coverInfo">数据说明</button></div>
+      ${notices()}
+    </section>`;
+  }
+  function overviewHtml() {
+    const peak = D.peak_day ? `${D.peak_day.date} · ${n(D.peak_day.messages)} 条` : '—';
+    const weekday = D.peak_weekday != null ? WEEK[D.peak_weekday] : '—';
+    const month = D.peak_month != null ? D.peak_month + ' 月' : '—';
+    return chapterHead('Chapter 01 · Annual Portrait', '年度数字肖像', `先看几个大数字：${n(D.total_msgs)} 条消息、${n(D.total_chars)} 个字符、${n(D.active_days)} 个活跃日。`)
+      + '<div class="bento">'
+      + statsCard('消息总量', `${n(D.total_msgs)}<small>条</small>`, `平均每个活跃日 ${n(D.avg_per_active_day)} 条 · 每个日历日 ${n(D.avg_per_calendar_day)} 条`, 'big')
+      + `<section class="card side"><div class="kpi-label">活跃天数</div><div class="flexrow"><div class="ring" style="--p:${Math.round((D.active_ratio || 0) * 100)}"><span>${Math.round((D.active_ratio || 0) * 100)}%</span></div><div><div class="big-line">${n(D.active_days)} / ${n(D.calendar_days)} 天</div><p>最长连续 ${n(D.longest_streak_days)} 天</p></div></div></section>`
+      + statsCard('夜猫指数', pct(D.night_owl_ratio), `0–5 点消息占比 · 高峰在 ${D.peak_hour == null ? '—' : D.peak_hour + ' 点'}`, 'third')
+      + statsCard('总字符数', n(D.total_chars), `平均每条 ${D.total_msgs ? (D.total_chars / D.total_msgs).toFixed(1) : '—'} 个字符`, 'third')
+      + statsCard('年度之最', esc(month), `最忙的一天：${esc(peak)} · 最活跃星期：${weekday}`, 'third')
+      + `<section class="card full"><h3>这一年的每一天</h3>${dailyHeatmap()}</section>`
+      + `<section class="card half"><h3>时间线</h3><div class="big-line">${esc(fmtDate(D.first_message))}</div><p>第一句 · ${esc((D.last_message || {}).date || '—')}</p><h4>最后一句</h4><div class="big-line">${esc(fmtDate(D.last_message))}</div></section>`
+      + `<section class="card half"><h3>年度关键词</h3><div class="chips">${(D.top_emojis || []).slice(0, 10).map(e => `<span class="chip strong">${esc(e[0])} · ${n(e[1])}</span>`).join('') || '<span class="chip">暂无</span>'}</div><p>来自本年度最常用表情；公众号标签见「阅读与知识」。</p></section>`
+      + '</div>';
+  }
+  function rhythmHtml() {
+    const peakMonth = D.peak_month != null ? `${D.peak_month} 月` : '—';
+    const heat = (D.heatmap || []).map(r => Array.isArray(r) ? r : []).slice(0, 7);
+    const heatMax = Math.max(1, ...heat.flat());
+    let heatHtml = '';
+    if (heat.length === 7) {
+      heatHtml = '<div class="heatmap"><span class="axis"></span>' + Array.from({length:24}, (_,h) => `<span class="axis">${h % 4 === 0 ? h : ''}</span>`).join('');
+      WEEK.forEach((w, i) => {
+        heatHtml += `<span class="wlabel">${w}</span>`;
+        for (let h = 0; h < 24; h++) { const v = (heat[i] && heat[i][h]) || 0; heatHtml += `<span class="cell" style="--v:${v / heatMax}" title="${w} ${h}时 · ${n(v)} 条"></span>`; }
+      });
+      heatHtml += '</div>';
+    }
+    const wd = (D.weekday_averages || []).map((v, i) => ({ label: WEEK[i], value: v || 0, right: v == null ? '—' : v + ' /天' }));
+    return chapterHead('Chapter 02 · Rhythm', '年度节奏', `最活跃的月份是 ${peakMonth}；工作日日均 ${D.workday_avg == null ? '—' : D.workday_avg} 条，周末 ${D.weekend_avg == null ? '—' : D.weekend_avg} 条。`)
+      + '<div class="bento">'
+      + `<section class="card full"><h3>每月消息量 · 发出 / 收到</h3>${chartBox('chartMonthly', 'tall')}</section>`
+      + `<section class="card half"><h3>一周节奏</h3>${barRows(wd)}<p>日均按所选范围的自然日折算；不做节假日调休。</p></section>`
+      + `<section class="card half"><h3>活跃时段</h3>${chartBox('chartHourly')}<p>高峰 ${D.peak_hour == null ? '—' : D.peak_hour + ' 点'} · 夜猫指数 ${pct(D.night_owl_ratio)}</p></section>`
+      + `<section class="card full"><h3>7×24 消息热力</h3>${heatHtml}</section>`
+      + `<section class="card third"><h3>最忙的一天</h3><div class="big-line">${D.peak_day ? esc(D.peak_day.date) : '—'}</div><p>${D.peak_day ? n(D.peak_day.messages) + ' 条消息' : '暂无'}</p></section>`
+      + `<section class="card third"><h3>季度分布</h3>${barRows((D.quarterly || []).map((v, i) => ({label:'Q' + (i + 1), count:v})))}</section>`
+      + `<section class="card third"><h3>阅读月份</h3>${chartBox('chartArticles')}<p>文章数据按所选报告期统计。</p></section>`
+      + '</div>';
+  }
+  function peopleHtml() {
+    const isChat = !!D.scope?.chat;
+    const contacts = topList(D.top_contacts);
+    const chats = topList(D.top_chats);
+    const groups = topList(D.top_group_chats);
+    const maxCount = Math.max(1, ...contacts.map(x => x.count));
+    const podium = contacts.slice(0, 3).map((r, i) => `<div class="p"><div class="rank">0${i + 1}</div><div class="who" title="${esc(display('联系人', i, r.name))}">${esc(display('联系人', i, r.name))}</div><div class="cnt">${n(r.count)} 条</div></div>`).join('');
+    const pair = isChat ? `<div class="bento"><section class="card half"><div class="kpi-label">你发出</div><div class="kpi">${n(D.sent)}<small>条</small></div></section><section class="card half"><div class="kpi-label">对方 / 收到</div><div class="kpi">${n(D.received)}<small>条</small></div></section></div>` : '';
+    return chapterHead('Chapter 03 · People', isChat ? '双人年报' : '聊天搭档', isChat ? `只统计与 <b>${esc(display('会话', 0, D.scope.chat))}</b> 的会话；不混入账号整体文章/收藏/朋友圈。` : `最常联系的人、常聊私聊与群聊，以及 12 个月里每月最常聊的那个人。`)
+      + pair
+      + `<div class="bento">`
+      + `<section class="card full"><h3>最常联系的人</h3>${podium || '<p class="muted">暂无联系人。</p>'}</section>`
+      + `<section class="card half"><h3>常聊私聊</h3>${barRows(chats.map(r => ({ label: display('私聊', r.idx, r.name), count: r.count, right: n(r.count) + ' 条' })))}</section>`
+      + `<section class="card half"><h3>常聊群聊</h3>${barRows(groups.map(r => ({ label: display('群聊', r.idx, r.name), count: r.count, right: n(r.count) + ' 条' })))}</section>`
+      + (isChat ? '' : `<section class="card full"><h3>12 个月的主角</h3>${monthlyCards()}<p>按每月私聊消息数统计；同一月份最多取前 3 位。</p></section>`)
+      + `</div>`;
+  }
+  function replyHtml() {
+    const r = D.reply_latency || {};
+    const buckets = D.reply_buckets || {};
+    const side = (key, title) => {
+      const b = buckets[key] || {}, total = b.samples || 0;
+      return `<section class="card half"><h3>${title} · 样本 ${n(total)}</h3>${barRows([['under_1m','1 分钟内'],['m1_to_5','1–5 分钟'],['m5_to_30','5–30 分钟'],['m30_to_4h','30 分钟–4 小时']].map(([k, label]) => ({label, count: b[k] || 0, right: n(b[k]) + ' · ' + (total ? Math.round((b[k] || 0) * 100 / total) + '%' : '—')})))}</section>`;
+    };
+    return chapterHead('Chapter 04 · Reply', '回复速度', '同一会话内 4 小时以内的换边样本；各用自己的有效样本数作分母，不代表关系亲疏。')
+      + '<div class="bento">'
+      + `<section class="card third"><div class="kpi-label">回复中位数</div><div class="kpi">${esc(secText(r.median_seconds))}</div><p>样本 ${n(r.samples)} 个（旧口径 24 小时内）</p></section>`
+      + `<section class="card third"><div class="kpi-label">平均回复</div><div class="kpi">${esc(secText(r.avg_seconds))}</div><p>只统计能识别发送方的消息</p></section>`
+      + `<section class="card third"><div class="kpi-label">最常回复窗口</div><div class="kpi">${(() => { const b = buckets.self || {}; const arr = [['1 分钟内', b.under_1m || 0], ['1–5 分钟', b.m1_to_5 || 0], ['5–30 分钟', b.m5_to_30 || 0], ['30 分钟–4 小时', b.m30_to_4h || 0]]; arr.sort((a,b) => b[1] - a[1]); return esc(arr[0][0]); })()}</div><p>我发起 / 回复样本</p></section>`
+      + side('self', '我发起 / 回复')
+      + side('other', '对方回复')
+      + '</div>';
+  }
+  function expressionHtml() {
+    const types = Object.entries(D.by_type || {}).sort((a, b) => b[1] - a[1]);
+    const total = types.reduce((s, [, v]) => s + v, 0) || 1;
+    const seg = types.slice(0, 8).map(([k, v], i) => `<i style="width:${v * 100 / total}%;background:var(--chart-${i % 5 + 1})" title="${esc(TYPE_LABELS[k] || k)} ${n(v)}"></i>`).join('');
+    const cols = ['--chart-1','--chart-2','--chart-3','--chart-4','--chart-5'];
+    const typeRows = types.slice(0, 10).map(([k, v]) => ({ label: TYPE_LABELS[k] || k, count: v, right: n(v) + ' · ' + (v * 100 / total).toFixed(1) + '%' }));
+    const emojiAssets = D.emoji_assets || {};
+    const emojis = (D.top_emojis || []).map((e, i) => {
+      const a = emojiAssets[e[0]] || {};
+      const label = a.name || String(e[0]).replace(/^\[|\]$/g, '');
+      const glyph = a.kind === 'image' && a.src
+        ? `<img class="emoji-img" src="${a.src}" alt="${esc(label)}" loading="lazy">`
+        : `<span class="glyph">${esc(a.text || label)}</span>`;
+      return `<div class="emoji-card">${glyph}<b title="${esc(label)}">${esc(label)}</b><span>${n(e[1])} 次</span></div>`;
+    }).join('');
+    const words = (D.word_cloud || []).filter(w => w && w.word);
+    const wordHtml = words.length ? `<div class="tag-cloud">${words.map(w => `<span class="tag" title="${esc(w.note || '')}">${esc(w.word)} <b>${n(w.count)}</b></span>`).join('')}</div><p class="small">${esc(D.word_cloud_scope || '')}</p>` : '<p class="muted">未提取到足够的高频词（可用 --no-word-cloud 关闭自动词云）。</p>';
+    return chapterHead('Chapter 05 · Expression', '表达方式', `除了文字，还有表情、图片、语音和文件。识别到 ${n(D.emoji_total || 0)} 次微信表情。`)
+      + '<div class="bento">'
+      + `<section class="card full"><h3>消息类型</h3><div class="type-seg">${seg}</div>${barRows(typeRows)}</section>`
+      + `<section class="card half"><h3>表情宇宙</h3><div class="emoji-grid">${emojis || '<p class="muted">暂无表情记录。</p>'}</div><p>按出现次数排序；表情标记来自文本内容。</p></section>`
+      + `<section class="card half"><h3>词云 / 关键词</h3>${wordHtml}</section>`
+      + '</div>';
+  }
+  function readingHtml() {
+    if (D.scope?.chat || !(D.total_articles)) return chapterHead('Chapter 06 · Reading', '阅读与知识', '单会话报告不混入账号整体的公众号文章与收藏；切换到整年个人报告可查看。') + '<div class="card"><p class="muted">本次没有文章数据。</p></div>';
+    const sources = topList(D.top_sources);
+    const tags = (D.top_tags || []).map(t => `<span class="tag">${esc(t[0])} <b>${n(t[1])}</b></span>`).join('');
+    return chapterHead('Chapter 06 · Reading', '阅读与知识', `${n(D.total_articles)} 篇文章、${n(D.active_months)} 个有阅读记录的月份；这是微信聊天之外的另一半数字生活。`)
+      + '<div class="bento">'
+      + `<section class="card half"><h3>每月文章</h3>${chartBox('chartArticles', 'tall')}<p>按 biz-daily 目录中的文章记录统计。</p></section>`
+      + `<section class="card half"><h3>主题分布</h3>${chartBox('chartTopics', 'tall')}</section>`
+      + `<section class="card full"><h3>最常看的公众号</h3><div class="source-grid">${sources.slice(0, 8).map((r, i) => `<div class="source"><div class="s">${esc(display('公众号', i, r.name))}</div><b>${n(r.count)}</b></div>`).join('') || '<p class="muted">暂无</p>'}</div></section>`
+      + `<section class="card full"><h3>热门标签</h3><div class="tag-cloud">${tags || '<span class="chip">暂无</span>'}</div></section>`
+      + '</div>';
+  }
+  function extrasHtml() {
+    const pay = D.payments ? `<section class="card half"><h3>财务概览</h3>${chartBox('chartPayments')}<p>支付消息 ${n(D.payments.total_count)} 条；仅按可解析的消息统计。</p></section>` : '';
+    const excluded = D.excluded_chats || [];
+    const excludedMsgs = excluded.reduce((a, x) => a + Number(x.messages || 0), 0);
+    const excludedHtml = excluded.length
+      ? `<section class="card full"><h3>已自动过滤广告群</h3><p>${n(excluded.length)} 个会话 · ${n(excludedMsgs)} 条消息；不计入消息合计、词云、表情与榜单。可用 <code>--no-ad-filter</code> 关闭自动过滤。</p><div class="tag-cloud">${excluded.map((e, i) => `<span class="tag" title="${esc(display('广告群', i, e.name))}">${esc(display('广告群', i, e.name))} <b>${n(e.messages)}</b></span>`).join('')}</div></section>`
+      : '';
+    return chapterHead('Chapter 07 · More', '更多年度维度', '语音、文件、收藏与朋友圈只覆盖本机可读记录；缺数据如实显示不可用，不填零；广告群默认自动跳过。')
+      + `<div class="bento"><section class="card full"><div class="ext-grid">${extCard('voice','语音往来','条')}${extCard('files','文件往来','条')}${extCard('favorites','收藏夹','条更新')}${extCard('sns','朋友圈缓存','条动态')}</div></section>${pay}${excludedHtml}<section class="card half"><h3>发送方不明</h3><div class="kpi">${n(D.unknown_sender)}<small>条</small></div><p>无法识别发送方的消息不归入收到；${D.unknown_sender ? '占比 ' + pct(D.total_msgs ? D.unknown_sender / D.total_msgs : null) : '本次全部消息都能识别发送方。'}</p></section><section class="card half"><h3>数据完整性</h3>${(D.integrity?.checks || []).map(c => `<p>${c.ok ? '✓' : '!'} ${esc(c.name)}：${n(c.actual)} / ${n(c.expected)}</p>`).join('') || '<p class="muted">没有校验信息。</p>'}</section></div>`;
+  }
+  function shareHtml() {
+    const summary = `我的 ${D.year}：${n(D.total_msgs)} 条消息、${n(D.total_articles)} 篇文章、${n(D.active_days)} 个活跃日。`;
+    return chapterHead('Chapter 08 · Share', '分享海报', '海报在本地生成，每次打开默认脱敏；也可以打印当前页面或保存完整 HTML。')
+      + `<div class="bento"><div class="card full"><div class="big-line">${esc(summary)}</div><p>原始 HTML 含嵌入数据；分享前请检查预览，不要把它当作匿名副本。</p><div class="cover-actions"><button type="button" class="btn primary" id="shareOpenPoster">打开海报工坊</button><button type="button" class="btn" id="sharePrint">打印 / 存 PDF</button><button type="button" class="btn" id="shareCopy">复制摘要</button></div></div></div>`;
+  }
+  function chapterFoot() {
+    const i = chapterIds.indexOf(state.chapter);
+    return `<div class="chapter-foot"><button type="button" class="btn" data-go="${chapterIds[(i - 1 + chapterIds.length) % chapterIds.length]}">← 上一章</button><span>${i + 1} / ${chapterIds.length}</span><button type="button" class="btn" data-go="${chapterIds[(i + 1) % chapterIds.length]}">下一章 →</button></div>`;
+  }
+  function render() {
+    document.body.dataset.theme = state.theme;
+    $('themeSelect').value = state.theme;
+    $('btnPrivacy').textContent = state.privacy ? '已隐藏姓名' : '显示姓名';
+    $('btnPrivacy').setAttribute('aria-pressed', String(state.privacy));
+    $('btnPrivacy').classList.toggle('on', state.privacy);
+    $('brand').textContent = 'weflow-cli · ' + (D.year || '') + (D.scope?.chat ? ' 双人年报' : ' 年度报告');
+    $('chapterNav').innerHTML = CHAPTERS.map(([id, label]) => `<button type="button" class="chap ${state.chapter === id ? 'active' : ''}" data-go="${id}" aria-current="${state.chapter === id ? 'page' : 'false'}">${esc(label)}</button>`).join('');
+    $('app').innerHTML = chapterHtml(state.chapter) + chapterFoot();
+    $('footerNote').textContent = '由 weflow-cli 生成 · ' + (D.scope?.tz || '+08:00') + ' · 本地报告，不联网';
+    $('infoMeta').textContent = `范围：${D.scope?.mode || 'year'} ${D.scope?.mode === 'range' ? (D.scope.since || '') + ' ~ ' + (D.scope.until || '') : (D.year || '')} · 时区 ${D.scope?.tz || '+08:00'}`;
+    drawAll();
+    if (state.chapter === 'share') bindShare();
+    if (state.poster) drawPoster();
+  }
+  function go(id) {
+    if (!chapterIds.includes(id)) return;
+    state.chapter = id;
+    try { if (location.hash !== '#/' + id) location.hash = '#/' + id; } catch (e) { /* file:// 下多数浏览器可写 hash */ }
+    render();
+    try { window.scrollTo(0, 0); } catch (e) {}
+  }
+  function bindShare() {
+    const open = $('shareOpenPoster'); if (open) open.addEventListener('click', openPoster);
+    const print = $('sharePrint'); if (print) print.addEventListener('click', () => window.print());
+    const copy = $('shareCopy'); if (copy) copy.addEventListener('click', async () => {
+      const text = `我的 ${D.year}：${n(D.total_msgs)} 条消息、${n(D.total_articles)} 篇文章、${n(D.active_days)} 个活跃日。`;
+      try { await navigator.clipboard.writeText(text); copy.textContent = '已复制'; } catch (e) { copy.textContent = '复制失败，请手动选择'; }
+    });
+  }
+
+  // ---------- charts ----------
+  function setup(id, height = 250) {
+    const el = $(id); if (!el) return null;
+    const dpr = Math.max(1, window.devicePixelRatio || 1);
+    const w = Math.max(260, el.clientWidth || 680), h = height;
+    el.width = Math.round(w * dpr); el.height = Math.round(h * dpr);
+    const ctx = el.getContext('2d'); if (!ctx) return null;
+    ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,w,h);
+    return {ctx,w,h};
+  }
+  function axis(ctx, w, h, max, labels, step) {
+    const L = 42, R = 10, T = 12, B = 26, ph = h - T - B, pw = w - L - R;
+    const ink = cssVar('--muted'), line = cssVar('--line');
+    ctx.font = '11px -apple-system, sans-serif'; ctx.lineWidth = 1;
+    for (let i = 0; i <= 4; i++) {
+      const y = T + ph - ph * i / 4;
+      ctx.strokeStyle = line; ctx.beginPath(); ctx.moveTo(L, y); ctx.lineTo(L + pw, y); ctx.stroke();
+      ctx.fillStyle = ink; ctx.fillText(Math.round(max * i / 4).toLocaleString('zh-CN'), 3, y + 4);
+    }
+    const every = Math.max(1, Math.ceil(labels.length / (step || 12)));
+    labels.forEach((label, i) => {
+      if (i % every !== 0 && i !== labels.length - 1) return;
+      const x = L + (labels.length === 1 ? pw / 2 : pw * i / (labels.length - 1));
+      ctx.fillStyle = ink; ctx.fillText(String(label), Math.max(L, x - 10), h - 7);
+    });
+    return {L,R,T,B,ph,pw};
+  }
+  function drawBars(id, labels, values, height = 250) {
+    const c = setup(id, height); if (!c) return;
+    const {ctx,w,h} = c, vals = (values || []).map(v => Number(v) || 0), max = Math.max(1, ...vals);
+    const a = axis(ctx,w,h,max,labels,12), cols = palette(), bw = a.pw / Math.max(1, vals.length) * .62;
+    vals.forEach((v,i) => {
+      const x = a.L + a.pw * (i + .5) / vals.length - bw / 2, bh = a.ph * v / max;
+      ctx.fillStyle = cols[i % cols.length]; ctx.beginPath();
+      ctx.roundRect(x, a.T + a.ph - bh, bw, bh, [Math.min(5,bw/2), Math.min(5,bw/2), 0, 0]); ctx.fill();
+    });
+  }
+  function drawStacked(id, labels, datasets, height = 250) {
+    const c = setup(id, height); if (!c) return;
+    const {ctx,w,h} = c, names = Object.keys(datasets || {}), cols = palette();
+    const totals = labels.map((_,i) => names.reduce((s,k) => s + (Number(datasets[k][i]) || 0), 0));
+    const max = Math.max(1, ...totals), a = axis(ctx,w,h,max,labels,12), bw = a.pw / Math.max(1,labels.length) * .62;
+    labels.forEach((_,i) => {
+      const x = a.L + a.pw * (i + .5) / labels.length - bw / 2; let y = a.T + a.ph;
+      names.forEach((k,j) => {
+        const v = Number(datasets[k][i]) || 0; if (!v) return;
+        const bh = a.ph * v / max; y -= bh; ctx.fillStyle = cols[j % cols.length];
+        ctx.beginPath(); ctx.roundRect(x, y, bw, bh, [2,2,0,0]); ctx.fill();
+      });
+    });
+  }
+  function drawLine(id, labels, values, height = 250) {
+    const c = setup(id, height); if (!c) return;
+    const {ctx,w,h} = c, vals = (values || []).map(v => Number(v) || 0); if (!vals.length) return;
+    const max = Math.max(1,...vals), a = axis(ctx,w,h,max,labels,8), accent = cssVar('--accent');
+    const pts = vals.map((v,i) => [a.L + a.pw * i / Math.max(1, vals.length - 1), a.T + a.ph - a.ph * v / max]);
+    ctx.beginPath(); ctx.moveTo(pts[0][0], a.T + a.ph); pts.forEach(p => ctx.lineTo(p[0],p[1])); ctx.lineTo(pts[pts.length-1][0], a.T + a.ph); ctx.closePath();
+    ctx.globalAlpha = .14; ctx.fillStyle = accent; ctx.fill(); ctx.globalAlpha = 1;
+    ctx.beginPath(); pts.forEach((p,i) => i ? ctx.lineTo(p[0],p[1]) : ctx.moveTo(p[0],p[1])); ctx.strokeStyle = accent; ctx.lineWidth = 2; ctx.stroke();
+    pts.forEach(p => { ctx.beginPath(); ctx.arc(p[0], p[1], 2.5, 0, Math.PI * 2); ctx.fillStyle = accent; ctx.fill(); });
+  }
+  function drawDonut(id, totals, height = 250) {
+    const c = setup(id, height); if (!c) return;
+    const {ctx,w,h} = c, entries = Object.entries(totals || {}).filter(([,v]) => Number(v) > 0), total = entries.reduce((s,[,v]) => s + Number(v), 0);
+    if (!total) { ctx.fillStyle = cssVar('--muted'); ctx.font = '13px sans-serif'; ctx.fillText('暂无主题数据', 20, h/2); return; }
+    const cols = palette(), cx = w * .30, cy = h / 2, r = Math.min(w * .21, h * .36), inner = r * .58;
+    let angle = -Math.PI / 2;
+    entries.forEach(([k,v],i) => { const slice = Number(v) / total * Math.PI * 2; ctx.beginPath(); ctx.moveTo(cx,cy); ctx.arc(cx,cy,r,angle,angle+slice); ctx.closePath(); ctx.fillStyle = cols[i % cols.length]; ctx.globalAlpha = .82; ctx.fill(); ctx.globalAlpha = 1; angle += slice; });
+    ctx.globalCompositeOperation = 'destination-out'; ctx.beginPath(); ctx.arc(cx,cy,inner,0,Math.PI*2); ctx.fill(); ctx.globalCompositeOperation = 'source-over';
+    ctx.font = '12px -apple-system, sans-serif';
+    entries.forEach(([k,v],i) => { const y = 26 + i * 23; ctx.fillStyle = cols[i % cols.length]; ctx.fillRect(w*.58, y-9, 10, 10); ctx.fillStyle = cssVar('--ink'); ctx.fillText(String(k) + '  ' + Number(v).toLocaleString('zh-CN') + ' 篇', w*.58+17, y); });
+  }
+  function drawGrouped(id, labels, aVals, bVals, height = 240) {
+    const c = setup(id, height); if (!c) return;
+    const {ctx,w,h} = c, max = Math.max(1,...aVals,...bVals), a = axis(ctx,w,h,max,labels,12), gw = a.pw / Math.max(1,labels.length) * .72, bw = gw / 2;
+    labels.forEach((_,i) => {
+      const x = a.L + a.pw * (i + .5) / labels.length - gw / 2;
+      [[aVals, cssVar('--chart-2')], [bVals, cssVar('--chart-1')]].forEach(([vals,col],j) => {
+        const bh = a.ph * (Number(vals[i]) || 0) / max; ctx.fillStyle = col; ctx.globalAlpha = .75; ctx.beginPath(); ctx.roundRect(x + j*bw, a.T + a.ph - bh, bw*.9, bh, [3,3,0,0]); ctx.fill(); ctx.globalAlpha = 1;
+      });
+    });
+  }
+  function drawAll() {
+    const months = (D.monthly_activity || []).map(r => r.month ? String(Number(String(r.month).slice(5))) + '月' : '');
+    const ma = D.monthly_activity || [];
+    drawStacked('chartMonthly', months, {
+      '发出': ma.map(r => r.sent || 0), '收到': ma.map(r => r.received || 0), '未知': ma.map(r => r.unknown_sender || 0),
+    }, 280);
+    if (D.monthly_topic && Object.keys(D.monthly_topic).length) drawStacked('chartArticles', months, D.monthly_topic, 250);
+    else drawBars('chartArticles', months, D.monthly_count || [], 250);
+    drawDonut('chartTopics', D.topic_totals || {}, 280);
+    drawLine('chartHourly', Array.from({length:24}, (_,i) => i + '时'), D.hourly || [], 250);
+    if (D.payments) drawGrouped('chartPayments', ['1月','2月','3月','4月','5月','6月','7月','8月','9月','10月','11月','12月'], D.payments.monthly_expense || [], D.payments.monthly_income || [], 240);
+  }
+
+  // ---------- story ----------
+  function storyCards() {
+    const cards = [];
+    cards.push({small:'weflow-cli 年度报告', big: (D.year || '') + '，你的数字生活', text: `${n(D.total_msgs)} 条聊天消息 · ${n(D.total_articles)} 篇文章 · ${n(D.contact_count)} 位联系人`});
+    cards.push({small:'消息往来', big: `${n(D.sent)} 发出 / ${n(D.received)} 收到`, text: `另有 ${n(D.unknown_sender)} 条发送方不明；共 ${n(D.total_msgs)} 条。`});
+    cards.push({small:'活跃与坚持', big: `${n(D.active_days)} 个活跃日`, text: `最长连续 ${n(D.longest_streak_days)} 天；夜猫比例 ${pct(D.night_owl_ratio)}。`});
+    const tc = topList(D.top_contacts)[0];
+    if (tc) cards.push({small:'最常联系的人', big: display('联系人', tc.idx, tc.name), text: `${n(tc.count)} 条消息。`});
+    const em = (D.top_emojis || [])[0];
+    if (em) cards.push({small:'最常用的表情', big: String(em[0]), text: `${n(em[1])} 次。`});
+    const self = (D.reply_buckets || {}).self;
+    if (self && self.samples) cards.push({small:'回复节奏', big: `${n(self.under_1m)} 次 1 分钟内回复`, text: `共 ${n(self.samples)} 个可计算换边样本（4 小时内）。`});
+    cards.push({small:'更多维度', big: `${n((D.extensions || {}).voice?.count || 0)} 条语音 · ${n((D.extensions || {}).files?.count || 0)} 条文件`, text: '另有收藏 / 朋友圈 / 公众号阅读记录（以本机可读为准）。'});
+    cards.push({small:'由 weflow-cli 生成', big: '谢谢你又走过一年', text: '数据留在本机；这份故事和报告都不会联网。'});
+    return cards;
+  }
+  function openStory() { state.story = 0; $('story').hidden = false; renderStory(); }
+  function renderStory() {
+    const cards = storyCards(), c = cards[state.story] || cards[0];
+    $('storyCard').innerHTML = `<div class="small">${esc(c.small)}</div><div class="big">${esc(c.big)}</div><p style="color:var(--muted)">${esc(c.text)}</p>`;
+    $('storyPage').textContent = `${state.story + 1} / ${cards.length}`;
+  }
+  function stepStory(delta) { const total = storyCards().length; state.story = (state.story + delta + total) % total; renderStory(); }
+
+  // ---------- poster ----------
+  function drawPoster() {
+    const canvas = $('posterCanvas'); if (!canvas) return;
+    const ratio = $('posterRatio')?.value || '9:16';
+    const W = 1080, H = ratio === '9:16' ? 1920 : 1440;
+    canvas.width = W; canvas.height = H;
+    const ctx = canvas.getContext('2d'); if (!ctx) return;
+    const hide = $('posterPrivacy')?.checked !== false;
+    const bg = cssVar('--bg') || '#f5f0e8', card = cssVar('--card') || '#fffdf8', ink = cssVar('--ink') || '#2f2922', muted = cssVar('--muted') || '#8a7760', accent = cssVar('--accent') || '#c05a36', accent2 = cssVar('--accent2') || accent, line = cssVar('--line') || '#e4d8c5';
+    ctx.fillStyle = bg; ctx.fillRect(0,0,W,H);
+    ctx.fillStyle = card; ctx.strokeStyle = line; ctx.lineWidth = 3; ctx.fillRect(60, 70, W - 120, H - 140); ctx.strokeRect(60, 70, W - 120, H - 140);
+    ctx.fillStyle = accent; ctx.fillRect(60, 70, 18, H - 140);
+    const padX = 120; let y = 170;
+    ctx.fillStyle = muted; ctx.font = '600 28px -apple-system, "Noto Sans SC", sans-serif'; ctx.fillText('WEFLOW-CLI · ANNUAL REPORT', padX, y); y += 120;
+    ctx.fillStyle = ink; ctx.font = '800 156px Georgia, "Noto Serif SC", serif'; ctx.fillText(String(D.year || ''), padX, y); y += 70;
+    ctx.fillStyle = muted; ctx.font = '400 34px -apple-system, "Noto Sans SC", sans-serif'; ctx.fillText(D.scope?.chat ? '双人年报' : '我的数字生活年度报告', padX, y); y += 110;
+    const metrics = [
+      ['消息', n(D.total_msgs)], ['文章', n(D.total_articles)], ['联系人', n(D.contact_count)],
+      ['活跃天', n(D.active_days)], ['最长连续', n(D.longest_streak_days)], ['夜猫', pct(D.night_owl_ratio)],
+    ];
+    const cols = 3, cellW = (W - padX * 2) / cols;
+    metrics.forEach(([label, val], i) => {
+      const x = padX + (i % cols) * cellW, yy = y + Math.floor(i / cols) * 168;
+      ctx.fillStyle = accent; ctx.font = '600 26px -apple-system, "Noto Sans SC", sans-serif'; ctx.fillText(label, x, yy);
+      ctx.fillStyle = ink; ctx.font = '800 64px Georgia, "Noto Serif SC", serif'; ctx.fillText(val, x, yy + 78);
+    });
+    y += Math.ceil(metrics.length / cols) * 168 + 30;
+    ctx.strokeStyle = line; ctx.beginPath(); ctx.moveTo(padX, y); ctx.lineTo(W - padX, y); ctx.stroke(); y += 70;
+    ctx.fillStyle = muted; ctx.font = '600 26px -apple-system, "Noto Sans SC", sans-serif'; ctx.fillText('最常联系的人', padX, y); y += 60;
+    topList(D.top_contacts).slice(0, 3).forEach((r, i) => {
+      const shown = hide ? '联系人 ' + String(i + 1).padStart(2, '0') : r.name;
+      ctx.fillStyle = ink; ctx.font = '700 36px -apple-system, "Noto Sans SC", sans-serif';
+      ctx.fillText(`${i + 1}. ${shown}`, padX, y);
+      ctx.fillStyle = accent; ctx.font = '600 30px -apple-system, "Noto Sans SC", sans-serif'; ctx.fillText(`${n(r.count)} 条`, W - padX - 150, y); y += 58;
+    });
+    y += 30;
+    ctx.fillStyle = muted; ctx.font = '400 24px -apple-system, "Noto Sans SC", sans-serif';
+    ctx.fillText(`发出 ${n(D.sent)} · 收到 ${n(D.received)} · 发送方不明 ${n(D.unknown_sender)}`, padX, y); y += 46;
+    ctx.fillText(`生成时间 ${new Date().toLocaleString('zh-CN')} · 本地生成，不联网`, padX, y);
+  }
+  function openPoster() { state.poster = true; $('poster').hidden = false; $('posterPrivacy').checked = state.privacy; drawPoster(); }
+  function closePoster() { state.poster = false; $('poster').hidden = true; }
+
+  // ---------- events ----------
+  document.addEventListener('click', (e) => {
+    const target = e.target.closest ? e.target.closest('[data-go]') : null;
+    if (target) { e.preventDefault(); go(target.getAttribute('data-go')); }
+    if (e.target && e.target.id === 'coverInfo') { $('info').hidden = false; }
+  });
+  $('btnInfo').addEventListener('click', () => { $('info').hidden = false; });
+  $('infoClose').addEventListener('click', () => { $('info').hidden = true; });
+  $('themeSelect').addEventListener('change', (e) => { state.theme = e.target.value; render(); if (state.poster) drawPoster(); });
+  $('btnPrivacy').addEventListener('click', () => { state.privacy = !state.privacy; render(); if (state.poster) { $('posterPrivacy').checked = state.privacy; drawPoster(); } });
+  $('btnStory').addEventListener('click', openStory);
+  $('storyClose').addEventListener('click', () => { $('story').hidden = true; });
+  $('storyPrev').addEventListener('click', () => stepStory(-1));
+  $('storyNext').addEventListener('click', () => stepStory(1));
+  $('btnPoster').addEventListener('click', openPoster);
+  $('posterClose').addEventListener('click', closePoster);
+  $('posterRatio').addEventListener('change', drawPoster);
+  $('posterPrivacy').addEventListener('change', drawPoster);
+  $('posterDownload').addEventListener('click', () => {
+    drawPoster();
+    const a = document.createElement('a');
+    a.download = `weflow-${D.year || 'annual'}-${$('posterRatio').value.replace(':','x')}.png`;
+    a.href = $('posterCanvas').toDataURL('image/png'); a.click();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (!$('story').hidden) {
+      if (e.key === 'Escape') $('story').hidden = true;
+      if (e.key === 'ArrowRight') stepStory(1);
+      if (e.key === 'ArrowLeft') stepStory(-1);
+      return;
+    }
+    if (e.key === 'Escape') { $('info').hidden = true; closePoster(); }
+    if ($('info').hidden && $('poster').hidden) {
+      if (e.key === 'ArrowRight') { const i = chapterIds.indexOf(state.chapter); go(chapterIds[(i + 1) % chapterIds.length]); }
+      if (e.key === 'ArrowLeft') { const i = chapterIds.indexOf(state.chapter); go(chapterIds[(i - 1 + chapterIds.length) % chapterIds.length]); }
+    }
+  });
+  window.addEventListener('hashchange', () => { const id = initialChapter(); if (id !== state.chapter) { state.chapter = id; render(); } });
+  window.addEventListener('resize', () => { drawAll(); if (state.poster) drawPoster(); });
+  state.chapter = initialChapter();
+  render();
+})();
+</script>
+</body>
+</html>

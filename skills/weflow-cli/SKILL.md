@@ -30,7 +30,7 @@ triggers:
 - 会话/消息：`weflow-cli sessions --json`、`weflow-cli messages "联系人A" --json`、`weflow-cli search-messages -q "关键词" --json`
 - 导出：`weflow-cli export "联系人A" html`（格式：json | txt | html | md | excel | csv；`--media`、`--zip`、`--password`）
 - 日报/知识库：`weflow-cli daily --no-ai`、`weflow-cli search "关键词" --json`、`weflow-cli wiki --help`
-- 年度/统计：`weflow-cli annual-report 2026 --json`、`weflow-cli chat-stats --json`
+- 年度/统计：`weflow-cli annual-report 2026 --json`、`weflow-cli chat-stats --json`；生成报告推荐 `weflow-cli annual-report 2026 --report-format html --template rich --skip-ai --yes --output output/annual-report-2026.html`（默认显示姓名，`--hide-names` 才隐藏；含完整性校验/6 主题/故事/海报；详见 docs/ANNUAL_REPORT.md；词云默认本地自动生成；不调用云端 AI）
 - 专题：`weflow-cli topic list --json`、`weflow-cli topic scan --json`
 - 磁盘盘点（只读）：`weflow-cli storage --json`
 

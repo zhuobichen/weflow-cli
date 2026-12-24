@@ -39,6 +39,7 @@ IMPORT_TO_PACKAGE = {
 # 刻意**不**声明在 requirements.txt 里的：要么可选（不装也能用主流程），
 # 要么只在 Windows 上存在。新增条目必须写清理由。
 ALLOWED_UNDECLARED = {
+    'jieba': '年报自动词云，可选（未安装时退化本地 CJK 分段，不影响报告）',
     'faster_whisper': '语音转写，可选',
     'imageio_ffmpeg': '表情/视频抽帧，可选',
     'pilk': '语音格式转换，可选',
