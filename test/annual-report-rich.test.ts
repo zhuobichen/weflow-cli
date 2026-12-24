@@ -88,6 +88,27 @@ test('rich 年报：章节导航、默认隐藏姓名、6 主题、故事与海�
   assert.match(template, /default-src 'none'/)
 })
 
+test('rich 年报：整卷打印铺开全部章节并在 afterprint 恢复当前章节', () => {
+  const dom = boot()
+  const d = dom.window.document
+  const app = d.getElementById('app')!
+  goTo(d, 'people')
+  assert.match(app.innerHTML, /聊天搭档/)
+  dom.window.dispatchEvent(new dom.window.Event('beforeprint'))
+  assert.ok(app.classList.contains('print-scroll'))
+  assert.equal(app.querySelectorAll('.chapter').length, 8, '应包含除分享海报外的全部正文章节')
+  for (const title of ['年度数字肖像', '年度节奏', '聊天搭档', '回复速度', '表达方式', '阅读与知识', '更多年度维度']) {
+    assert.ok(app.textContent!.includes(title), `打印卷轴缺少 ${title}`)
+  }
+  assert.ok(app.innerHTML.includes('整卷打印'))
+  assert.equal(app.querySelector('#sharePrint'), null)
+  dom.window.dispatchEvent(new dom.window.Event('afterprint'))
+  assert.equal(app.classList.contains('print-scroll'), false)
+  assert.ok(app.querySelectorAll('.chapter').length <= 1)
+  assert.ok(app.innerHTML.includes('聊天搭档'))
+  assert.ok(template.includes('@page{size:A4 portrait'), '打印样式应定义卷轴纸张')
+})
+
 test('rich 年报：恶意联系人名经 esc 转义（XSS 回归）', () => {
   const evil = structuredClone(fixture) as any
   evil.top_contacts = [['"><img src=x onerror=alert(1)>', 2]]

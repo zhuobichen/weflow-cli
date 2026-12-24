@@ -6927,6 +6927,12 @@ ad-hoc 重签；只在 4.2.1 + Ventura(x86_64) 验证过。
 旧值不是合法 JSON 时退回只用新值（一条坏 JSON 不能把功能堵死）、新值为空时不动旧值。
 三处写入（`applyScannedKeys`、`dbkey --scan-macos --save`、`dbkey --scan --json --save`）统一走它。
 
+## D-248 rich 年报打印改为整卷连续版式（2026-12-25）
+
+**背景**：用户反馈打印 / 存 PDF 时只输出当前章节（或交互壳），应像卷轴一样连续呈现整份报告。
+
+**决定**：rich 版 `preparePrint()` 在 `beforeprint`（及“打印 / 存 PDF（整卷）”按钮）时临时把除 `share` 外的全部正文章节按顺序渲染到 `#app`，调用 `drawAll()` 画齐全部图表，并加 `.print-scroll`/`.print-end`；`@media print` 隐藏工具栏/章节导航/按钮/弹层，使用 A4 连续流、章节间分隔线、卡片和 canvas 不跨页拆开、保留主题配色（`print-color-adjust: exact`）；`afterprint`（或按钮打印返回后 500ms）恢复当前章节并重绘。Ctrl+P 同样走 `beforeprint`。**边界**：PDF 仍由浏览器按 A4 分页，并非单张无限长图片；分享章只有按钮不进入卷轴；图表在打印前按当前主题重绘。
+
 ## D-247 年报自动过滤广告群（2026-12-25）
 
 **背景**：用户发现词云被广告群污染，要求自动屏蔽广告群，而不是手工排除。

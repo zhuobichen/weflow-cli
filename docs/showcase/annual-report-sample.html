@@ -163,7 +163,19 @@ a{color:inherit}
 .no-script{padding:24px}
 @media(max-width:860px){.card.big,.card.side,.card.half,.card.third,.card.fourth{grid-column:span 12}.hero-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.share-layout{grid-template-columns:1fr}.podium{grid-template-columns:1fr}.podium .p:nth-child(1){transform:none}.hero-chapter{padding:30px 20px}}
 @media(max-width:560px){.wrap{padding:10px 12px 40px}.bar{padding:10px 12px}.chapter-nav{padding:8px 12px 2px}.hero-year{letter-spacing:-5px}.hero-chapter{padding:24px 16px 28px}.card{padding:16px 14px}.chapter-head h2{font-size:32px}.card h3{font-size:14px}.bar-row{grid-template-columns:88px 1fr 76px}.bar-row .name{max-width:88px}}
-@media print{.bar,.chapter-nav,.chapter-foot,.overlay,.tools{display:none!important}body{background:#fff;color:#000}.card,.hero-chapter,.month-card,.ext{break-inside:avoid;box-shadow:none}.chapter{display:block!important}}
+@media print{
+  @page{size:A4 portrait;margin:10mm}
+  .bar,.chapter-nav,.chapter-foot,.overlay,.tools,.cover-actions,.btn,button,.no-print{display:none!important}
+  html,body{background:var(--bg);color:var(--ink);-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .wrap{max-width:none!important;margin:0!important;padding:0!important}
+  .chapter{display:block!important;animation:none!important;break-inside:auto;page-break-inside:auto}
+  .chapter + .chapter{margin-top:10mm;padding-top:10mm;border-top:1px solid var(--line);break-before:auto}
+  .chapter-head{break-after:avoid}
+  .card,.hero-chapter,.month-card,.ext,.chapter-head,canvas{break-inside:avoid;page-break-inside:avoid;box-shadow:none!important}
+  .card{background:var(--card)!important;border-color:var(--line)!important}
+  canvas{max-width:100%!important;height:auto!important}
+  .print-end{margin-top:10mm;padding-top:6mm;border-top:1px solid var(--line);text-align:center;color:var(--muted);font-size:12px}
+}
 @media (prefers-reduced-motion: reduce){*{animation:none!important;scroll-behavior:auto!important;transition:none!important}}
 </style>
 </head>
@@ -498,8 +510,8 @@ a{color:inherit}
   }
   function shareHtml() {
     const summary = `我的 ${D.year}：${n(D.total_msgs)} 条消息、${n(D.total_articles)} 篇文章、${n(D.active_days)} 个活跃日。`;
-    return chapterHead('Chapter 08 · Share', '分享海报', '海报在本地生成，每次打开默认脱敏；也可以打印当前页面或保存完整 HTML。')
-      + `<div class="bento"><div class="card full"><div class="big-line">${esc(summary)}</div><p>原始 HTML 含嵌入数据；分享前请检查预览，不要把它当作匿名副本。</p><div class="cover-actions"><button type="button" class="btn primary" id="shareOpenPoster">打开海报工坊</button><button type="button" class="btn" id="sharePrint">打印 / 存 PDF</button><button type="button" class="btn" id="shareCopy">复制摘要</button></div></div></div>`;
+    return chapterHead('Chapter 08 · Share', '分享海报', '海报在本地生成，每次打开默认脱敏；打印 / 存 PDF 会按“整卷”输出全部正文章节（不再只打印当前章节）。')
+      + `<div class="bento"><div class="card full"><div class="big-line">${esc(summary)}</div><p>原始 HTML 含嵌入数据；分享前请检查预览，不要把它当作匿名副本。</p><div class="cover-actions"><button type="button" class="btn primary" id="shareOpenPoster">打开海报工坊</button><button type="button" class="btn" id="sharePrint">打印 / 存 PDF（整卷）</button><button type="button" class="btn" id="shareCopy">复制摘要</button></div></div></div>`;
   }
   function chapterFoot() {
     const i = chapterIds.indexOf(state.chapter);
@@ -527,9 +539,34 @@ a{color:inherit}
     render();
     try { window.scrollTo(0, 0); } catch (e) {}
   }
+  // 卷轴打印：临时把全部正文章节顺序铺进 #app（跳过仅含按钮的“分享海报”章），
+  // 打印完成后恢复当前章节；beforeprint/afterprint 同时覆盖浏览器 Ctrl+P。
+  let printBackup = null;
+  function preparePrint() {
+    if (printBackup !== null) return;
+    const app = $('app');
+    if (!app) return;
+    printBackup = app.innerHTML;
+    app.classList.add('print-scroll');
+    const body = chapterIds.filter(id => id !== 'share').map(id => `<section class="chapter">${chapterHtml(id)}</section>`).join('');
+    app.innerHTML = body + `<div class="print-end">weflow-cli · ${esc(String(D.year || ''))} 年度报告${D.scope?.chat ? ' · 双人年报' : ''} · 整卷打印 · 数据留在本机</div>`;
+    drawAll();
+  }
+  function restorePrint() {
+    if (printBackup === null) return;
+    const app = $('app');
+    app.classList.remove('print-scroll');
+    app.innerHTML = printBackup;
+    printBackup = null;
+    drawAll();
+    if (state.chapter === 'share') bindShare();
+  }
   function bindShare() {
     const open = $('shareOpenPoster'); if (open) open.addEventListener('click', openPoster);
-    const print = $('sharePrint'); if (print) print.addEventListener('click', () => window.print());
+    const print = $('sharePrint'); if (print) print.addEventListener('click', () => {
+      preparePrint();
+      try { window.print(); } finally { setTimeout(restorePrint, 500); }
+    });
     const copy = $('shareCopy'); if (copy) copy.addEventListener('click', async () => {
       const text = `我的 ${D.year}：${n(D.total_msgs)} 条消息、${n(D.total_articles)} 篇文章、${n(D.active_days)} 个活跃日。`;
       try { await navigator.clipboard.writeText(text); copy.textContent = '已复制'; } catch (e) { copy.textContent = '复制失败，请手动选择'; }
@@ -737,6 +774,8 @@ a{color:inherit}
   });
   window.addEventListener('hashchange', () => { const id = initialChapter(); if (id !== state.chapter) { state.chapter = id; render(); } });
   window.addEventListener('resize', () => { drawAll(); if (state.poster) drawPoster(); });
+  window.addEventListener('beforeprint', preparePrint);
+  window.addEventListener('afterprint', restorePrint);
   state.chapter = initialChapter();
   render();
 })();
