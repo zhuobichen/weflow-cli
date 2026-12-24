@@ -1444,6 +1444,9 @@ def render_rich_html(stats, show_names=True):
         'themes': list(_REPORT_THEMES),
     }
     raw = json.dumps(payload, ensure_ascii=False, allow_nan=False)
+    # 以 JSON 规范化后的形态比对：直接扫描得到的榜单可能是 tuple，
+    # json.dumps/loads 会把它变成 list，不能拿原始 payload 做 ==。
+    expected = json.loads(raw)
     raw = raw.replace('<', '\\u003c').replace(token, '\\u005f' + token[1:])
     page = template.replace(token, raw, 1)
     if token in page:
@@ -1451,7 +1454,7 @@ def render_rich_html(stats, show_names=True):
     m = re.search(r'<script [^>]*id="weflow-report-data"[^>]*>(.*?)</script>', page, re.S)
     if not m:
         raise ValueError('完整版式数据节点缺失')
-    if json.loads(m.group(1)) != payload:
+    if json.loads(m.group(1)) != expected:
         raise ValueError('完整版式数据回读不一致')
     return page
 

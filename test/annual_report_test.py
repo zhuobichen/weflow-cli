@@ -397,6 +397,12 @@ class MainModeTests(unittest.TestCase):
             self.assertIn(theme, html)
         html_hide = ar.render_rich_html(sample, show_names=False)
         self.assertIn('"privacy_default": true', html_hide)
+        # 直接扫描得到 tuple 榜单时也必须能通过 JSON 回读校验（不是从 JSON 文件读入的 list）
+        tuple_stats = json.loads(json.dumps(sample, ensure_ascii=False))
+        tuple_stats['top_contacts'] = [tuple(r) for r in tuple_stats['top_contacts']]
+        tuple_stats['top_emojis'] = [tuple(r) for r in tuple_stats['top_emojis']]
+        tuple_html = ar.render_rich_html(tuple_stats)
+        self.assertIn('id="weflow-report-data"', tuple_html)
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / 'rich.html'
             code, text = self._run(['2026', '--stats-json', str(sample_path), '--template', 'rich',
