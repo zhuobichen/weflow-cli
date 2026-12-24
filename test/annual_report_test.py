@@ -179,14 +179,14 @@ class AnnualStatsTests(unittest.TestCase):
                          'local_type INTEGER, message_content TEXT)')
             conn.execute(f'INSERT INTO {tbl} VALUES (?,?,?,?)', (ts(2026, 1, 1, 10), 2, 1, '聊天 [呲牙] [Awesome] [图片]'))
             conn.execute(f'INSERT INTO {tbl} VALUES (?,?,?,?)',
-                         (ts(2026, 1, 2, 10), 2, 49, '<appmsg>[煲仔正明火煲仔饭]</appmsg>'))
+                         (ts(2026, 1, 2, 10), 2, 49, '<appmsg>[示例广告商品]</appmsg>'))
             conn.commit()
             stats = ar.collect_chat_stats_multi([conn], 2026, {'wxid_peer': '联系人A'}, self_id=1)
             emojis = dict(stats['top_emojis'])
             self.assertIn('[呲牙]', emojis)
             self.assertIn('[Awesome]', emojis, '官方 ASCII 名表情不能被中文启发式误杀')
             self.assertNotIn('[图片]', emojis)
-            self.assertNotIn('[煲仔正明火煲仔饭]', emojis)
+            self.assertNotIn('[示例广告商品]', emojis)
             ar.attach_emoji_assets(stats)
             asset = stats['emoji_assets']['[呲牙]']
             self.assertEqual(asset['kind'], 'image')
@@ -242,7 +242,7 @@ class AnnualStatsTests(unittest.TestCase):
             ar.decode_content = lambda raw: raw if isinstance(raw, str) else ''
             try:
                 stats = ar.collect_chat_stats_multi(
-                    [conn], 2026, {'wxid_peer': '联系人A', '456@chatroom': 'G8好价福利群'}, self_id=1)
+                    [conn], 2026, {'wxid_peer': '联系人A', '456@chatroom': '示例好价福利群'}, self_id=1)
             finally:
                 ar.decode_content = orig
             self.assertEqual(stats['total_msgs'], 1)
@@ -251,7 +251,7 @@ class AnnualStatsTests(unittest.TestCase):
             self.assertEqual(stats['excluded_chats'][0]['reason'], 'ad_group')
             self.assertEqual(stats['top_group_chats'], [])
             off = ar.collect_chat_stats_multi(
-                [conn], 2026, {'wxid_peer': '联系人A', '456@chatroom': 'G8好价福利群'},
+                [conn], 2026, {'wxid_peer': '联系人A', '456@chatroom': '示例好价福利群'},
                 self_id=1, ad_filter=False)
             self.assertEqual(off['total_msgs'], 26)
             self.assertEqual(off['excluded_chats'], [])

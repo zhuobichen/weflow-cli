@@ -28,7 +28,7 @@ test('孤立代理能被数出来，合法的 emoji 不算', () => {
 })
 
 test('消毒后不再有孤立代理，正文其余部分不变', () => {
-  const dirty = `群名：G8【果果】运动${EMOJI}好价，消息：AAA${LONE_HIGH}BBB`
+  const dirty = `群名：示例广告群${EMOJI}好价，消息：AAA${LONE_HIGH}BBB`
   const clean = sanitizeForModel(dirty)
   assert.equal(countLoneSurrogates(clean), 0)
   assert.ok(clean.includes('AAA'), '不能整段吞掉')
