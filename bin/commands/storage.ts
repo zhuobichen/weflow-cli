@@ -18,6 +18,7 @@ export function registerStorageCommands(program: Command): void {
     .option('--json', '输出 JSON 格式（weflow-storage/v1）')
     .option('--save <path>', '把本次盘点存成快照 JSON（供下次 --diff 对比）')
     .option('--diff <baseline>', '与一份旧快照对比，输出总量/分类/会话增量（只读）')
+    .option('--db-status', '额外输出消息分片深度状态（只读：按库状态/条数/时间范围/解码异常/shard_errors）')
     .option('--clean-plan', '清理预览（只读）：列出超过 --older-than 天的 cache/ 文件（默认 30 天）')
     .option('--clean-execute', '把预览里的文件移入隔离区（可还原）；必须同时给 --yes')
     .option('--older-than <days>', '清理只看超过多少天的缓存（1-3650，默认 30）', '30')
@@ -52,6 +53,7 @@ export function registerStorageCommands(program: Command): void {
       if (opts.json) args.push('--json')
       if (opts.save) args.push('--save', String(opts.save))
       if (opts.diff) args.push('--diff', String(opts.diff))
+      if (opts.dbStatus) args.push('--db-status')
 
       await runPythonCli('storage.py', args, {
         json: !!opts.json,

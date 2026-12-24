@@ -404,6 +404,26 @@ test('check --json 带 nextSteps，且与 --report 同源', async () => {
   }
 })
 
+test('check --deep --json 带 databaseStatus（无配置时 no_databases，不改变退出语义）', async () => {
+  const { spawnSync } = await import('node:child_process')
+  const { mkdtempSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const home = mkdtempSync(join(tmpdir(), 'wf-check-deep-'))
+  try {
+    const run = spawnSync(process.execPath, [
+      '--import', 'tsx', 'bin/weflow-cli.ts', 'check', '--deep', '--json',
+    ], { encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home }, timeout: 180_000 })
+    assert.equal(run.status, 0, `check --deep 退出码应保持 0（stderr=${String(run.stderr).slice(0, 300)}）`)
+    const body = JSON.parse(String(run.stdout).trim())
+    assert.equal(body.databaseStatus?.schema, 'weflow-message-status/v1')
+    assert.equal(body.databaseStatus?.coverage, 'no_databases')
+    assert.deepEqual(body.databaseStatus?.shard_errors, [])
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
 // ── 我们给出的命令行必须真的能跑（2026-12-05 真机撞到）──────────────────────
 //
 // 真机上照文档敲 `weflow-cli capture-passphrase --write-config`，得到

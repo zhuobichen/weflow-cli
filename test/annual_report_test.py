@@ -124,8 +124,12 @@ class TemplateTests(unittest.TestCase):
 
     def test_bundled_templates_exist(self):
         folder = SCRIPTS / 'data' / 'annual_templates'
-        for name in ('classic', 'minimal', 'dark'):
+        for name in ('classic', 'minimal', 'dark',
+                     'warm-editorial', 'swiss-mono', 'linear-bento',
+                     'precision-data', 'song-block', 'tanaka'):
             self.assertTrue((folder / (name + '.html')).is_file(), name)
+            if name not in ('classic',):
+                self.assertIn('<style>', (folder / (name + '.html')).read_text(encoding='utf-8'), name)
 
 
 class MainModeTests(unittest.TestCase):

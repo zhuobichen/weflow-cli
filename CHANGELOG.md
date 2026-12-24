@@ -22,6 +22,9 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 
 > 验证过的微信：**4.2.1.11**（`WECHAT_VERIFIED`）。本版新增 Windows 4.2 订阅号信息流的内存读取与本地留存（M-05）；不涉及新的微信版本验证，沿用上一版基线。
 
+- **消息分片深度诊断**：`weflow-cli check --deep --json` / `weflow-cli storage --db-status --json` 增加 `databaseStatus`（`weflow-message-status/v1`）：每个 `message_*.db` 的可读性/表数/消息数/时间范围、zstd `decodeErrors` 与 `shard_errors`；只读、只返回分片 basename，不含路径/密钥/正文。默认检查不变，深扫为显式选项。
+- **年度报告主题**：新增 6 套设计工作台主题（`warm-editorial`、`swiss-mono`、`linear-bento`、`precision-data`、`song-block`、`tanaka`），与 `classic`/`minimal`/`dark` 共存，`--template` 选择。
+- **分发准备（需发布后才生效）**：`package.json` 增 `mcpName`（Official MCP Registry 归属标记）；新增 `glama.json`、`Dockerfile`/`.dockerignore`；`release.yml` 增 `mcp-registry` job（tag push 或 dispatch publish=true 时在 npm 可见后用 GitHub OIDC 发布 Registry，cosign 校验 `mcp-publisher v1.8.42`）；发布顺序见 `docs/DISTRIBUTION.md`。**1.38.0 尚未 npm publish/tag/Registry/Glama 提交。**
 - **日报图片开关**：新增 `weflow-cli daily --skip-images`、`scripts/pipeline.py --skip-images`、`scripts/biz_daily.py --skip-images` 与配置键 `dailySkipImages`（默认 false；CLI > 配置）；跳过正文 qpic 图片下载（更快、更省盘），Markdown/主页/邮件仍用远程图片 URL，`article.html` 走远程代理。
 - **Windows 信息流读取补强（M-05）**：新增 `scripts/feed_memory.py`——只读主进程内存读取信息流（方法见 `docs/VERSION_METHODS.md` M-05），支持历史页同次群发多篇展开、按 URL 去重，`--date/--since/--name/--json/--out`；默认并入本地留存 `~/.weflow-cli/feed-memory.json`（0600 明文，只存标题/公众号/时间/URL/摘要，不含正文；`--no-store`/`--watch`；`WEFLOW_FEED_MEMORY_STORE` 可改路径）。`biz_daily --feed-memory` 改用新脚本（旧脚本保留兼容提示）；仍在 4.2.1.11 实测多次 **102–115 篇、约 73–76 个号**（同日本地库只有 18 条服务号通知）。只读、不注入、不联网、不操作界面；覆盖是同步/滚动到内存/留存里的子集，**不等于服务端当天全量**（全量仍靠 RSS/OPML/articles-json）。
 

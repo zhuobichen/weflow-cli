@@ -81,17 +81,47 @@ test('release.yml：tag/workflow_dispatch、版本一致性、全量测试、NPM
   assert.equal(/npm_[A-Za-z0-9]{20,}/.test(text), false, '不能硬编码 npm token')
 })
 
-test('release.yml 的 actions major 与 ci.yml 一致（v7 已核实存在，防版本漂移）', () => {
+test('release.yml 的 actions major 与 ci.yml 一致（v7 已核实存在，防版本漂移）；非 actions/* 必须 pin 40 位 SHA', () => {
   const release = read('.github/workflows/release.yml')
   const ci = read('.github/workflows/ci.yml')
   const actionRefs = (text: string) => [...text.matchAll(/uses:\s+([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)@([A-Za-z0-9_.-]+)/g)]
     .map(m => `${m[1]}@${m[2]}`)
-  const rel = actionRefs(release)
   const ciRefs = actionRefs(ci)
+  const rel = [...release.matchAll(/uses:\s+([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)@([A-Za-z0-9_.-]+)/g)]
   assert.ok(rel.length >= 3)
-  for (const ref of rel) {
-    assert.ok(ciRefs.includes(ref), `${ref} 不在 ci.yml 的已验证 action 列表里（先核实 tag 存在再同步）`)
+  for (const m of rel) {
+    const action = m[1]
+    const ref = m[2]
+    if (action.startsWith('actions/')) {
+      assert.ok(ciRefs.includes(`${action}@${ref}`), `${action}@${ref} 不在 ci.yml 的已验证 action 列表里（先核实 tag 存在再同步）`)
+    } else {
+      assert.match(ref, /^[0-9a-f]{40}$/, `${action} 必须 pin 40 位 commit SHA（不用可变 tag）`)
+    }
   }
+})
+
+test('分发清单：npm mcpName 与 server.json 一致，glama/Dockerfile/MCP Registry job 就位', () => {
+  const pkg = JSON.parse(read('package.json'))
+  const server = JSON.parse(read('server.json'))
+  assert.equal(pkg.mcpName, 'io.github.zhuobichen/weflow-cli')
+  assert.equal(pkg.mcpName, server.name)
+  assert.equal(pkg.version, server.version)
+  assert.equal(server.packages[0].identifier, pkg.name)
+  assert.equal(server.packages[0].version, pkg.version)
+  const glama = JSON.parse(read('glama.json'))
+  assert.ok(Array.isArray(glama.maintainers) && glama.maintainers.includes('zhuobichen'))
+  const docker = read('Dockerfile')
+  assert.match(docker, /FROM node:22\.13/)
+  assert.match(docker, /npm ci/)
+  assert.match(docker, /npm run build/)
+  assert.match(docker, /python3 -m pip install/)
+  assert.match(docker, /ENTRYPOINT \["node", "mcp-entry\.mjs"\]/)
+  const release = read('.github/workflows/release.yml')
+  assert.match(release, /mcp-registry:/)
+  assert.match(release, /mcp-publisher/)
+  assert.match(release, /login github-oidc/)
+  assert.match(release, /sigstore\/cosign-installer@[0-9a-f]{40}/)
+  assert.match(release, /MCP_PUBLISHER_VERSION: v1\.8\.42/)
 })
 
 test('P2-3/P2-4 文档：风险矩阵、排障顺序、SKILL、提示词示例、README/llms 入口', () => {

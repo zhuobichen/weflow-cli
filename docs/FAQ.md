@@ -73,6 +73,7 @@ weflow-cli check --report  # 脱敏结论，可直接贴给别人看
 ## 装不上 / 读不到数据时先跑什么？
 
 1. `weflow-cli check --json`：看 `runtime` / `dependencies` / `coverage`（每库 `ready | missing_key | stale_key | incomplete_header | no_databases`）与 `wechatClient.compatibility.verdict`。
+   需要按消息分片看可读性/条数/时间范围/解码异常时，加 `--deep`（`databaseStatus`，含 `shard_errors`）；也可以 `weflow-cli storage --db-status --json` 在磁盘盘点里附带同一份结果。只读，可能较慢。
 2. 要把问题贴给 AI / Issue：用 `weflow-cli check --report`（已脱敏：不含路径、wxid、密钥）。
 3. 对照 [docs/COMPATIBILITY.md](COMPATIBILITY.md) 看你的平台 × 微信版本是否有已验证记录；新版本可能改库结构，`newer-than-verified` 是警告不是承诺。
 4. 消息库缺密钥且你配置了 `keyProviders`（默认关闭）：按 `check --json` 的 note 运行 `weflow-cli key-provider resolve --yes`（会先打印再确认；密钥不回显）；否则按 macOS/Linux/Windows 各自的取钥入口（见 [docs/SETUP.md](SETUP.md)）。

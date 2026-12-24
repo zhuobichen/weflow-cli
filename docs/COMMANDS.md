@@ -10,7 +10,7 @@
 
 | 目标 | 命令 |
 | --- | --- |
-| 检查环境与配置 | `weflow-cli check` · `check --report`（脱敏结论）· `weflow-cli config show` |
+| 检查环境与配置 | `weflow-cli check` · `check --deep --json`（额外只读扫描消息分片：每片状态/条数/时间范围/解码异常/shard_errors）· `check --report`（脱敏结论）· `weflow-cli config show` |
 | 一条命令装 Python 依赖 | `weflow-cli setup`（建自管的 `~/.weflow-cli/venv`） |
 | 初始化或手动指定路径 | `weflow-cli init [--path <目录>]` |
 | 版本与能力清单 | `weflow-cli capabilities --json` |
@@ -31,12 +31,12 @@
 | 同步检查点 | `weflow-cli sync run <联系人> --since <日期>` · `sync status` · `sync verify` · `sync cursor-probe`（离稳定增量游标还差什么） |
 | 媒体精确定位 | `weflow-cli media --md5 <前缀>` · `--type image\|file\|video`（读 `hardlink.db`，md5 直接对到本地路径，不扫目录） |
 | 媒体缓存解密导出 | `weflow-cli media-export [--since YYYY-MM] [--until YYYY-MM]`（解 `msg/attach` 的 .dat 图、复制视频）· `--talker <会话>` 只导一个会话的残留图片（聊天已删、缓存还在时找回；此模式只导图） |
-| 磁盘占用盘点 | `weflow-cli storage`（按类别统计微信数据目录占用，只读不写不联网；默认只 stat，`--top` 反查名字时只读开库）· `--top N` 列图片缓存最大的 N 个会话 · `--save <快照>` 存盘点 · `--diff <旧快照>` 看增量 |
+| 磁盘占用盘点 | `weflow-cli storage`（按类别统计微信数据目录占用，只读不写不联网；默认只 stat，`--top` 反查名字时只读开库）· `--top N` 列图片缓存最大的 N 个会话 · `--save <快照>` 存盘点 · `--diff <旧快照>` 看增量 · `--db-status` 额外输出消息分片深度状态（`databaseStatus`） |
 | 缓存清理（可逆） | `weflow-cli storage --clean-plan`（只预览：`cache/` 下超过 `--older-than` 天的文件，默认 30 天）· `--clean-execute --yes`（移入 `~/.weflow-cli/quarantine/<id>/`，可还原）· `--include-attach` 才纳入 `msg/attach` 的 `_t.dat` · `--list` 列隔离区 · `--restore <id\|latest>` 还原 · 永不碰 `db_storage`/`*.db` |
 | 联系人头像 | `weflow-cli avatar <联系人>` · `avatar --list` · `avatar --all`（读 `head_image.db`，头像本体在库里，清理缓存不丢） |
 | 建补充索引（覆盖纯媒体/文件，检索到 100%）| `weflow-cli search-messages --build-index` · `--index-status` |
 | 关键词检索（含前一行建的索引）| `weflow-cli search-messages -q "关键词" [--since 30d] [--scope chatroom] [--talker "群名"] [--with-text] [--with-media] [--expand-forward]`（纯本地，不出网） |
-| 总结与报告 | `weflow-cli report` · `annual-report [year] [--template classic\|minimal\|dark] [--share] [--report-format html\|json]`（`--json` = 结构化统计；JSON 纯本地、不调用 AI；脚本级 `--format json\|html`） · `todos` |
+| 总结与报告 | `weflow-cli report` · `annual-report [year] [--template classic\|minimal\|dark\|warm-editorial\|swiss-mono\|linear-bento\|precision-data\|song-block\|tanaka] [--share] [--report-format html\|json]`（`--json` = 结构化统计；JSON 纯本地、不调用 AI；脚本级 `--format json\|html`） · `todos` |
 
 ## 关系与回顾（只读本地库，不联网、不调模型）
 

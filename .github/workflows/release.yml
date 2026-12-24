@@ -120,3 +120,61 @@ jobs:
           TAG: ${{ steps.meta.outputs.tag }}
         run: |
           gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --generate-notes || gh release view "$TAG"
+
+  # 官方 MCP Registry（OIDC，无需额外密钥）。必须等 npm 包可被 registry 校验到：
+  # npm 的 `mcpName` 只在已发布的包上生效，本地改 package.json 不算。
+  mcp-registry:
+    needs: release
+    if: github.event_name == 'push' || inputs.publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      MCP_PUBLISHER_VERSION: v1.8.42
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install cosign
+        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - name: Preflight registry metadata
+        run: |
+          node -e "
+          const fs = require('fs');
+          const p = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+          const s = JSON.parse(fs.readFileSync('server.json', 'utf8'));
+          const pkg = s.packages && s.packages[0];
+          if (!p.mcpName || p.mcpName !== s.name) { console.error('mcpName/server name mismatch', p.mcpName, s.name); process.exit(1); }
+          if (p.version !== s.version || p.version !== pkg?.version || pkg?.registryType !== 'npm' || pkg?.identifier !== 'weflow-cli') { console.error('version/package mismatch', p.version, s.version, pkg?.version); process.exit(1); }
+          console.log('registry metadata ok:', s.name, p.version);
+          "
+      - name: Wait for npm version to be visible
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          for i in $(seq 1 20); do
+            CODE=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 30 "https://registry.npmjs.org/weflow-cli/$VERSION" || true)
+            if [ "$CODE" = "200" ]; then echo "npm weflow-cli@$VERSION visible"; exit 0; fi
+            echo "waiting for npm weflow-cli@$VERSION (attempt $i, http $CODE)"; sleep 15
+          done
+          echo "::error::npm package weflow-cli@$VERSION not visible; refusing to publish registry metadata"
+          exit 1
+      - name: Download and verify mcp-publisher
+        run: |
+          set -euo pipefail
+          os="$(uname -s | tr '[:upper:]' '[:lower:]')"
+          arch="$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')"
+          archive="mcp-publisher_${os}_${arch}.tar.gz"
+          base_url="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          curl --fail --location --silent --show-error --output "$archive" "$base_url/$archive"
+          curl --fail --location --silent --show-error --output "$archive.sigstore.json" "$base_url/$archive.sigstore.json"
+          cosign verify-blob --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$archive"
+          tar xzf "$archive" mcp-publisher
+          rm -f "$archive" "$archive.sigstore.json"
+      - name: Validate server.json
+        run: ./mcp-publisher validate
+      - name: Authenticate and publish to MCP Registry
+        run: |
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish

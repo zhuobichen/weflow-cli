@@ -142,5 +142,37 @@ class DiffTest(unittest.TestCase):
         self.assertEqual(d['categories'][0]['delta'], -600)
 
 
+class DbStatusWiringTest(unittest.TestCase):
+    """`storage --db-status` 只把同一份 messages_status 结果挂到 databaseStatus，不改原有盘点字段。"""
+
+    def test_flag_attaches_database_status_in_json(self):
+        import contextlib
+        import io
+        import json
+        from unittest.mock import patch
+        data = {'totalBytes': 0, 'totalFiles': 0, 'categories': [], 'detail': {},
+                'topTalkers': [], 'accountDir': '/tmp/x'}
+        fake = {'success': True, 'schema': 'weflow-message-status/v1', 'coverage': 'complete',
+                'shards': [], 'shard_errors': [], 'totals': {'shards': 0}}
+        out = io.StringIO()
+        with patch.object(st, 'collect', return_value=(data, {})), \
+             patch('messages_status.collect_status', return_value=fake), \
+             patch.object(sys, 'argv', ['storage.py', '--db-status', '--json']), \
+             contextlib.redirect_stdout(out):
+            code = st.main()
+        self.assertEqual(code, 0)
+        payload = json.loads(out.getvalue().strip().splitlines()[-1])
+        self.assertEqual(payload['schema'], 'weflow-storage/v1')
+        self.assertEqual(payload['databaseStatus'], fake)
+
+    def test_print_db_status_failure(self):
+        import contextlib
+        import io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            st._print_db_status({'success': False, 'error': 'boom'})
+        self.assertIn('boom', out.getvalue())
+
+
 if __name__ == '__main__':
     unittest.main()

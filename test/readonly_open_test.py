@@ -150,6 +150,36 @@ class ReadOnlyOpenTests(unittest.TestCase):
         after = sorted(p.name for p in home.iterdir())
         self.assertEqual([f for f in after if f not in before], [])
 
+    def test_preallocated_tail_with_hot_wal_still_reads(self):
+        """预分配尾部（物理页数 > 头里的逻辑页数）不能挡住 WAL 里的行。
+
+        审计 wxkit 的 WAL 修复（PR #2）：他们在自写 WAL 回放里用“输出库长度”当页数上限，
+        遇到预分配源库会误判 db_size_after 越界。我们不自写 WAL 回放——把 db+wal 复制后交给
+        SQLCipher 原生恢复；这条测试钉住该边界，防止以后换成自写解析时踩同一个坑。
+        """
+        from nt_decrypt import connect_nt_db
+        db, home, writer = self._wal_db(with_shm=True)
+        try:
+            alt = self.dir / 'prealloc'
+            alt.mkdir(exist_ok=True)
+            import shutil as sh
+            sh.copy2(db, alt / 'wal.db')
+            for s in ('-wal', '-shm'):
+                side = pathlib.Path(str(db) + s)
+                if side.exists():
+                    sh.copy2(side, str(alt / 'wal.db') + s)
+            # 模拟源库预分配：文件尾部多出若干全零页（逻辑页数仍由文件头决定）
+            with open(alt / 'wal.db', 'ab') as fh:
+                fh.write(b'\0' * 4096 * 8)
+            conn, cur = connect_nt_db(str(alt / 'wal.db'), KEY, SALT)
+            try:
+                self.assertEqual(cur.execute('SELECT count(*) FROM t').fetchone()[0], 2)
+                self.assertEqual(cur.execute('SELECT x FROM t ORDER BY x').fetchall(), [(1,), (2,)])
+            finally:
+                conn.close()
+        finally:
+            writer.close()
+
 
 if __name__ == '__main__':
     unittest.main()

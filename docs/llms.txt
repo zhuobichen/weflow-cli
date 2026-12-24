@@ -20,8 +20,9 @@ Node.js >= 22.13; Python 3.10+ is needed for the data workflows (`weflow-cli set
 - Local daemon (warmup/cache for read_image; `weflow-cli daemon start|stop|status`, `WEFLOW_DAEMON=0` disables): opt-in background process
 - Key providers (optional local commands in `keyProviders`, off by default): `weflow-cli key-provider status|resolve --yes`; `check --json` reports per-db `coverage`
 - Global output format: any command accepts `--format json` (same as `--json`) or `WEFLOW_OUTPUT_FORMAT=json`; `--format text` switches back; default text unchanged
-- Annual report: `weflow-cli annual-report <year> [--report-format html|json] [--template classic|minimal|dark]`; MCP `wechat.annual_report` returns local structured stats (no AI, no files)
-- Docs: docs/COMPATIBILITY.md (platform/version/verified + risk matrix), docs/prompts.md (agent prompt examples), docs/FAQ.md (troubleshooting), docs/HTTP_API.md
+- Annual report: `weflow-cli annual-report <year> [--report-format html|json] [--template classic|minimal|dark|warm-editorial|swiss-mono|linear-bento|precision-data|song-block|tanaka]`; MCP `wechat.annual_report` returns local structured stats (no AI, no files)
+- Deep message-shard status: `weflow-cli check --deep --json` (`databaseStatus`: per-shard state/counts/time range/decodeErrors/shard_errors) or `weflow-cli storage --db-status --json`
+- Docs: docs/COMPATIBILITY.md (platform/version/verified + risk matrix), docs/prompts.md (agent prompt examples), docs/FAQ.md (troubleshooting), docs/DISTRIBUTION.md (npm/registry/Glama/Docker/awesome), docs/HTTP_API.md
 - 47 tools, default prefix `wechat.`: list_sessions, get_messages, search_messages, get_new_messages, annual_report, export_messages, read_image, read_attachment, storage_overview, bonds, promises, leads, get_sns, get_stats, get_daily, get_daily_report, read_article, search_articles, search_knowledge, get_concept, get_concepts, search_semantic, who_owes_reply, draft_reply, list_topics, topic_scan, get_topic, ... (full table in docs/MCP.md)
 - Resources: `weflow://vault/overview`, `weflow://daily/latest`, `weflow://daily/YYYY-MM-DD`
 - Prompts: `daily_brief`, `chat_brief`, `concept_lesson`, `who_owes_reply`
@@ -33,7 +34,7 @@ Tools that send user text to cloud models (`who_owes_reply`, `search_chats`, `se
 - `weflow-cli sessions --json` / `messages <talker> --json` / `search-messages -q "keyword" --json`
 - `weflow-cli export "联系人A" html` (json | txt | html | md | excel | csv; `--media`, `--zip`, `--password`, `--contract weflow-v1`)
 - `weflow-cli daily --no-ai` / `annual-report 2026` / `topic` / `wiki` / `vault`
-- `weflow-cli storage --json` (read-only disk inventory) / `weflow-cli check --json`
+- `weflow-cli storage --json` (read-only disk inventory; `--db-status` adds per-shard message status) / `weflow-cli check --json` / `check --deep --json`
 - `weflow-cli ask "question"` / `weflow-cli agent` / `weflow-cli assistant` (in-WeChat assistant)
 
 ## Agent skill
@@ -47,4 +48,5 @@ Tools that send user text to cloud models (`who_owes_reply`, `search_chats`, `se
 - docs/COMMANDS.md — CLI command reference
 - docs/EXTENDING.md — how to add tools/commands/MCP tools and which guards to update
 - docs/DATA_CONTRACT.md — `weflow-message/v1`
-- server.json — Official MCP Registry manifest
+- server.json — Official MCP Registry manifest (`mcpName` in package.json + Dockerfile/glama.json for distribution)
+- docs/DISTRIBUTION.md — distribution checklist (npm/Release, Official MCP Registry OIDC job, Glama, Docker, awesome lists)

@@ -119,7 +119,7 @@ Grouped by what you want to do — jump to your own goal:
 | Find where something was said, across chats | `weflow-cli search-messages -q "keyword" --since 30d` |
 | Complete search coverage (local FTS5 index for media/files) | `weflow-cli index build` · `index status` · `index clear` (incremental per shard; index at `~/.weflow-cli/search-index.db`, 0600) |
 | Local daemon (faster repeated image reads) | `weflow-cli daemon start` · `daemon status` · `daemon stop` (persistent Python process reusing modules/media-index cache; MCP pre-warms it by default; `WEFLOW_DAEMON=0` disables) |
-| Annual report (templates + structured stats) | `weflow-cli annual-report 2026 --report-format html` (`--template classic\|minimal\|dark`; `--json` returns active/streak days, night-owl ratio, peaks, heatmap, types, emojis, reply latency — local, no AI) |
+| Annual report (templates + structured stats) | `weflow-cli annual-report 2026 --report-format html` (`--template` supports `classic\|minimal\|dark` plus six design-workbench themes: `warm-editorial\|swiss-mono\|linear-bento\|precision-data\|song-block\|tanaka`; `--json` returns active/streak days, night-owl ratio, peaks, heatmap, types, emojis, reply latency — local, no AI) |
 | Key-provider plugin layer (off by default) | `weflow-cli key-provider status` · `key-provider resolve --yes` (configure local commands in `keyProviders`; key is encrypted into config and never echoed) |
 | Favorites export (markdown / json / **csv**) | `weflow-cli fav export csv -o fav.csv` |
 | Search WeChat favorites | `weflow-cli fav list -t article -k keyword` |

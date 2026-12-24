@@ -44,6 +44,7 @@ node -p "require('./package-lock.json').version"
 - 推送 `v*` tag 会触发：构建 → 校验 `package.json` / `package-lock.json` / `server.json` 版本一致（tag 去掉 `v`）→
   跑 `check_readme_commands.py`（含自检）、TypeScript 测试、Python 测试、`npm pack --dry-run` → 先查 `registry.npmjs.org/weflow-cli/<version>`：`200` 则跳过 `npm publish` 只建 Release；`404` 才要求并执行 `npm publish --access public`；网络错误重试后仍不明确则失败（不盲目发布）
   → `gh release create`。需要在仓库 secrets 里配置 **`NPM_TOKEN`**（npm 发布令牌）；缺了会在发布前失败并提示。
+  - 之后同文件里的 `mcp-registry` job 会等 npm `weflow-cli@<version>` 可见，用 GitHub OIDC 把 `server.json` 发布到 Official MCP Registry（`mcp-publisher` 固定版本 + cosign 校验；不需要额外密钥）。npm 包里的 `mcpName` 未发布时 Registry 会拒绝校验。详见 [docs/DISTRIBUTION.md](DISTRIBUTION.md)。
 - 也可以在 Actions 里手动 `workflow_dispatch`：填 `tag`（如 `v1.37.0`），`publish` 默认 false（只校验/打包，不发布）；
   勾选 `publish=true` 才会 npm publish 并创建 GitHub Release。
 - 安装脚本 `scripts/install.sh`（macOS/Linux）/ `scripts/install.ps1`（Windows）只从 `https://registry.npmjs.org`

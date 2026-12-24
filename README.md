@@ -119,7 +119,7 @@ weflow-cli sessions
 | 找一句话在哪说的（可限时间/群聊） | `weflow-cli search-messages -q "关键词" --since 30d` |
 | 补全搜索（本地 FTS5 索引：纯媒体/文件） | `weflow-cli index build` · `index status` · `index clear`（按分片增量；索引在 `~/.weflow-cli/search-index.db`，0600） |
 | 本地 daemon（加速连续读图） | `weflow-cli daemon start` · `daemon status` · `daemon stop`（常驻 Python 进程复用模块/媒体索引缓存；MCP 启动默认后台预热；`WEFLOW_DAEMON=0` 关闭） |
-| 年度报告（模板 + 结构化统计） | `weflow-cli annual-report 2026 --report-format html`（`--template classic\|minimal\|dark`；`--json` 输出活跃天数/连续/夜猫/高峰/热力/类型/表情/回复时长等统计、纯本地不调用 AI） |
+| 年度报告（模板 + 结构化统计） | `weflow-cli annual-report 2026 --report-format html`（`--template` 支持 `classic\|minimal\|dark`，以及 6 套设计工作台主题 `warm-editorial\|swiss-mono\|linear-bento\|precision-data\|song-block\|tanaka`；`--json` 输出活跃天数/连续/夜猫/高峰/热力/类型/表情/回复时长等统计、纯本地不调用 AI） |
 | 取钥 provider 插件层（默认关闭） | `weflow-cli key-provider status` · `key-provider resolve --yes`（`keyProviders` 配置本地命令；密钥加密写入配置、不回显） |
 | 微信收藏导出（markdown / json / **csv**） | `weflow-cli fav export csv -o fav.csv` |
 | 微信收藏检索 | `weflow-cli fav list -t article -k 关键词` |

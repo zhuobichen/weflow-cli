@@ -231,5 +231,7 @@ AES-128-CBC，key 同时当 IV                      # decrypt()
 - 命令入口：`weflow-cli key-provider status [--json]`（只看列表，不执行，不回显 command/args）；
   `weflow-cli key-provider resolve [--dry-run] --yes [--json]`（显式执行并加密写入 `ntKey`/`ntSalt`，输出不含密钥）。
 - `weflow-cli check --json` 的 `coverage` 逐库报告 `ready | missing_key | stale_key | incomplete_header | no_databases`；
+  需要按**消息分片**看可读性/条数/时间范围/zstd 解码异常/`shard_errors` 时，用 `weflow-cli check --deep --json`
+  或 `weflow-cli storage --db-status --json` 的 `databaseStatus`（只含分片 basename，不含路径/密钥/正文；深扫较慢，默认不开）；
   消息库缺密钥且配置了 `keyProviders` 时，`check --fix` 会先打印 `weflow-cli key-provider resolve --yes` 再确认执行。
 - 安全边界：provider 是**用户自己配置的可执行本地命令**（默认关闭）；`keyProviders` 的 `args` 在 config.json 里是明文（可能含路径/参数），**不要在 args 里放敏感凭据**；不要把 provider 配置/密钥写进公开日志或仓库。

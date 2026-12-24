@@ -6664,6 +6664,7 @@ program
   .option('--report', '输出一段可直接粘贴给 AI / 贴进 issue 的诊断结论（已脱敏：用户名与 wxid 换占位符，不含密钥与聊天内容）')
   .option('--fix', '把能确定的一步替你执行（目前只处理"已找到数据目录但还没初始化/上次 init 失败"）：先打印命令再确认')
   .option('--yes', '配合 --fix：跳过确认（脚本用；手动运行时别加）')
+  .option('--deep', '额外只读扫描消息分片（每片可读性/条数/时间范围/解码异常/shard_errors；较慢）')
   .action(async (opts) => {
     // 微信客户端的**版本**与它自报的**数据目录**：两个分支都要用，所以在这里算一次。
     // 判据见 `wechatClient.ts`（版本取活进程的 `--user-lib-dir`；取不到就是"未知"，不是"没问题"）。
@@ -6862,8 +6863,24 @@ program
       coverage: data.coverage,
     })
 
+    // `--deep`：只读扫描每个消息分片（可读性/条数/时间范围/zstd 解码异常/shard_errors）。
+    // 单独跑 Python，失败只挂在 databaseStatus 里，不改变 check 的退出语义。
+    const collectDeepStatus = async (): Promise<any> => {
+      const { execFileSync } = await import('child_process')
+      try {
+        const raw = execFileSync(getPythonCommand(), [join(resolvePackageRoot(), 'scripts', 'messages_status.py'), '--json'], {
+          windowsHide: true, encoding: 'utf-8', timeout: 180_000, maxBuffer: 16 * 1024 * 1024,
+        })
+        return JSON.parse(raw)
+      } catch (e: any) {
+        const msg = e?.stderr ? String(e.stderr).trim().slice(0, 300) : (e?.message || String(e))
+        return { success: false, schema: 'weflow-message-status/v1', coverage: 'unavailable', error: msg }
+      }
+    }
+
     if (opts.json) {
       const data = await collectCheckData()
+      if (opts.deep) (data as any).databaseStatus = await collectDeepStatus()
       // `--json` 是给 Agent 读的：它下一步要做什么，不该只能靠人去读 `--report` 的文本。
       // 这里带上同一套 nextSteps（纯函数，与报告同源），避免两处各说一套。
       console.log(JSON.stringify({ ...data, nextSteps: nextSteps(buildDiagnosticInput(data)) }, null, 2))
@@ -7221,6 +7238,24 @@ program
         ? chalk.green(`  守护进程: 运行中 (pid ${pid})`)
         : chalk.gray('  守护进程: 未运行 (weflow-cli assistant start)'))
     } catch { /* daemon 模块不可用时跳过 */ }
+
+    if (opts.deep) {
+      const deep = await collectDeepStatus()
+      console.log(chalk.white('\n消息分片深度状态（--deep）:'))
+      if (!deep?.success) {
+        console.log(chalk.yellow(`  ! ${deep?.error || '读取失败'}`))
+      } else {
+        const t = deep.totals || {}
+        console.log(chalk.gray(`  coverage=${deep.coverage} · 分片 ${t.shards ?? 0}（可读 ${t.opened ?? 0} / 失败 ${t.failed ?? 0}）· 消息 ${t.messages ?? 0} · 解码异常 ${t.decodeErrors ?? 0}`))
+        for (const s of deep.shards || []) {
+          const mark = s.state === 'ready' ? chalk.green('✓') : chalk.yellow('!')
+          console.log(`  ${mark} ${s.name}: ${s.state} · ${s.messages} 条 · 解码异常 ${s.decodeErrors}`)
+        }
+        for (const err of deep.shard_errors || []) {
+          console.log(chalk.yellow(`  ! ${err.name}: ${err.reason}`))
+        }
+      }
+    }
     console.log()
   })
 

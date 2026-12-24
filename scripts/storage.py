@@ -171,6 +171,21 @@ def _print_human(d: dict) -> None:
             print(f'    {human(r["bytes"]):>10}  {r.get("name", r["hash"])}')
 
 
+def _print_db_status(d: dict) -> None:
+    print('\n  消息分片深度状态：')
+    if not d.get('success', True):
+        print(f'    ! {d.get("error", "读取失败")}')
+        return
+    t = d.get('totals') or {}
+    print(f'    coverage={d.get("coverage")} · 分片 {t.get("shards", 0)}'
+          f'（可读 {t.get("opened", 0)} / 失败 {t.get("failed", 0)}）· 消息 {t.get("messages", 0)}'
+          f' · 解码异常 {t.get("decodeErrors", 0)}')
+    for s in d.get('shards') or []:
+        print(f'      {s.get("name")}: {s.get("state")} · {s.get("messages")} 条 · 解码异常 {s.get("decodeErrors")}')
+    for e in d.get('shard_errors') or []:
+        print(f'      ! {e.get("name")}: {e.get("reason")}')
+
+
 def diff_snapshots(base: dict, cur: dict) -> dict:
     """两次盘点的差分：总量/分类/会话三个维度的增量（wxkit storage diff 的同款思路）。"""
     def by_name(rows):
@@ -230,6 +245,7 @@ def main() -> int:
     ap.add_argument('--json', action='store_true')
     ap.add_argument('--save', metavar='PATH', help='把本次盘点存成快照 JSON（供下次 --diff 对比）')
     ap.add_argument('--diff', metavar='BASELINE', help='与一份旧快照对比，输出增量（只读）')
+    ap.add_argument('--db-status', action='store_true', help='额外输出消息分片深度状态（只读；按库状态/时间范围/解码异常/shard_errors）')
     args = ap.parse_args()
 
     try:
@@ -263,11 +279,23 @@ def main() -> int:
             _print_diff(d)
         return 0
 
+    db_status = None
+    if args.db_status:
+        try:
+            from messages_status import collect_status
+            db_status = collect_status()
+        except Exception as e:  # noqa: BLE001
+            db_status = {'success': False, 'code': 'STORAGE_DB_STATUS_FAILED', 'error': str(e)[:200]}
+
     payload = {'schema': SCHEMA, **data}
+    if db_status is not None:
+        payload['databaseStatus'] = db_status
     if args.json:
         emit(payload)
     else:
         _print_human(data)
+        if db_status is not None:
+            _print_db_status(db_status)
     return 0
 
 

@@ -6927,6 +6927,33 @@ ad-hoc 重签；只在 4.2.1 + Ventura(x86_64) 验证过。
 旧值不是合法 JSON 时退回只用新值（一条坏 JSON 不能把功能堵死）、新值为空时不动旧值。
 三处写入（`applyScannedKeys`、`dbkey --scan-macos --save`、`dbkey --scan --json --save`）统一走它。
 
+## D-241 消息分片深度诊断 + WAL 预分配页数审计（2026-12-24）
+
+**背景**：`check --json` 的 coverage 只到“库级”；用户/Agent 需要知道每个 `message_*.db` 是否可读、条数/时间范围、zstd 解码失败多少、哪些分片出错。wxkit 0.10 提供 `messages status --deep`；同时它修了自写 WAL 回放遇到预分配源库的页数上限 bug（PR #2）。
+
+**决定**：
+- 新增 `scripts/messages_status.py`（schema `weflow-message-status/v1`）：只读逐片报告 `state`（`ready|missing_key|stale_key|incomplete_header|no_databases|open_failed`）、tables/messages、`oldestCreateTime`/`newestCreateTime`、`decodeErrors`（仅统计 `message_content` 中 zstd blob 解压失败；`decode_content` 本来会静默回退）、`shard_errors`；输出只含 basename，不返回路径/密钥/正文，不写配置。
+- `weflow-cli check --deep` 与 `weflow-cli storage --db-status` 接入同一份结果（`databaseStatus`）；`check --deep` 失败只挂 `success:false`，不改 check 退出语义；默认不深扫，避免拖慢日常检查。
+- WAL 审计：我们不自写 WAL 回放，Python `connect_readonly` 复制 db+wal(+shm) 后交给 SQLCipher 原生恢复；3.x 侧亦无 WAL 解析器。新增回归 `test/readonly_open_test.py::test_preallocated_tail_with_hot_wal_still_reads`（合成库追加零页 + 热 WAL 仍读到行），不照搬 wxkit 修复代码。
+
+**没做的**：不把深扫设为默认（可能很慢）；不新增 MCP 工具（先用 CLI 输出；如需给 Agent 再加）；`decodeErrors` 不是所有类型正文不可读的完整口径（只订 zstd 解压失败）。
+
+## D-240 年报新增 6 套设计工作台主题（2026-12-24）
+
+**背景**：wxkit 有 9 套年报模板 + 样张；我们已有 `classic/minimal/dark` 3 套主题，用户要求从设计工作台取 6 套。
+
+**决定**：新增 `warm-editorial`（fe-huasu-warm-editorial）、`swiss-mono`（fe-huasu-swiss-mono）、`linear-bento`（fe-huasu-linear-bento）、`precision-data`（fe-precision-data）、`song-block`（fe-huasu-song-block）、`tanaka`（fe-huasu-tanaka）6 个 `scripts/data/annual_templates/<name>.html`；只注入 `<style>` 覆盖现有类，不引外部字体/不复制 wxkit 资产；保留旧 3 套，不破坏既有 `--template`。`test/annual_report_test.py` 钉住 9 个文件与 `<style>`。
+
+**没做的**：未生成样张海报/在线体验页；未改默认模板（仍 `classic`）；未做多套完整 HTML 结构版式。
+
+## D-239 分发物：npm mcpName + Glama + Dockerfile + release MCP Registry job（2026-12-24）
+
+**背景**：wxkit 已进 Official MCP Registry / Glama / Docker + awesome 列表；我们只有 npm 与 `server.json`，尚未发 1.38.0，也没有 Registry 自动发布。
+
+**决定**：① `package.json` 增顶层 `mcpName: io.github.zhuobichen/weflow-cli`（必须随 npm 发布后 Registry 才认）；② 根目录 `glama.json`（maintainers `zhuobichen`）、`Dockerfile`（node:22.13-bookworm-slim + python3 + npm ci/build + `sqlcipher3-binary` 等 + `ENTRYPOINT ["node","mcp-entry.mjs"]`）、`.dockerignore`；③ `release.yml` 在 `release` 后加 `mcp-registry` job：仅 tag push 或 dispatch publish=true，`id-token: write`，等 npm 版本 200，preflight 校验 mcpName/版本，下载并 cosign 校验 `mcp-publisher v1.8.42`，`validate` → `login github-oidc` → `publish`；④ `docs/DISTRIBUTION.md` 记录顺序与 awesome 列表待办（待维护者批准后再提 PR）；`test/release-workflow.test.ts` 钉住 mcpName/版本/文件/job/非 actions action 的 SHA pin。
+
+**没做的**：未实际 npm publish/tag/Registry/Glama/awesome 提交；未构建/推送 Docker 镜像（本机无 docker，Dockerfile 仅静态校验）；Registry 版本不可变，重跑已发布版本可能报 already exists。
+
 ## D-238 日报新增 `--skip-images` / `dailySkipImages`：跳过正文图片下载（2026-12-23）
 
 **背景**：日报写文章 Markdown 时会把正文里的 `qpic.cn` 图片并发下载到 `output/biz-daily/<日期>/images/`（6 线程，每张 ≤10MB），只为单篇阅读器 `article.html` 的本地图；日报主页、邮件、Markdown 都使用远程图片 URL。默认清理会删掉 `images/`（每天 0.6–1.3G），但下载本身仍耗时/耗带宽。
