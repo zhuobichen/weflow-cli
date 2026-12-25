@@ -119,7 +119,7 @@ weflow-cli sessions
 | 找一句话在哪说的（可限时间/群聊） | `weflow-cli search-messages -q "关键词" --since 30d` |
 | 补全搜索（本地 FTS5 索引：纯媒体/文件） | `weflow-cli index build` · `index status` · `index clear`（按分片增量；索引在 `~/.weflow-cli/search-index.db`，0600） |
 | 本地 daemon（加速连续读图） | `weflow-cli daemon start` · `daemon status` · `daemon stop`（常驻 Python 进程复用模块/媒体索引缓存；MCP 启动默认后台预热；`WEFLOW_DAEMON=0` 关闭） |
-| 年度报告（模板 + 结构化统计） | `weflow-cli annual-report 2026 --report-format html --template rich`（单文件章节叙事版式：封面/年度肖像/节奏/搭档/回复/表达/阅读/更多/分享；6 套设计工作台主题切换、隐私开关、故事/海报；旧主题仍支持 `classic\|minimal\|dark` 与 `warm-editorial` 等 9 套 CSS 主题；可加 `--since/--until/--chat/--tz`、`--stats-json`、`--hide-names`、`--no-word-cloud`、`--no-ad-filter`；默认显示姓名、自动本地词云、自动跳过广告群（`excluded_chats` 列明）、SNS 读本机缓存时间线；`--json` 输出收发/逐日/回复分布/完整性等统计、纯本地不调用 AI；详见 [docs/ANNUAL_REPORT.md](docs/ANNUAL_REPORT.md)） |
+| 年度报告（模板 + 结构化统计） | `weflow-cli annual-report 2026 --report-format html --template rich`（单文件章节叙事版式：封面/年度肖像/节奏/搭档/回复/表达/阅读/更多/分享；6 套设计工作台主题切换、隐私开关、故事/海报；旧主题仍支持 `classic\|minimal\|dark` 与 `warm-editorial` 等 9 套 CSS 主题；可加 `--since/--until/--chat/--tz`、`--stats-json`、`--hide-names`、`--no-word-cloud`、`--no-ad-filter`；默认显示姓名、自动本地词云（可选 Rust 加速：构建 `rust/weflow-core`，否则 Python 回退）、自动跳过广告群（`excluded_chats` 列明）、SNS 读本机缓存时间线；`--json` 输出收发/逐日/回复分布/完整性等统计、纯本地不调用 AI；详见 [docs/ANNUAL_REPORT.md](docs/ANNUAL_REPORT.md)） |
 | 取钥 provider 插件层（默认关闭） | `weflow-cli key-provider status` · `key-provider resolve --yes`（`keyProviders` 配置本地命令；密钥加密写入配置、不回显） |
 | 微信收藏导出（markdown / json / **csv**） | `weflow-cli fav export csv -o fav.csv` |
 | 微信收藏检索 | `weflow-cli fav list -t article -k 关键词` |

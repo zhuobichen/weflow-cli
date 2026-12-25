@@ -221,6 +221,21 @@ class AnnualStatsTests(unittest.TestCase):
             self.assertEqual(res['with_link'], 1)
             self.assertEqual(res['months'].count(0), 10)
 
+    def test_rust_wordcloud_optional_parity(self):
+        import rust_core
+        if not rust_core.available():
+            self.skipTest('rust core not built')
+        texts = ['alpha beta alpha', 'alpha beta c++ c# foo_bar 123']
+        res = rust_core.compute_word_cloud(
+            texts, stopwords=ar._WORD_STOPWORDS, noise=ar._WORD_NOISE,
+            excluded={'beta'}, url_pattern=ar._URL_RE.pattern,
+            strip_chars=ar._WORD_STRIP)
+        self.assertIsNotNone(res)
+        words = {row['word']: row['count'] for row in res['words']}
+        self.assertNotIn('beta', words)
+        self.assertEqual(words.get('alpha'), 3)
+        self.assertEqual(res['engine'], 'jieba-rs')
+
     def test_auto_excludes_ad_group(self):
         conn = sqlite3.connect(':memory:')
         try:

@@ -74,7 +74,7 @@ weflow-cli annual-report 2026 --template rich --stats-json output/annual-report-
   - Moect：章节导航、个人/双人年报、海报与隐私提示；
   - Rion-Wu-tech/wechat-intelligence-hub 的报告重设计调研：Hash 路由、渐进披露、正文/审计分离。
 - 表情：只从真正的文本聊天消息提取（appmsg/小程序/系统标签不算），只保留内置 WeChat 表情表/官方原图；HTML 渲染时内置 `emoji_assets`（原图 data URI，无原图回退标准 Unicode；`--format json`/MCP 不携带 base64，避免工具结果膨胀），不要把 `[图片]`/`[微信团队]`/小程序名称当表情。
-- 词云：默认自动生成 `word_cloud`（`{word,count,weight}`，最多 24 个高频词）与 `word_cloud_scope`（说明抽取的文本消息数/分词器/过滤规则）；`--no-word-cloud` 可关闭。`--stats-json` 渲染时直接展示已有词云。
+- 词云：默认自动生成 `word_cloud`（`{word,count,weight}`，最多 24 个高频词）与 `word_cloud_scope`（说明抽取的文本消息数/分词器/过滤规则）；`--no-word-cloud` 可关闭。`--stats-json` 渲染时直接展示已有词云。可选 Rust 加速：构建 `rust/weflow-core` 后自动使用（失败/未构建回退 Python jieba），实测本地年度词云段约 8×、`word_cloud` 24 项一致；详见 [RUST_CORE.md](RUST_CORE.md)。
 - 可选字段：统计 JSON 可带 `editorial_summary`、`highlights`、`topics`；`--stats-json` 渲染时会展示。**年度注记/摘要只在显式提供时展示；不调用云端 AI（除非显式 --api-key 或环境变量）。**
 
 ## Agent 工作流（推荐）

@@ -8,6 +8,8 @@ output/
 !output/biz-daily/.template/
 logs/
 issue-*.log
+jieba.cache
+rust/**/target/
 *.db
 *.decrypted.db
 # 端到端夹具里那个库是**合成**的空壳（16 KB，wxid_demo_me），必须入库——
@@ -44,6 +46,7 @@ scripts/regen_wsl_keys.mjs
 !docs/PROJECT_STATE.md
 !docs/PROJECT_LAYOUT.md
 !docs/NT_DATABASES.md
+!docs/RUST_CORE.md
 !docs/DECISIONS.md
 !docs/TESTING.md
 !docs/AGENT.md

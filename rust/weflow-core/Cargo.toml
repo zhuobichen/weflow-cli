@@ -1,0 +1,20 @@
+[workspace]
+
+[package]
+name = "weflow-core"
+version = "0.1.0"
+edition = "2021"
+description = "Optional Rust accelerator for weflow-cli: local word-cloud tokenization"
+license = "MIT"
+
+[dependencies]
+# Dictionary is supplied by Python's jieba package at runtime, so both
+# implementations use the exact same dict.txt (no embedded 5 MB dict copy).
+jieba-rs = { version = "0.12", default-features = false }
+regex = "1"
+serde_json = "1"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

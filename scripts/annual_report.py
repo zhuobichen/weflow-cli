@@ -181,6 +181,30 @@ _URL_RE = re.compile(
     r'https?://\S+|www\.\S+|\b[A-Za-z0-9-]+\.(?:com|cn|net|org|io|cc|me|top|xyz|tv|info|link|app)\b(?:[/?#]\S*)?',
     re.I,
 )
+_WORD_STRIP = ' \t\r\n.,;:!?，。！？；：、~…"\'“”‘’()（）[]【】'
+
+
+def _python_word_counts(texts, jieba, excluded=frozenset()):
+    """Reference word-cloud tokenizer/filter; also used when Rust is absent."""
+    counts = Counter()
+    for text in texts:
+        clean_text = _URL_RE.sub(' ', text)
+        tokens = jieba.lcut(clean_text) if jieba is not None else _fallback_word_tokens(clean_text)
+        for raw_token in tokens:
+            tok = str(raw_token or '').strip().strip(_WORD_STRIP)
+            tok = tok.lower()
+            if len(tok) < 2 or len(tok) > 12:
+                continue
+            if tok in _WORD_STOPWORDS or tok in _WORD_NOISE or tok in excluded:
+                continue
+            if tok.startswith('wxid') or '@chatroom' in tok or tok.startswith('http'):
+                continue
+            if tok.isdigit():
+                continue
+            if re.fullmatch(r'[\W_]+', tok):
+                continue
+            counts[tok] += 1
+    return counts
 _WORD_NOISE = frozenset('''
 com cn net org io cc me top xyz info link app http https www click openim tb jd taobao tmall
 weixin wechat qq mp html htm php jsp utm source share url plus plm b23 bilibili douyin kuaishou
@@ -287,11 +311,19 @@ def collect_chat_stats_multi(conns, year, name_map, self_id=None, *, tz=TZ,
     last_ts = None
     word_counts = Counter()
     word_text_messages = 0
-    word_engine = 'jieba' if word_cloud else ''
+    word_texts = []
     word_excluded = {str(v).strip().lower() for v in (name_map or {}).values() if isinstance(v, str) and len(str(v).strip()) >= 2}
     word_excluded |= {str(k).strip().lower() for k in (name_map or {}) if isinstance(k, str) and len(str(k).strip()) >= 2}
-    jieba = None
+    rust_word_cloud = False
     if word_cloud:
+        try:
+            import rust_core
+            rust_word_cloud = rust_core.available()
+        except Exception:
+            rust_word_cloud = False
+    word_engine = ('jieba-rs' if rust_word_cloud else 'jieba') if word_cloud else ''
+    jieba = None
+    if word_cloud and not rust_word_cloud:
         try:
             import jieba as _jieba
             try:
@@ -412,22 +444,7 @@ def collect_chat_stats_multi(conns, year, name_map, self_id=None, *, tz=TZ,
                 by_type[label] += 1
                 if word_cloud and label == 'text' and '<' not in text and '>' not in text:
                     word_text_messages += 1
-                    clean_text = _URL_RE.sub(' ', text)
-                    tokens = jieba.lcut(clean_text) if jieba is not None else _fallback_word_tokens(clean_text)
-                    for raw_token in tokens:
-                        tok = str(raw_token or '').strip().strip(' \t\r\n.,;:!?，。！？；：、~…"\'“”‘’()（）[]【】')
-                        tok = tok.lower()
-                        if len(tok) < 2 or len(tok) > 12:
-                            continue
-                        if tok in _WORD_STOPWORDS or tok in _WORD_NOISE or tok in word_excluded:
-                            continue
-                        if tok.startswith('wxid') or '@chatroom' in tok or tok.startswith('http'):
-                            continue
-                        if tok.isdigit() or re.fullmatch(r'[a-z0-9_]+', tok) and len(tok) < 2:
-                            continue
-                        if re.fullmatch(r'[\W_]+', tok):
-                            continue
-                        word_counts[tok] += 1
+                    word_texts.append(text)
                 if label == 'text' and '<' not in text and '>' not in text:
                     # 只从真正的文本聊天消息提取表情；appmsg/小程序里的方括号名称不算表情。
                     for emo in _emoji_tokens(text):
@@ -555,8 +572,47 @@ def collect_chat_stats_multi(conns, year, name_map, self_id=None, *, tz=TZ,
             'active_days': len(row['days']),
         }
 
-    word_top = word_counts.most_common(24)
-    word_max = word_top[0][1] if word_top else 1
+    word_top = []
+    word_max = 1
+    if word_cloud:
+        used_rust = False
+        if rust_word_cloud:
+            try:
+                import rust_core
+                result = rust_core.compute_word_cloud(
+                    word_texts,
+                    stopwords=_WORD_STOPWORDS,
+                    noise=_WORD_NOISE,
+                    excluded=word_excluded,
+                    url_pattern=_URL_RE.pattern,
+                    strip_chars=_WORD_STRIP,
+                )
+            except Exception:
+                result = None
+            if result:
+                rows = result.get('words') or []
+                word_top = [
+                    (str(r.get('word')), int(r.get('count') or 0))
+                    for r in rows if isinstance(r, dict) and r.get('word')
+                ][:24]
+                word_max = word_top[0][1] if word_top else 1
+                word_engine = str(result.get('engine') or 'jieba-rs')
+                used_rust = True
+        if not used_rust:
+            if jieba is None:
+                try:
+                    import jieba as _jieba
+                    try:
+                        _jieba.setLogLevel(60)
+                    except Exception:
+                        pass
+                    jieba = _jieba
+                    word_engine = 'jieba'
+                except Exception:
+                    word_engine = 'bigram-fallback'
+            word_counts = _python_word_counts(word_texts, jieba, word_excluded)
+            word_top = word_counts.most_common(24)
+            word_max = word_top[0][1] if word_top else 1
     word_cloud_rows = [
         {'word': w, 'count': c, 'weight': round(c / max(1, word_max), 3)}
         for w, c in word_top if c >= 2 or word_max < 2
