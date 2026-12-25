@@ -33,6 +33,7 @@ from datetime import datetime, timedelta, timezone
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _cli import emit  # 方向 4：统一信封（排版与 ensure_ascii 保持原样）
 from _utils import load_config, decrypt_lock          # noqa: E402
+import visibility as visibility_mod
 from jev_client import JevError, create_client        # noqa: E402
 
 import nt_decrypt                                      # noqa: E402
@@ -269,7 +270,7 @@ def decide_one(client, name, is_group, lines):
     }
 
 
-def collect_conversations(conns, name_map, own_wxid, days, limit):
+def collect_conversations(conns, name_map, own_wxid, days, limit, visibility_state=None):
     """最近有动静的会话，按最后一条消息倒序。"""
     sessions = nt_decrypt.get_sessions(conns).get('sessions') or []
     cutoff = int((datetime.now(TZ) - timedelta(days=days)).timestamp())
@@ -279,6 +280,8 @@ def collect_conversations(conns, name_map, own_wxid, days, limit):
         # 字段名是 lastTimestamp（get_sessions 自己就已经解析好了显示名）。
         last = session.get('lastTimestamp') or session.get('last_time') or 0
         if not talker or last < cutoff:
+            continue
+        if visibility_state is not None and not visibility_mod.is_visible(talker, visibility_state):
             continue
         picked.append({'talker': talker, 'last': last,
                        'unread': session.get('unreadCount') or 0,
@@ -303,6 +306,7 @@ def main():
     args = parser.parse_args()
 
     config = load_config()
+    vis_state = visibility_mod.load_state(config)
     db = config.get('ntDbPath', '')
     if not db:
         print('配置里没有 ntDbPath，先运行 weflow-cli init', file=sys.stderr)
@@ -326,7 +330,7 @@ def main():
             config.get('contactSalt', ''))
 
     try:
-        picked = collect_conversations(conns, name_map, own_wxid, args.days, args.limit)
+        picked = collect_conversations(conns, name_map, own_wxid, args.days, args.limit, vis_state)
         if not picked:
             # `--json` 时 stdout 必须是一整份 JSON。这条早退原来只打散文 ⇒ 机器消费者**拿不到任何
             # 可解析的东西**（空目录/闲置机器上就会撞到）。形状与下面的 dry-run 预览一致，只是计数为 0。

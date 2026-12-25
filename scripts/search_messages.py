@@ -27,6 +27,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from _utils import load_config  # noqa: E402
+import visibility as visibility_mod
 import route_cards as rc  # noqa: E402
 
 MAX_TEXT_CHARS = 1500
@@ -184,11 +185,19 @@ def _coverage_caveat(cov: dict) -> str:
             % (cov.get('indexed') or 0, cov['total'], percent, media))
 
 
-def search(conn, terms, since_epoch, until_epoch, limit, all_words=False, sort_by='time'):
+def search(conn, terms, since_epoch, until_epoch, limit, all_words=False, sort_by='time',
+           visibility_state=None):
     """在各 FTS 分表里按子串查，合并后按时间倒序取前 limit 条。"""
     cur = conn.cursor()
     tables = rc.fts_tables(cur)
     names = rc.session_usernames(cur)
+    visible_sids = None
+    if visibility_state is not None and visibility_state.get('mode') != 'off':
+        visible_sids = {sid for sid, talker in names.items()
+                        if visibility_mod.is_visible(talker, visibility_state)}
+        names = {sid: talker for sid, talker in names.items() if sid in visible_sids}
+        if not visible_sids:
+            return [], tables, 0
     joiner = ' AND ' if all_words else ' OR '
     clause = joiner.join(['acontent LIKE ?'] * len(terms))
     params_base = ['%' + t + '%' for t in terms]
@@ -203,6 +212,10 @@ def search(conn, terms, since_epoch, until_epoch, limit, all_words=False, sort_b
         if until_epoch:
             sql += ' AND create_time <= ?'
             params.append(until_epoch)
+        if visible_sids is not None:
+            # Filter in SQL so hidden sessions do not consume the LIMIT budget.
+            sql += ' AND session_id IN (%s)' % ','.join(['?'] * len(visible_sids))
+            params.extend(sorted(visible_sids))
         try:
             cur.execute(sql + ' ORDER BY create_time DESC LIMIT ?', params + [limit * 8])
             for sid, ts, lid, content in cur.fetchall():
@@ -424,6 +437,7 @@ def main() -> int:
         return 2
 
     config = load_config()
+    vis_state = visibility_mod.load_state(config)
 
     import msg_index
     if args.index_status:
@@ -463,15 +477,21 @@ def main() -> int:
 
     t0 = time.time()
     rows, tables, scanned = search(conn, terms, since, until, limit,
-                                     all_words=args.all, sort_by=args.sort)
+                                     all_words=args.all, sort_by=args.sort,
+                                     visibility_state=vis_state)
     cov = coverage(config, conn, tables)
 
     # 补充索引（FTS5）：微信 FTS 不索引纯媒体/文件，这里把漏掉的补回来并去重；
     # 即使索引未启用/过期，coverage.index 也如实报告状态，别让调用方以为它在生效。
     idx_status = msg_index.status(config)
     idx_active = bool(idx_status.get('built') and not idx_status.get('stale'))
+    allowed_talkers = None
+    if vis_state.get('mode') != 'off':
+        all_names = rc.display_names(config)
+        allowed_talkers = {talker for talker in all_names
+                           if visibility_mod.is_visible(talker, vis_state)}
     idx_rows = msg_index.query(config, terms, since, until, limit, all_words=args.all,
-                               sort_by=args.sort) if idx_active else []
+                               sort_by=args.sort, allowed_talkers=allowed_talkers) if idx_active else []
     idx_info = {
         'mode': idx_status.get('mode') or 'fts5',
         'built': bool(idx_status.get('built')),
@@ -506,6 +526,8 @@ def main() -> int:
     for row in rows:
         talker = row['talker']
         if not talker:
+            continue
+        if vis_state.get('mode') != 'off' and not visibility_mod.is_visible(talker, vis_state):
             continue
         kind = rc.classify(talker)
         if args.scope != 'all':

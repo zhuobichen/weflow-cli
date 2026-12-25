@@ -26,6 +26,7 @@ SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from _utils import load_config, decrypt_lock  # noqa: E402
+import visibility as visibility_mod
 from promises import load_messages, same_account  # noqa: E402
 import nt_decrypt as nd  # noqa: E402
 from _cli import emit  # 方向 4：统一信封
@@ -88,6 +89,7 @@ def main():
     args = ap.parse_args()
 
     cfg = load_config()
+    vis_state = visibility_mod.load_state(cfg)
     db = cfg.get('ntDbPath') or ''
     my_wxid = cfg.get('wxid') or ''
     if not db:
@@ -118,6 +120,8 @@ def main():
 
     leads = []
     for talker, msgs in by_talker.items():
+        if not visibility_mod.is_visible(talker, vis_state):
+            continue
         hits = []
         for i, (ts, is_me, who, text) in enumerate(msgs):
             if is_me:

@@ -9,6 +9,7 @@ import { connectFailure, classifyReadError, type ReadFailure } from './readFailu
 import type { ChatSession, Message, Contact, DataVersion } from '../types.js'
 import { collectMessagesInRange } from './messageQuery.js'
 import { resolvePackageRoot } from '../utils/packageRoot.js'
+import { filterVisible, isTalkerVisible } from './visibilityService.js'
 
 // 创建单例
 const wcdbCore = new WcdbCore()
@@ -205,14 +206,14 @@ export class ChatService {
     if (this.ntCore) {
       const result = await this.ntCore.getSessions(keyword)
       if (!result.success) return { sessions: [], failure: classifyReadError(result.error) }
-      return { sessions: result.sessions ?? [] }
+      return { sessions: filterVisible(result.sessions ?? [], s => s.username) }
     }
     const core = this.activeVersion === '4.x'
       ? (this.useRawSqlite4x ? sqlcipherCore : wcdbCore)
       : sqlcipherCore
     const result = await core.getSessions()
     if (!result.success) return { sessions: [], failure: classifyReadError(result.error) }
-    return { sessions: result.sessions ?? [] }
+    return { sessions: filterVisible(result.sessions ?? [], s => s.username) }
   }
 
   async listSessions(keyword?: string, limit = 50): Promise<ChatSession[]> {
@@ -241,6 +242,7 @@ export class ChatService {
       sessions = result.sessions
     }
 
+    sessions = filterVisible(sessions, s => s.username)
     if (keyword) {
       const kw = keyword.toLowerCase()
       sessions = sessions.filter(s =>
@@ -266,6 +268,7 @@ export class ChatService {
   ): Promise<{ messages: Message[]; failure?: ReadFailure }> {
     const conn = await this.connect()
     if (!conn.success) return { messages: [], failure: connectFailure(conn.error) }
+    if (!isTalkerVisible(talker)) return { messages: [] }
 
     if (this.ntCore) {
       const result = await this.ntCore.getMessages(talker, limit, offset)
@@ -287,6 +290,7 @@ export class ChatService {
   ): Promise<Message[]> {
     const conn = await this.connect()
     if (!conn.success) return []
+    if (!isTalkerVisible(talker)) return []
 
     if (this.ntCore) {
       const result = await this.ntCore.getMessages(talker, limit, offset)
@@ -326,6 +330,7 @@ export class ChatService {
   ): Promise<{ messages: Message[]; shards?: ShardReport }> {
     const conn = await this.connect()
     if (!conn.success) return { messages: [] }
+    if (!isTalkerVisible(talker)) return { messages: [] }
 
     if (this.ntCore) {
       const result = await this.ntCore.getMessagesWithShards(talker, limit, offset, fromTime)
@@ -381,6 +386,7 @@ export class ChatService {
       contacts = result.contacts
     }
 
+    contacts = filterVisible(contacts, c => c.username)
     if (keyword) {
       const kw = keyword.toLowerCase()
       contacts = contacts.filter(c =>

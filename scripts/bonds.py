@@ -38,6 +38,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import nt_decrypt                                   # noqa: E402
 import sqlcipher3.dbapi2 as sqlcipher               # noqa: E402
 from _utils import load_config, decrypt_lock        # noqa: E402
+import visibility as visibility_mod
 from nt_common import connect_readonly             # noqa: E402
 from reply_debt import collect_conversations        # noqa: E402
 from chat_notes import fetch_all_messages           # noqa: E402
@@ -174,6 +175,7 @@ def classify(shape, other_channel):
 def collect(days=DEFAULT_DAYS, limit=DEFAULT_LIMIT, skip=()):
     """算一份名单。**不联网、不调模型、不写文件。**"""
     config = load_config()
+    vis_state = visibility_mod.load_state(config)
     db = config.get('ntDbPath', '')
     if not db:
         return None, 'no-db'
@@ -197,6 +199,8 @@ def collect(days=DEFAULT_DAYS, limit=DEFAULT_LIMIT, skip=()):
         for item in collect_conversations(conns, name_map, own, days, limit):
             talker = item['talker']
             name = item.get('name') or talker
+            if not visibility_mod.is_visible(talker, vis_state):
+                continue
             if talker.endswith('@chatroom'):
                 continue                       # 群不是"通往某个人"的通道
             local_type, alias = meta.get(talker, (1 if not meta else 0, ''))

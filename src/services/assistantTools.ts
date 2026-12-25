@@ -3,6 +3,7 @@
  * 所有工具在本机执行; 结果经 PrivacyGate 脱敏后才进入 LLM 上下文。
  */
 import { chatService } from './chatService.js'
+import { isTalkerVisible } from './visibilityService.js'
 import { handleSnsTool } from './assistantToolSns.js'
 import { resolveOutputRoot } from '../utils/outputRoot.js'
 import { configService } from './configService.js'
@@ -740,6 +741,8 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
         }
 
         const talker = await resolveTalker(contact)
+        // Hidden chats must behave like nonexistent chats on every read tool.
+        if (!isTalkerVisible(talker)) return '(没取到图片：本机没有这张图的副本)'
         // 90 秒。建媒体索引是这条路唯一的成本，且随会话大小走：实测单聊 ~1 秒、
         // 一个 3 万条消息的大群 18.9 秒（而那个群本机只有缩略图）。取到的图会落在
         // `output/.cache/read-image/`，同一张再看是 0.1 秒。超时是必要的兜底——助手是

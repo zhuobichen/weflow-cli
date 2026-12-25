@@ -39,6 +39,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _utils import load_config, decrypt_lock  # noqa: E402
+import visibility as visibility_mod
 from nt_common import derive_database_key, connect_readonly  # noqa: E402
 from _cli import emit, fail  # 方向 4：统一信封（失败也要给结构化原因，否则工具层只剩退出码）
 
@@ -171,11 +172,15 @@ def build_cards(config, progress=print):
 
     now = time.time()
     display = display_names(config)
+    state = visibility_mod.load_state(config)
     cards = []
     for sid, (n, lo, hi) in agg.items():
         username = names.get(sid, '')
+        if state.get('mode') != 'off' and username and not visibility_mod.is_visible(username, state):
+            continue
         cards.append({
             'id': sid,
+            'username': username,
             'kind': classify(username),
             'label': display.get(username) or username or ('session#%d' % sid),
             'messages': n,
@@ -375,8 +380,13 @@ def main():
                  'python scripts/route_cards.py build 看详细报错）' % exc,
                  'CARDS_BUILD_FAILED')
             return
-    with open(CARDS_PATH, encoding='utf-8') as fh:
-        data = json.load(fh)
+    state = visibility_mod.load_state(config)
+    if state.get('mode') != 'off':
+        # 旧缓存没有 username，不能仅凭显示名过滤；开启可见性时从本地库重建。
+        data = build_cards(config, progress=lambda *_a: None)
+    else:
+        with open(CARDS_PATH, encoding='utf-8') as fh:
+            data = json.load(fh)
 
     terms = ([t.strip() for t in args.keyword.split(',') if t.strip()] if args.keyword
              else candidate_terms(args.question))

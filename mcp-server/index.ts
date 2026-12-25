@@ -115,9 +115,10 @@ function parseMessageDate(value: unknown, label: string): number | undefined {
 async function resolveMcpTalker(input: unknown): Promise<string> {
   const contact = String(input || '').trim()
   if (!contact) throw new Error('contact 不能为空')
-  if (contact.startsWith('wxid_') || contact.includes('@chatroom') || contact.includes('@openim')) return contact
-
-  const sessions = await chatService.listSessions(contact, 20)
+  // Resolve every input (including wxid / @chatroom) through the read-filtered
+  // session list. A hidden chat and a nonexistent chat then fail with the exact
+  // same error; an explicit wxid cannot bypass readVisibility.
+  const sessions = await chatService.listSessions(contact, 50)
   const exact = sessions.filter(session => session.username === contact || session.displayName === contact)
   if (exact.length === 1) return exact[0].username
   if (exact.length > 1 || sessions.length > 1) throw new Error('contact 匹配到多个会话，请使用会话 ID')

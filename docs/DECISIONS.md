@@ -6927,6 +6927,12 @@ ad-hoc 重签；只在 4.2.1 + Ventura(x86_64) 验证过。
 旧值不是合法 JSON 时退回只用新值（一条坏 JSON 不能把功能堵死）、新值为空时不动旧值。
 三处写入（`applyScannedKeys`、`dbkey --scan-macos --save`、`dbkey --scan --json --save`）统一走它。
 
+## D-250 读取侧会话可见性（issue #31，2026-12-26）
+
+**背景**：issue #31 指出 `whitelist`/`blacklist` 只用于收发/助手回复，MCP 与只读查询仍能看到名单外会话，甚至按 wxid/别名直接读取；跨会话统计计数也包含它们。发送侧白名单空=全部拒绝，不能直接照搬为读取侧默认（会破坏旧用户）。
+
+**决定**：新增独立配置键 `readVisibility: off|blacklist|whitelist`（默认 `off`，旧行为不变；`blacklist`/`whitelist` 别名与 `allow`/`block` 规范化）。复用现有 `whitelistEntries`/`blacklistEntries` 的**规范 wxid**，不按备注名/昵称/子串匹配；黑名单始终优先；`whitelist` 模式空名单 fail closed。TS 侧 `visibilityService` 统一过滤 `chatService` 的 sessions/contacts/messages（覆盖 CLI/助手/MCP 的 list/get/export/read_image/read_attachment/get_new_messages），MCP `resolveMcpTalker` 所有输入（含显式 wxid/@chatroom）都经过滤器解析，隐藏与不存在返回同一错误；Python 侧 `visibility.py` 同源读取配置，过滤 `annual_report` 聊天统计（计数/词云/榜单）、`bonds`/`promises`/`leads`、`storage` topTalkers、`search_messages`（FTS SQL 按可见 session 过滤，补充索引按 allowed talkers 过滤）。`read_image`/`read_attachment` 的 MCP 入口与 assistant `look_at_image` 也检查可见性。**边界**：会话级过滤，不是磁盘加密；群内成员级过滤未做；`search_chats`（route_cards）、`who_owes_reply`（reply_debt）、`draft_reply --talker` 也已按会话过滤；`search_messages` 的覆盖率说明仍是全库口径，不是本查询召回率；历史导出文件/直接访问数据库不受影响；配置键通过 `weflow-cli config set readVisibility <off|blacklist|whitelist>` 设置。
+
 ## D-249 首次局部 Rust 重写只做年度词云；数据访问层暂不 Rust 化（2026-12-25）
 
 **背景**：swarm 调研（参考 `wx-cli-again`/`wx_db_explorer` 的只读/daemon/协议设计）+ 三路实测：

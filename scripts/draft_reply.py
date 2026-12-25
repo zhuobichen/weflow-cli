@@ -47,6 +47,7 @@ from datetime import datetime, timedelta, timezone
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _cli import emit  # 方向 4：统一信封（排版与 ensure_ascii 保持原样）
 from _utils import call_deepseek, get_api_key, load_config, decrypt_lock   # noqa: E402
+import visibility as visibility_mod
 from jev_client import JevError, create_client                            # noqa: E402
 from reply_debt import format_line, TRANSCRIPT_SIZE, TYPE_LABELS, MAX_MSG_CHARS  # noqa: E402
 
@@ -458,9 +459,12 @@ def read_from_db(talker, days):
                 config.get('contactSalt', ''))
 
         sessions = nt_decrypt.get_sessions(conns).get('sessions') or []
+        vis_state = visibility_mod.load_state(config)
         match = []
         for session in sessions:
             talker_id = session.get('username') or ''
+            if not visibility_mod.is_visible(talker_id, vis_state):
+                continue
             resolved = name_map.get(talker_id) or session.get('displayName') or talker_id
             # 备注名优先、模糊匹配；全等（含 wxid 本身）也可
             if talker == resolved or talker == talker_id or talker in resolved:

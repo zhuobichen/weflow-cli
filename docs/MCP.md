@@ -1,4 +1,8 @@
-# MCP Integration
+# MCP
+
+## 读取侧会话可见性（readVisibility）
+
+`weflow-cli config set readVisibility off|blacklist|whitelist`（默认 `off`）。复用 `whitelist` / `blacklist` 条目的规范 wxid；黑名单优先，`whitelist` 模式空名单隐藏全部。开启后 MCP/只读层的会话列表、联系人、消息、搜索、增量、导出、图片/附件、本机统计（年度报告、关系、欠账、线索、存储榜）都会在源头排除隐藏会话；隐藏会话的单会话查询与不存在返回同一“未找到”。发送权限的 `whitelist`/`blacklist` 语义不变。详见 `docs/DECISIONS.md` D-250。 Integration
 
 ## Read-only message export
 

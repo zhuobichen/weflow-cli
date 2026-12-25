@@ -22,6 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from _cli import emit, fail  # noqa: E402
 from _utils import load_config  # noqa: E402
+import visibility as visibility_mod
 
 SCHEMA = 'weflow-storage/v1'
 
@@ -102,9 +103,13 @@ def collect(top: int = 0, acct_override: str | None = None):
                     size, cnt = dir_size(p)
                     sizes.append({'hash': h, 'bytes': size, 'files': cnt})
             sizes.sort(key=lambda r: -r['bytes'])
+            # 先解析全部再按可见性过滤，避免隐藏会话占用 top 名额或泄露名称。
+            _attach_names(acct, sizes)
+            state = visibility_mod.load_state(load_config() or {})
+            if state.get('mode') != 'off':
+                sizes = [r for r in sizes
+                         if r.get('talker') and visibility_mod.is_visible(r.get('talker'), state)]
             top_talkers = sizes[:top]
-            # 尽力把 md5 反查成会话名（需要 Name2Id；拿不到就留 hash）
-            _attach_names(acct, top_talkers)
 
     return {
         'accountDir': acct,

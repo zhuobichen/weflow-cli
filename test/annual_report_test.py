@@ -221,6 +221,31 @@ class AnnualStatsTests(unittest.TestCase):
             self.assertEqual(res['with_link'], 1)
             self.assertEqual(res['months'].count(0), 10)
 
+    def test_read_visibility_filters_chat_stats_before_counting(self):
+        conn = make_conn()
+        orig = ar.decode_content
+        ar.decode_content = lambda raw: raw if isinstance(raw, str) else ''
+        try:
+            name_map = {'wxid_peer': '联系人A', '123@chatroom': '示例群', 'wxid_self': '我'}
+            hidden = ar.collect_chat_stats_multi(
+                [conn], 2026, name_map, self_id=1, word_cloud=False,
+                visibility_state={'mode': 'blacklist', 'allowed': set(), 'blocked': {'wxid_peer'}})
+            only_peer = ar.collect_chat_stats_multi(
+                [conn], 2026, name_map, self_id=1, word_cloud=False,
+                visibility_state={'mode': 'whitelist', 'allowed': {'wxid_peer'}, 'blocked': set()})
+            none = ar.collect_chat_stats_multi(
+                [conn], 2026, name_map, self_id=1, word_cloud=False,
+                visibility_state={'mode': 'whitelist', 'allowed': set(), 'blocked': set()})
+        finally:
+            ar.decode_content = orig
+            conn.close()
+        self.assertEqual(hidden['total_msgs'], 1)
+        self.assertEqual(hidden['top_contacts'], [('示例群', 1)])
+        self.assertEqual(hidden['top_group_chats'], [('示例群', 1)])
+        self.assertEqual(only_peer['total_msgs'], 7)
+        self.assertEqual(only_peer['top_group_chats'], [])
+        self.assertEqual(none['total_msgs'], 0)
+
     def test_rust_wordcloud_optional_parity(self):
         import rust_core
         if not rust_core.available():

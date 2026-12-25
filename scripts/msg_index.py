@@ -463,12 +463,14 @@ def build(config, progress=None, force: bool = False) -> dict:
 
 
 def query(config, terms, since_epoch=None, until_epoch=None, limit=50, all_words=False,
-          sort_by: str = 'time') -> list[dict]:
+          sort_by: str = 'time', allowed_talkers=None) -> list[dict]:
     """在补充索引里用 FTS5 查；索引不存在/过期或没有可检索 token 时返回空表（调用方回退）。"""
     st = status(config)
     if not st.get('built') or st.get('stale'):
         return []
     if not terms:
+        return []
+    if allowed_talkers is not None and len(allowed_talkers) == 0:
         return []
     conn = sqlite3.connect(st['path'])
     try:
@@ -484,6 +486,9 @@ def query(config, terms, since_epoch=None, until_epoch=None, limit=50, all_words
             if until_epoch:
                 sql += ' AND m.create_time <= ?'
                 params.append(int(until_epoch))
+            if allowed_talkers is not None:
+                sql += ' AND m.talker IN (%s)' % ','.join(['?'] * len(allowed_talkers))
+                params.extend(sorted(allowed_talkers))
             sql += ' ORDER BY ' + ('bm25(messages_fts) ASC' if sort_by == 'relevance' else 'm.create_time DESC')
             sql += ' LIMIT ?'
             params.append(int(limit))
@@ -499,6 +504,9 @@ def query(config, terms, since_epoch=None, until_epoch=None, limit=50, all_words
         if until_epoch:
             sql += ' AND create_time <= ?'
             params.append(int(until_epoch))
+        if allowed_talkers is not None:
+            sql += ' AND talker IN (%s)' % ','.join(['?'] * len(allowed_talkers))
+            params.extend(sorted(allowed_talkers))
         sql += ' ORDER BY create_time DESC LIMIT ?'
         params.append(int(limit))
         fetched = conn.execute(sql, params).fetchall()

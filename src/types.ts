@@ -132,6 +132,7 @@ export interface DbKeyResult {
 export type DataVersion = '3.x' | '4.x'
 
 export interface ConfigData {
+  readVisibility?: string
   dbPath?: string
   wxid?: string
   decryptKey?: string

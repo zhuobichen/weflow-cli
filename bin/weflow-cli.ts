@@ -1331,12 +1331,17 @@ const configurableKeys = [
   'wechatMediaDownload',
   'emoticonSeed',
   'keyProviders',
+  'readVisibility',
 ] as const
 
 function setConfigValue(key: string, value: string, quiet = false): void {
   if (!configurableKeys.includes(key as typeof configurableKeys[number])) {
     console.log(chalk.red(`无效的配置项: ${key}`))
     console.log(chalk.gray(`可用: ${configurableKeys.join(', ')}`))
+    process.exit(1)
+  }
+  if (key === 'readVisibility' && !['off', 'blacklist', 'whitelist'].includes(value)) {
+    console.log(chalk.red(`无效的 readVisibility: ${value}（可用: off, blacklist, whitelist）`))
     process.exit(1)
   }
   const configValue = key === 'dailySourceCategories' && value.startsWith('base64:')
@@ -1394,6 +1399,7 @@ configCmd
           momentsConfigured: !!configService.get('snsDbPath') && !!configService.get('snsKey'),
           favoritesConfigured: !!configService.get('favDbPath') && (!!configService.get('favKey') || !!configService.get('favPassphrase')),
         },
+        readVisibility: configService.get('readVisibility') || 'off',
         ai: {
           engine: configService.get('aiEngine') || 'deepseek',
           configured: ['ollama', 'lmstudio'].includes(String(configService.get('aiEngine') || 'deepseek')) || !!resolveAiKey(),

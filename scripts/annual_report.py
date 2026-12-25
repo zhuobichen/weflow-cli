@@ -26,6 +26,7 @@ except ImportError:
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _utils import load_config, decrypt_lock, parse_frontmatter, call_deepseek
+import visibility as visibility_mod
 from nt_common import decode_content, connect_readonly
 from _cli import emit  # 方向 4：统一信封
 
@@ -269,7 +270,8 @@ def _reply_bucket(values):
 
 def collect_chat_stats_multi(conns, year, name_map, self_id=None, *, tz=TZ,
                              start_ts=None, end_ts=None, chat_filter=None, top=15,
-                             self_ids=None, word_cloud=True, ad_filter=True):
+                             self_ids=None, word_cloud=True, ad_filter=True,
+                             visibility_state=None):
     """跨全部分片聚合统计（升级版：保留旧字段，补收发/逐日/完整性所需维度）。
 
     只统计能解出非空正文的消息（与旧口径一致）；role 由 Name2Id 的 self_id 判断。
@@ -373,6 +375,8 @@ def collect_chat_stats_multi(conns, year, name_map, self_id=None, *, tz=TZ,
             rows.sort(key=lambda r: int(r[0] or 0))
             is_group = '@chatroom' in str(talker)
             if not _is_chat_session(talker, name):
+                continue
+            if visibility_state is not None and not visibility_mod.is_visible(talker, visibility_state):
                 continue
             if is_group and not chat_filter and ad_filter:
                 # 自动屏蔽广告群：群名命中广告词且内容促销占比高，或内容高度促销。
@@ -1582,6 +1586,7 @@ def main():
 
     year = args.year
     config = load_config() or {}
+    visibility_state = visibility_mod.load_state(config)
     # 年度报告默认纯本地：只有显式 --api-key 或进程环境 DEEPSEEK_API_KEY 才调用云端总结。
     # 不再从配置文件自动取 key（避免“只是生成报告”却把联系人/统计发给云端）。
     api_key = args.api_key or os.environ.get('DEEPSEEK_API_KEY', '')
@@ -1646,7 +1651,7 @@ def main():
                     conns, year, name_map, tz=tz,
                     start_ts=start_ts, end_ts=end_ts, chat_filter=args.chat,
                     top=args.top, self_ids=self_ids, word_cloud=not args.no_word_cloud,
-                    ad_filter=not args.no_ad_filter)
+                    ad_filter=not args.no_ad_filter, visibility_state=visibility_state)
                 stats.update(chat_stats)
                 note(f'  ✓ 聊天数据: {chat_stats["total_msgs"]:,} 条消息')
                 if not args.chat:
