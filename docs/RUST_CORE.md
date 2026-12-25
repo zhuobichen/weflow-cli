@@ -21,7 +21,7 @@ Python 2.199s → Rust 0.246s 中位数（**8.95×**；词云阶段 10.83×，�
 4 个 sha256 与全词表 25,747 词逐项 0 差异（生产版带同一套 ASCII shim + `c++`/`c#` 例外）。
 接入后本机 3 对交替实测（同一实时数据，`--format json --skip-ai`）年度墙钟中位
 **7.04s → 5.78s**（约省 1.26s / 18%，加速 1.22×；单次曾 8.81s → 6.46s）；
-`word_cloud` 24 项（词/计数/权重）与 Python 路径逐项相等（同一数据下）。整篇报告受 58k 文章 IO 限制，端到端约 1.2×；单独的文本/词云统计入口收益接近 9–11×。
+同一数据下 `word_cloud` 的集合/计数与 Python 路径一致；Rust 并列词按字典序、Python 按首次出现，**并列词的顺序可能不同**（本机 2026 实测 Top24 顺序也一致）。整篇报告受 58k 文章 IO 限制，端到端约 1.2×；单独的文本/词云统计入口收益接近 9–11×。
 
 ## 构建与使用
 
@@ -38,7 +38,8 @@ Python 自动查找顺序：
 1. 环境变量 `WEFLOW_CORE_BIN`（或 `WEFLOW_RUST_CORE`）
 2. `rust/weflow-core/target/release/weflow-core(.exe)`（仓库内构建）
 3. `~/.weflow-cli/bin/weflow-core(.exe)`
-4. PATH 上的 `weflow-core`
+
+刻意不从 PATH 搜索同名程序（避免 PATH 劫持后经 stdin 接收聊天文本）。
 
 Rust 词典来自当前 Python 环境的 `jieba` 包 `dict.txt`（保证与 Python 分词一致）；
 `jieba` 未安装或无二进制时自动回退现有 Python `jieba` / `bigram-fallback`。
@@ -49,8 +50,11 @@ Rust 词典来自当前 Python 环境的 `jieba` 包 `dict.txt`（保证与 Pyth
 - 本次只重写**词云**；DB 读取、FTS 建索引、导出、取钥仍走原路径。
 - 不联网；文本只经 stdin 进入本机子进程，不写 argv/env/log；规则（停用词、噪声、排除联系人名、
   URL/strip 正则）由 Python 传入，避免两份规则漂移。
-- 测试：`test/annual_report_test.py::test_rust_wordcloud_optional_parity`（无二进制则 skip）；
-  Rust 输出与 Python `word_cloud` 在本地真实数据上逐项一致。
+- 测试：`test/annual_report_test.py::test_rust_wordcloud_optional_parity`（无二进制则 skip），
+  逐词比较 Rust 与 Python `_python_word_counts`（含大写 URL、`3.5`/`5%`/`c++`/`c#`/`foo_bar`）；
+  本地真实数据 24 项集合/计数一致。
+- 许可：`jieba-rs`/`regex`/`serde_json` 为 MIT/Apache-2.0，`dict.txt` 来自 Python `jieba`（MIT）；
+  二进制不随 npm 包分发；未来若随包分发需附第三方许可。
 - 下一个 Rust 候选是 `msg_index.py` 的 `tokenize` + `extract_text`（全量建索引 11.4s 中约 6s 为纯 Python）；
   但在那之前，非语言优化优先级更高：去掉重复 `getSessions` 探测、消息表 `create_time` 索引、
   文章元数据缓存/索引、FTS 批量写入。

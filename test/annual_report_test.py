@@ -225,7 +225,11 @@ class AnnualStatsTests(unittest.TestCase):
         import rust_core
         if not rust_core.available():
             self.skipTest('rust core not built')
-        texts = ['alpha beta alpha', 'alpha beta c++ c# foo_bar 123']
+        import jieba
+        texts = [
+            'alpha beta alpha HTTPS://EXAMPLE.COM/Path WWW.FOO.COM',
+            'alpha beta c++ c# foo_bar 3.5 5% v2.0 价格',
+        ]
         res = rust_core.compute_word_cloud(
             texts, stopwords=ar._WORD_STOPWORDS, noise=ar._WORD_NOISE,
             excluded={'beta'}, url_pattern=ar._URL_RE.pattern,
@@ -234,7 +238,13 @@ class AnnualStatsTests(unittest.TestCase):
         words = {row['word']: row['count'] for row in res['words']}
         self.assertNotIn('beta', words)
         self.assertEqual(words.get('alpha'), 3)
+        # M1: uppercase URL/domain must not leak into tokens
+        for leaked in ('example', 'com', 'path', 'www'):
+            self.assertNotIn(leaked, words)
+        # M2: mixed punctuation/number tokens must match Python fullmatch
         self.assertEqual(res['engine'], 'jieba-rs')
+        reference = dict(ar._python_word_counts(texts, jieba, {'beta'}))
+        self.assertEqual(words, reference, 'Rust word cloud must match Python tokenization')
 
     def test_auto_excludes_ad_group(self):
         conn = sqlite3.connect(':memory:')

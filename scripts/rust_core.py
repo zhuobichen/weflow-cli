@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 from pathlib import Path
 
@@ -28,9 +27,6 @@ def find_core_bin():
         Path.home() / '.weflow-cli' / 'bin' / 'weflow-core.exe',
         Path.home() / '.weflow-cli' / 'bin' / 'weflow-core',
     ])
-    which = shutil.which('weflow-core')
-    if which:
-        candidates.append(Path(which))
     for path in candidates:
         try:
             if path.is_file():

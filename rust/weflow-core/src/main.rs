@@ -17,7 +17,7 @@ use std::io::{BufReader, Read};
 use std::time::Instant;
 
 use jieba_rs::Jieba;
-use regex::Regex;
+use regex::RegexBuilder;
 use serde_json::{json, Value};
 
 fn strings(value: &Value, key: &str) -> HashSet<String> {
@@ -75,14 +75,11 @@ fn main() {
         .unwrap_or(64)
         .clamp(1, 512) as usize;
 
-    let url_re = match Regex::new(url_pattern) {
+    // Python `_URL_RE` is compiled with re.I; keep the same case-insensitive
+    // behavior so HTTPS://EXAMPLE.COM and WWW.FOO.COM are stripped too.
+    let url_re = match RegexBuilder::new(url_pattern).case_insensitive(true).build() {
         Ok(r) => r,
         Err(e) => fail(&format!("invalid url regex: {e}")),
-    };
-    // `[\W_]+` is Unicode-aware in both Python re and Rust regex by default.
-    let nonword_re = match Regex::new(r"[\W_]+") {
-        Ok(r) => r,
-        Err(e) => fail(&format!("nonword regex: {e}")),
     };
     let stop = strings(&req, "stopwords");
     let noise = strings(&req, "noise");
@@ -119,7 +116,10 @@ fn main() {
             if is_all_digits(&tok) {
                 return;
             }
-            if nonword_re.is_match(&tok) {
+            // Python uses re.fullmatch(r"[\W_]+", tok): only drop a token when
+            // the whole token is non-alphanumeric/punctuation. is_match() here
+            // would wrongly drop 3.5 / 5% / c++ / foo_bar.
+            if tok.chars().all(|c| !c.is_alphanumeric()) {
                 return;
             }
             *counts.entry(tok).or_insert(0) += 1;
