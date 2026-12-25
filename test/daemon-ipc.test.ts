@@ -16,6 +16,7 @@ import {
   daemonStatus,
   ensureDaemon,
   readDaemonState,
+  resolveDaemonPython,
   stopDaemon,
   tryDaemonRun,
   warmupForMcp,
@@ -119,4 +120,49 @@ test('daemon：状态文件版本失配 / 禁用 / tryDaemonRun 的边界', asyn
   } finally {
     rmSync(base, { recursive: true, force: true })
   }
+})
+
+test('resolveDaemonPython：Windows 下优先选用同目录 pythonw.exe 避免 detached 弹黑框', () => {
+  const existing = new Set([
+    'E:\\venv\\Scripts\\pythonw.exe',
+    'C:/Python312/pythonw.exe',
+  ])
+  const exists = (p: string) => existing.has(p)
+
+  // Windows 路径命中同目录 pythonw.exe
+  assert.equal(
+    resolveDaemonPython('E:\\venv\\Scripts\\python.exe', 'win32', exists),
+    'E:\\venv\\Scripts\\pythonw.exe',
+  )
+  assert.equal(
+    resolveDaemonPython('E:\\venv\\Scripts\\PYTHON.EXE', 'win32', exists),
+    'E:\\venv\\Scripts\\pythonw.exe',
+  )
+  assert.equal(
+    resolveDaemonPython('C:/Python312/python3.12.exe', 'win32', exists),
+    'C:/Python312/pythonw.exe',
+  )
+
+  // 同目录缺少 pythonw.exe 时原样回退
+  assert.equal(
+    resolveDaemonPython('D:\\no-pythonw\\python.exe', 'win32', exists),
+    'D:\\no-pythonw\\python.exe',
+  )
+
+  // 已是 pythonw.exe 或裸命令名时保持不变
+  assert.equal(
+    resolveDaemonPython('E:\\venv\\Scripts\\pythonw.exe', 'win32', exists),
+    'E:\\venv\\Scripts\\pythonw.exe',
+  )
+  assert.equal(resolveDaemonPython('python', 'win32', exists), 'python')
+
+  // 非 Windows 平台始终原样返回
+  assert.equal(
+    resolveDaemonPython('/usr/bin/python3', 'linux', () => true),
+    '/usr/bin/python3',
+  )
+  assert.equal(
+    resolveDaemonPython('/opt/venv/bin/python', 'darwin', () => true),
+    '/opt/venv/bin/python',
+  )
 })

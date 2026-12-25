@@ -91,6 +91,26 @@ function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms))
 }
 
+/**
+ * 解析用于后台 detached 启动的 Python 解释器。
+ * Windows 下 `detached: true` 启动控制台子系统的 `python.exe`（尤其是 venv 启动器会再拉起基解释器）时，
+ * 即使传 `windowsHide: true`，系统仍可能分配并弹出可见控制台窗口；
+ * daemon 的 stdio 为 ignore、不需要控制台，优先使用同目录 GUI 子系统的 `pythonw.exe` 可避免弹框。
+ */
+export function resolveDaemonPython(
+  pythonCmd: string,
+  platform: NodeJS.Platform = process.platform,
+  exists: (p: string) => boolean = existsSync,
+): string {
+  if (platform !== 'win32') return pythonCmd
+  const trimmed = pythonCmd.trim()
+  if (!trimmed) return pythonCmd
+  const match = /^(.*[/\\])python(?:3(?:\.\d+)?)?(?:\.exe)?$/i.exec(trimmed)
+  if (!match) return pythonCmd
+  const candidate = `${match[1]}pythonw.exe`
+  return exists(candidate) ? candidate : pythonCmd
+}
+
 /** 发一个请求；无论成功/失败/超时/断开都只 settle 一次。 */
 export function daemonSocketRequest<T = any>(
   state: DaemonState,
@@ -182,7 +202,7 @@ export async function ensureDaemon(
   let spawnError = ''
   try {
     const script = join(resolvePackageRoot(import.meta.url), 'scripts', 'daemon_server.py')
-    const child = spawn(getPythonCommand(), [script], {
+    const child = spawn(resolveDaemonPython(getPythonCommand()), [script], {
       detached: true,
       stdio: 'ignore',
       windowsHide: true,

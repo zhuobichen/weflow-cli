@@ -334,7 +334,8 @@ def main() -> int:
             pass
         _cleanup_files(os.getpid())
     if error:
-        sys.stderr.write('daemon error: %s\n' % error[:300])
+        if sys.stderr is not None:
+            sys.stderr.write('daemon error: %s\n' % error[:300])
         return 1
     return 0
 
