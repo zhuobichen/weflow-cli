@@ -27,6 +27,7 @@ except ImportError:
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _utils import load_config, decrypt_lock, parse_frontmatter, call_deepseek
 import visibility as visibility_mod
+import article_meta_cache
 from nt_common import decode_content, connect_readonly
 from _cli import emit  # 方向 4：统一信封
 
@@ -711,38 +712,35 @@ def collect_article_stats(year, start_ts=None, end_ts=None, tz=TZ):
             'monthly_count': monthly_count, 'monthly_topic': {}, 'topic_totals': {},
             'total_articles': 0, 'top_sources': [], 'top_tags': [], 'active_months': 0,
         }
-    for date_dir in biz_dir.iterdir():
-        if not date_dir.is_dir():
-            continue
-        try:
-            d = datetime.strptime(date_dir.name, '%Y-%m-%d')
-            date_ts = int(d.replace(tzinfo=tz).timestamp())
-            if not (start_ts <= date_ts < end_ts):
-                continue
-        except:
-            continue
 
-        month_idx = d.month - 1
-        for topic_dir in date_dir.iterdir():
-            if not topic_dir.is_dir() or topic_dir.name.startswith('.'):
-                continue
-            topic = topic_dir.name
-            for md_file in topic_dir.glob('*.md'):
-                if md_file.name == 'README.md' or md_file.name.startswith('.'):
-                    continue
-                try:
-                    content = md_file.read_text(encoding='utf-8')
-                    meta, _ = parse_frontmatter(content)
-                except:
-                    continue
-                total_articles += 1
-                monthly_count[month_idx] += 1
-                monthly_topic[month_idx][topic] += 1
-                if meta.get('source'):
-                    all_sources[meta['source']] += 1
-                if meta.get('tags'):
-                    for tag in meta['tags']:
-                        all_tags[tag] += 1
+    def _in_range(date_str):
+        try:
+            d = datetime.strptime(date_str, '%Y-%m-%d')
+        except Exception:
+            return False
+        date_ts = int(d.replace(tzinfo=tz).timestamp())
+        return start_ts <= date_ts < end_ts
+
+    # 元数据缓存：只存 frontmatter 的 source/tags（不存正文）；未选中的年份目录不读也不 stat。
+    try:
+        entries = article_meta_cache.collect_article_metadata(biz_dir, date_filter=_in_range)
+    except Exception:
+        entries = []
+    for item in entries:
+        try:
+            month_idx = datetime.strptime(item['date'], '%Y-%m-%d').month - 1
+        except Exception:
+            continue
+        total_articles += 1
+        monthly_count[month_idx] += 1
+        monthly_topic[month_idx][item['topic']] += 1
+        source = item.get('source')
+        if source:
+            all_sources[source] += 1
+        tags = item.get('tags')
+        if tags:
+            for tag in tags:
+                all_tags[tag] += 1
 
     # Aggregate topic totals across months
     topic_totals = defaultdict(int)

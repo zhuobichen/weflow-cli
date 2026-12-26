@@ -6929,6 +6929,42 @@ ad-hoc 重签；只在 4.2.1 + Ventura(x86_64) 验证过。
 旧值不是合法 JSON 时退回只用新值（一条坏 JSON 不能把功能堵死）、新值为空时不动旧值。
 三处写入（`applyScannedKeys`、`dbkey --scan-macos --save`、`dbkey --scan --json --save`）统一走它。
 
+## D-255 关键词回退扫描：只读前 5000 字符 + lower 一次（2026-12-26）
+
+**背景**：语义索引不可用/embedding 失败时，`semantic_search.keyword_search` 会扫 `biz-daily` 数万个 `.md`；热路径基线 6.2–7.3s（`read_text` 4.4s + rglob/sorted 1.1s + `lower`/`count` 约 1.5s）。原实现 `read_text()` 读完整文件再 `[:5000]`，且每个关键词都重复 `content.lower()`。
+
+**决定**：保留既有筛选/排序/计分语义，只做三处等价优化：`README.md` 在读之前跳过；用 `open().read(5000)` 只取前 5000 字符（超过部分本来也不参与计分/url 判断/摘要）；`lower()` 只算一次，多个关键词共享。未做：并行读、FTS 索引化、正文前缀缓存。
+
+**理由**：这三处不改变任何结果（`semantic_rerank` 产物过滤/真文章、`knowledge_line_scope` 分线测试通过），但直接减少读取字节与重复解码；改动局限在回退路径。
+
+**实测**：本机热调用（同一关键词组）约 6.3s → 5.2–5.5s（两次，受 IO/Defender 波动）；冷首扫仍取决于文件系统。未使用 article 元数据缓存，因为关键词可能命中正文而非 frontmatter。
+
+**试过但没用**：`ThreadPoolExecutor` 8 线程并发读这 5 万+ 小文件并计分，本机实测 6.7–6.9s，反而比顺序扫描（4.6–5.5s）更慢——小文件读取 + `lower()/count()` 的 GIL/CPU 争用与 Defender 干扰抵消了 IO 并行；已回退，未保留 `WEFLOW_KEYWORD_WORKERS` 开关。后续若再试，应改成本地正文字典/FTS 或 Rust 侧处理，而不是线程池。
+
+## D-254 补充 FTS 索引批量写入（2026-12-26）
+
+**背景**：热路径基线里补充索引全量重建 11.4–14.0s（约 10.4 万行 / 101MB），其中 SQLite 写入 3.77s（33%）；`msg_index._scan_shard` 逐行两次 `execute`（`messages` + `messages_fts`），10 万行约 20 万次 Python→SQLite 调用。tokenize/extract_text 的纯 Python 开销（约 6s）是另一块（Rust 化候选，未做）。
+
+**决定**：`_scan_shard` 改为每 500 行一批：显式分配 `messages.id`（从 `max(sqlite_sequence, MAX(id)) + 1` 起，增量路径删旧分片行后不会撞余下分片），同一批 `executemany` 写 `messages` 与 `messages_fts(rowid, tokens)`；返回下一个可用 id 给分片循环；FTS rowid 与 messages.id 仍一一对应。表结构/查询/增量去重语义不变。
+
+**理由**：主要成本是逐行 API 调用而不是 SQLite 本身；显式 id 是为让两条表共享同一批 rowid，避免 `lastrowid` 逐行查询。ID 只增不复用，避免与未重建分片冲突。
+
+**实测**：本机全量重建从基线 11.4–14.0s 降到约 5.5–5.8s（两次独立重建；数据/磁盘状态有波动，期间行数略增），第二次同索引直接 skipped 约 4ms；`search_index_test`/`msg_index_test` 16 项通过（含增量、删除、版本重建）。
+
+**试过但暂不采用（Rust tokenizer）**：给 `weflow-core` 加了 `tokenize` 子命令（只迁 tokenize、extract_text/decode 留 Python，批量 2000/20000/50000 行，`WEFLOW_RUST_TOKENIZE=0` 对照）。本机全量重建：2000 行/批 5.54s vs Python 5.41s（进程启动+JSON 开销抵消）；20000 行/批 4.50s vs 5.29s；50000 行/批 4.47–4.91s vs 5.29s。收益约 0.5–0.8s（10–15%），但要新增 sidecar 子命令、大批 JSON 内存（5 万行批）与二进制版本耦合；决定回退代码、不保留该模式。后续若再迁，应做持久进程/流式协议或等收益更大时再做。
+
+未做：tokenize/extract_text Rust 化（见上试算）、FTS 写入之外的分片扫描并行。
+
+## D-253 年度报告文章统计加 frontmatter 元数据缓存（2026-12-26）
+
+**背景**：热路径基线（`_tools/swarm-profile`）里 `annual_report.collect_article_stats` 占热运行约 49%（中位 4.48s），冷态可达 54.8s（93%）；它只需要每篇文章的 `source`/`tags`/日期/主题，却每次读 `biz-daily` 下数万个 `.md`（约 410MB）再解析 frontmatter。`semantic_search.keyword_search` 也扫这些文件，但它按关键词给**正文**计分，仅靠元数据缓存无法替代（未纳入本次）。
+
+**决定**：新增 `scripts/article_meta_cache.py`：把 `biz-daily/<date>/<topic>/*.md` 的元数据（`rel`、`date`、`topic`、`source`、`tags`、`mtime_ns`、`size`、`ok`）落到 `output/.cache/article-meta-v1.json`；下次按 `mtime_ns + size` 命中就不读正文，改/删自动失效；只扫 `date_filter` 选中的日期目录（未选日期不 stat、不读，其缓存保留）；`WEFLOW_ARTICLE_CACHE=0` 可关闭；缓存损坏/不可写时静默回退全量扫描；原子写入、不存正文。`annual_report.collect_article_stats` 改为消费该元数据，输出字段与口径不变。
+
+**理由**：年度报告只做元数据聚合，缓存的是同一份 frontmatter 提取结果；不引入新命令/新数据源，也不改变统计语义。做成「路径 + mtime_ns + size」的按文件失效，而不是目录级粗缓存，避免"改了文章没更新"的静默旧数据。
+
+**Consequences**：本机实测 2026 年报的 `collect_article_stats`：初版全文 `read_text` 构建缓存约 41s（冷 IO，写入 ~15MB），之后热调用约 1.5s（优化前中位 4.48s），`total_articles` 等结果一致。**后续同一缓存内的冷构建优化**：`_parse_meta` 先只读开头 4KB（`FRONTMATTER_HEAD_CHARS`）；仅当内容以 `---` 开头且 4KB 内没有结束 `---` 时才回退读全文，因此长 frontmatter 仍与全文解析一致。2026 冷构建从约 41s 降到约 5.6s，热仍约 1.5s，统计结果一致；测试补了长 frontmatter 回退与短 frontmatter 忽略正文两条。缓存是本地派生文件，不含正文；测试 `test/article_meta_cache_test.py` 钉住命中不读、改/删失效、日期过滤保留缓存、损坏回退、环境变量关闭、年报结果一致。未做：关键词回退的正文扫描缓存/FTS、跨机器共享缓存。
+
 ## D-252 复用 connect 探针的会话列表，去掉首查的重复 Python spawn（2026-12-26）
 
 **背景**：热路径基线（`_tools/swarm-profile`）显示 `sessions` CLI 中位 2.01s / 2 次 Python spawn，直接 `nt_decrypt.py sessions` 0.59s；`messages <昵称>` 3 次 spawn。根因是 `ChatService.connect4x()` 先用 `ntCore.getSessions()` 验证连通性，随后 `listSessions`/`listSessionsDetailed` 又调一次同一命令。

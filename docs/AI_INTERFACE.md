@@ -65,7 +65,7 @@ weflow-cli send <session-id> <message> --dry-run --json
 weflow-cli send <session-id> <message> --yes --json
 ```
 
-The preview contains message content and local identifiers, so it must remain local. This command cannot initiate a personal-account message or send into an ordinary personal WeChat group.
+The preview contains message content and local identifiers, so it must remain local. `<session-id>` is a local talker/wxid or an established iLink Bot conversation ID (`xxx@im.wechat`); the Bot target needs `login-wechat` plus an inbound message for `context_token`, and the target must be in `whitelist` and not in `blacklist` (empty whitelist = deny all). This command cannot initiate a personal-account message or send into an ordinary personal WeChat group; MCP and assistant tools have no send tool.
 Image and file previews contain only the base file name and byte size, not the full local path. The selected media must be a readable, non-empty regular file, and `--image` cannot be combined with `--file`.
 
 Starting the assistant may create a background process, handle incoming Bot-channel messages, and consume AI quota. Agents must use `assistant start --dry-run --json` before a user-approved `assistant start --yes --json`. Stopping follows the same protocol. Status remains read-only through `assistant status --json`.

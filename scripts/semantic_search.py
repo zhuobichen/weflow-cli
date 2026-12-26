@@ -870,13 +870,21 @@ def keyword_search(query: str, top_k: int = 10, root=None, line: str = 'all'):
             #
             # 判据用内容：真文章的 frontmatter 里一定有 url。
             # `quality_eval.read_article` 用的是同一条。
+            #
+            # 性能：这条回退路径要在 5 万+ 个小文件上找关键词（热路径基线 6–7s）。
+            # 原实现 read_text() 读完整文件再 [:5000]，且每个关键词都重复 content.lower()。
+            # 只读前 5000 字符 + lower 一次，语义不变（超过 5000 字符的部分本来也不参与）。
+            if md_file.name == 'README.md':
+                continue
             try:
-                content = md_file.read_text(encoding='utf-8')[:5000]
+                with md_file.open('r', encoding='utf-8') as fh:
+                    content = fh.read(5000)
             except OSError:
                 continue
             if not re.search(r'^url:\s*\S', content[:800], re.M):
                 continue
-            score = sum(content.lower().count(kw) for kw in keywords)
+            lower = content.lower()
+            score = sum(lower.count(kw) for kw in keywords)
             if score > 0:
                 title = content.split('\n')[0].lstrip('# ').strip() if content.startswith('#') else md_file.stem
                 results.append({

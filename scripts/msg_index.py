@@ -287,9 +287,33 @@ def _table_to_talker(config, nd, conns) -> dict:
     return table_to_talker
 
 
-def _scan_shard(shard, table_to_talker, out, shard_name, stats, progress=None) -> None:
+# 批量写入大小：逐行 execute 时两条 INSERT/行（messages + FTS）在 10 万行上会产生 20 万次
+# Python→SQLite 调用；FTS 全量重建 11–14s 里写入约占 33%。攒批后 executemany 显著减少调用。
+_SCAN_BATCH = 500
+
+
+def _scan_shard(shard, table_to_talker, out, shard_name, stats, progress=None, next_id=1) -> int:
+    """扫描一个分片并批量写入；显式分配 messages.id，FTS rowid 与之一一对应。
+
+    返回下一个可用 rowid。显式 id 让 messages 与 FTS 可以在同一个批次里 executemany，
+    不再需要逐行 `cur.lastrowid`；调用方从 sqlite_sequence / MAX(id) 之后开始分配，
+    增量重建不会撞已有行。
+    """
     tables = [r[0] for r in shard.execute(
         "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'Msg%'").fetchall()]
+    msg_batch: list[tuple] = []
+    fts_batch: list[tuple] = []
+
+    def flush() -> None:
+        if not msg_batch:
+            return
+        out.executemany(
+            'INSERT INTO messages (id, shard, talker, local_id, create_time, kind, text, has_text) '
+            'VALUES (?,?,?,?,?,?,?,?)', msg_batch)
+        out.executemany('INSERT INTO messages_fts(rowid, tokens) VALUES (?, ?)', fts_batch)
+        msg_batch.clear()
+        fts_batch.clear()
+
     for table in tables:
         try:
             rows = shard.execute(
@@ -306,14 +330,17 @@ def _scan_shard(shard, table_to_talker, out, shard_name, stats, progress=None) -
             else:
                 lookup, has_text = kind, 0
                 stats['blank'] += 1
-            cur = out.execute(
-                'INSERT INTO messages (shard, talker, local_id, create_time, kind, text, has_text) '
-                'VALUES (?,?,?,?,?,?,?)',
-                (shard_name, talker, int(local_id or 0), int(create_time or 0), kind, lookup, has_text))
-            out.execute('INSERT INTO messages_fts(rowid, tokens) VALUES (?, ?)',
-                        (cur.lastrowid, tokens_text(lookup)))
-            if progress and stats['total'] % 5000 == 0:
-                progress('  已扫描 %d 条…' % stats['total'])
+            row_id = next_id
+            next_id += 1
+            msg_batch.append((row_id, shard_name, talker, int(local_id or 0),
+                              int(create_time or 0), kind, lookup, has_text))
+            fts_batch.append((row_id, tokens_text(lookup)))
+            if len(msg_batch) >= _SCAN_BATCH:
+                flush()
+                if progress and stats['total'] % 5000 < _SCAN_BATCH:
+                    progress('  已扫描 %d 条…' % stats['total'])
+    flush()
+    return next_id
 
 
 def build(config, progress=None, force: bool = False) -> dict:
@@ -367,6 +394,18 @@ def build(config, progress=None, force: bool = False) -> dict:
             existing: dict[str, str] = {}
         else:
             existing = {r[0]: r[1] for r in out.execute('SELECT shard, signature FROM shards').fetchall()}
+        # 增量路径会先删旧分片行；新行 id 必须从 sqlite_sequence / MAX(id) 之后继续，
+        # 避免与仍保留的其他分片撞 id（显式 id 批量写入的前提）。
+        try:
+            seq_row = out.execute("SELECT seq FROM sqlite_sequence WHERE name='messages'").fetchone()
+        except Exception:
+            seq_row = None
+        try:
+            max_row = out.execute('SELECT COALESCE(MAX(id), 0) FROM messages').fetchone()
+        except Exception:
+            max_row = None
+        next_id = max(int(seq_row[0] or 0) if seq_row else 0,
+                      int(max_row[0] or 0) if max_row else 0) + 1
         for shard_path, shard_conn in pairs:
             name = os.path.basename(shard_path)
             signature = _shard_signature(shard_path)
@@ -379,7 +418,8 @@ def build(config, progress=None, force: bool = False) -> dict:
                     out.executemany('DELETE FROM messages_fts WHERE rowid=?', [(i,) for i in old_ids])
                     out.execute('DELETE FROM messages WHERE shard=?', (name,))
             before_total = stats['total']
-            _scan_shard(shard_conn, table_to_talker, out, name, stats, progress)
+            next_id = _scan_shard(shard_conn, table_to_talker, out, name, stats, progress,
+                                  next_id=next_id)
             shard_rows = stats['total'] - before_total
             out.execute(
                 'INSERT INTO shards (shard, signature, rows, indexed, updated_at) VALUES (?,?,?,?,?) '
