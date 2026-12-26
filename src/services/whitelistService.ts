@@ -1,6 +1,6 @@
 /**
  * 白名单/黑名单服务 — 控制消息收发权限。
- * - 白名单: 允许收发的 wxid 列表
+ * - 白名单: 允许收发的会话 ID 列表（本地 wxid，或 Bot 通道的 `xxx@im.wechat`）
  * - 黑名单: 绝对禁止收发的 wxid 列表 (优先级高于白名单)
  * - 审计日志: 记录每次发送尝试, 便于事后追溯
  */
@@ -8,7 +8,7 @@ import { join } from 'path'
 import { homedir } from 'os'
 import { appendFileSync, mkdirSync, existsSync, readFileSync, statSync } from 'fs'
 import { configService, type ListEntry } from './configService.js'
-import { resolveTalker } from '../utils/talkerUtils.js'
+import { isBotChannelUserId, resolveTalker } from '../utils/talkerUtils.js'
 
 const AUDIT_DIR = join(homedir(), '.weflow-cli')
 const AUDIT_FILE = join(AUDIT_DIR, 'audit-send.log')
@@ -79,8 +79,10 @@ export class WhitelistService {
     let displayName: string | undefined
 
     // 已知格式直接使用，否则通过 resolveTalker 解析
-    if (target.startsWith('wxid_') || target.includes('@chatroom') || target.includes('@openim')) {
+    if (target.startsWith('wxid_') || target.includes('@chatroom') || target.includes('@openim')
+        || isBotChannelUserId(target)) {
       wxid = target
+      if (isBotChannelUserId(target)) displayName = target
     } else {
       try {
         wxid = await resolveTalker(target)

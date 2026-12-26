@@ -1,6 +1,7 @@
 /**
  * Talker (wxid) resolution utilities.
- * Supports: wxid / @chatroom / @openim / nickname / remark / index
+ * Supports: wxid / @chatroom / @openim / iLink Bot conversation ID
+ * (`xxx@im.wechat`) / nickname / remark / index
  */
 import inquirer from 'inquirer'
 import { chatService } from '../services/chatService.js'
@@ -17,9 +18,21 @@ export interface ResolveTalkerOptions {
   interactive?: boolean
 }
 
+/**
+ * iLink/ClawBot 的会话 ID（入站消息 `from_user_id`，形如 `xxx@im.wechat`）。
+ *
+ * 它和本地微信库的 `wxid` 是两套身份：`send`/`listen` 的 Bot 通道按这个 ID 存取
+ * `context_token`，而白名单历史上只认本地 `wxid`。`send` 要发到已建立的 Bot 会话，
+ * 必须把这类 ID 当作显式 talker 放过去（见 DECISIONS 的 Bot 会话发送决策），不去本地会话里找。
+ */
+export function isBotChannelUserId(input: string): boolean {
+  return /@im\.wechat$/i.test(String(input || '').trim())
+}
+
 export async function resolveTalker(input: string, options: ResolveTalkerOptions = {}): Promise<string> {
   // 1. 已知格式直接返回
-  if (input.startsWith('wxid_') || input.includes('@chatroom') || input.includes('@openim')) {
+  if (input.startsWith('wxid_') || input.includes('@chatroom') || input.includes('@openim')
+      || isBotChannelUserId(input)) {
     return input
   }
 

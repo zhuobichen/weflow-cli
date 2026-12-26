@@ -73,6 +73,8 @@ The assistant only recognizes a group when the upstream Bot payload explicitly i
 
 The current `send` implementation uses the official OC/iLink Bot channel. It may only send into a previously established Bot conversation with a valid context token. It is not a facility for operating the user's personal WeChat account, initiating a message to a personal contact, or posting into an ordinary personal WeChat group.
 
+**Update (D-251):** The target must be the iLink conversation ID (`xxx@im.wechat`); `resolveTalker` and `whitelist` now accept that explicit ID so `send` can reach the established Bot conversation. Local `wxid` is still used for local reading, not for the Bot transport.
+
 **Reason:** Local contact lookup and the Bot transport are separate systems. Resolving a local contact ID does not grant the Bot channel permission or protocol context to message that contact. Presenting the command as generic personal-WeChat sending would be misleading and could lead users to assume unsupported access exists.
 
 **Consequences:** Future messaging work must retain this boundary in command names, help text, and diagnostics. Any personal-account automation or undocumented protocol route requires a separate security and platform review; it is not an implicit extension of `send`.
@@ -6926,6 +6928,16 @@ ad-hoc 重签；只在 4.2.1 + Ventura(x86_64) 验证过。
 **决定**：抽 `src/utils/keyMapMerge.ts::mergeKeyMap(rawOld, next)`：旧条目保留、同一 salt 新值优先、
 旧值不是合法 JSON 时退回只用新值（一条坏 JSON 不能把功能堵死）、新值为空时不动旧值。
 三处写入（`applyScannedKeys`、`dbkey --scan-macos --save`、`dbkey --scan --json --save`）统一走它。
+
+## D-251 `send`/`whitelist` 接受 iLink Bot 会话 ID（`xxx@im.wechat`）（2026-12-26）
+
+**背景**：`send` 的意图是只发进已建立的 Bot 会话（D-008），但实现层 `resolveTalker` 与 `whitelist add` 只认本地微信 `wxid`/`@chatroom`/`@openim`，而 iLink/ClawBot 的入站 `from_user_id` 是 `xxx@im.wechat`，`wechatOcContextTokens` 也以这个 ID 为键。结果 `send` 到 Bot 会话要么找不到目标，要么按本地 wxid 取不到 `context_token`；`listen` 的 `whitelistService.isAllowed(fromUserId)` 同样对不上。此前测试只用合成 `wxid_test_send`，未覆盖真实 Bot 会话。
+
+**决定**：`talkerUtils.isBotChannelUserId()` 把 `@im.wechat` 结尾的 ID 视为显式会话 ID；`resolveTalker`、`whitelist add`/`blacklist add` 直接接受，不查本地会话；`send` 用它作为目标后，`contextTokens.get(id)` 与 `to_user_id` 一致。`assistantWhitelist` 仍是助手入站发送者白名单（独立配置）；`draft --send` 仍面向本地会话；`readVisibility=whitelist` 复用同一 `whitelist` 时只把其中本地 wxid 视为可读会话——若同时用 Bot 会话 ID，白名单里仍需列上要读的本地会话，否则读取侧全部隐藏（默认 `readVisibility=off` 不受影响）。目标 ID 可从 `login-wechat` 后 `assistant` 的 `[首次配置]` 提示取得；发送仍需 `login-wechat`、有效 `context_token`、24 小时窗口与每 token 约 10 条限制。
+
+**理由**：iLink 用户 ID 与本地 wxid 没有可靠映射；继续让 `send` 在本地会话里找 Bot 目标永远对不上。把 `@im.wechat` 当显式 ID 是最小改动，不引入新表/新映射，也不改变本地读取链路。
+
+**Consequences**：`whitelist` 条目现在可能含 iLink ID；`send`/`listen` 可正常处理已建立的 Bot 会话；仍需真实登录与入站消息才能端到端验证（测试覆盖目标解析、白名单接受与 `sendText` 的 `to_user_id`/`context_token` 取值；真实投递由用户用测试号验证）。`blacklist` 同名 ID 仍优先。未实现：从本地联系人自动映射到 iLink ID、`draft --send` 对 Bot 会话、多 Bot/群路由。
 
 ## D-250 读取侧会话可见性（issue #31，2026-12-26）
 

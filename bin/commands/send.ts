@@ -18,7 +18,7 @@ export function registerSendCommands(program: Command): void {
   // ==================== send ====================
   program
     .command('send <target> <message>')
-    .description('发送文本消息给指定联系人')
+    .description('发送文本消息给指定联系人（Bot 会话用 xxx@im.wechat；需先 login-wechat 且对方已发过消息）')
     .option('--image <path>', '发图片')
     .option('--file <path>', '发文件')
     .option('--dry-run', '仅预览不实际发送')

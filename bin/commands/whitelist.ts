@@ -9,6 +9,7 @@ import inquirer from 'inquirer'
 import { chatService } from '../../src/services/chatService.js'
 import { whitelistService } from '../../src/services/whitelistService.js'
 import { resolveTalker } from '../cliShared.js'
+import { isBotChannelUserId } from '../../src/utils/talkerUtils.js'
 import { join } from 'path'
 
 export function registerWhitelistCommands(program: Command): void {
@@ -40,7 +41,7 @@ export function registerWhitelistCommands(program: Command): void {
 
   whitelistCmd
     .command('add <target>')
-    .description('添加白名单 (支持 wxid/昵称/备注名/序号)')
+    .description('添加白名单 (支持 wxid/昵称/备注名/序号/Bot 会话 ID xxx@im.wechat)')
     .option('--dry-run', '仅预览，不修改白名单')
     .option('--yes', '确认执行')
     .option('--json', '输出 JSON 格式')
@@ -48,7 +49,8 @@ export function registerWhitelistCommands(program: Command): void {
       // 解析目标
       let wxid: string
       let displayName = target
-      if (target.startsWith('wxid_') || target.includes('@chatroom') || target.includes('@openim')) {
+      if (target.startsWith('wxid_') || target.includes('@chatroom') || target.includes('@openim')
+          || isBotChannelUserId(target)) {
         wxid = target
       } else {
         try {
