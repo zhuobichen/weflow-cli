@@ -634,12 +634,16 @@ test('check --json：空 HOME 下 success 仍为 true（诊断执行成功），
 })
 
 const SYNTHETIC_READY = (() => {
-  const probe = spawnSync('python', ['-c', 'import sqlcipher3'], { encoding: 'utf8' })
+  // `check --json` readiness's core dependencies are sqlcipher3 + zstandard
+  // (compressed message content); the "unverified/ready" expectations below
+  // assume both are importable. Probe both so an environment missing either
+  // skips with a reason instead of failing on a false "not_ready".
+  const probe = spawnSync('python', ['-c', 'import sqlcipher3, zstandard'], { encoding: 'utf8' })
   return probe.status === 0
 })()
 
 test('check --json：合成 NT 夹具上分别验证仅配置未实读、已实读、部分不可读', {
-  skip: SYNTHETIC_READY ? false : 'python + sqlcipher3 unavailable，无法构建合成 NT 夹具',
+  skip: SYNTHETIC_READY ? false : 'python + sqlcipher3/zstandard unavailable，无法构建合成 NT 夹具或验证核心依赖就绪',
   timeout: 180_000,
 }, async () => {
   const { spawnSync } = await import('node:child_process')

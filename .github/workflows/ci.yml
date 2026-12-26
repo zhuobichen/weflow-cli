@@ -22,11 +22,12 @@ jobs:
         with:
           python-version: '3.11'
       # The end-to-end acceptance suite builds a synthetic encrypted NT store,
-      # which needs sqlcipher3. The prebuilt wheel avoids compiling OpenSSL
-      # here. Marked non-fatal on purpose: if it cannot install, the suite
-      # skips with a printed reason rather than failing the whole job on a
-      # dependency it does not control.
-      - run: python -m pip install --quiet sqlcipher3-binary
+      # which needs sqlcipher3; `check --json` readiness also treats zstandard
+      # as a core dependency (it decodes compressed message content). Both are
+      # prebuilt wheels, avoiding an OpenSSL build. Marked non-fatal on purpose:
+      # if they cannot install, synthetic suites skip with a printed reason
+      # rather than failing the whole job on a dependency it does not control.
+      - run: python -m pip install --quiet sqlcipher3-binary zstandard
         continue-on-error: true
       - run: npm ci
       - run: npm run build
