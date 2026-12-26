@@ -6929,6 +6929,21 @@ ad-hoc 重签；只在 4.2.1 + Ventura(x86_64) 验证过。
 旧值不是合法 JSON 时退回只用新值（一条坏 JSON 不能把功能堵死）、新值为空时不动旧值。
 三处写入（`applyScannedKeys`、`dbkey --scan-macos --save`、`dbkey --scan --json --save`）统一走它。
 
+## D-256 读取覆盖回执、增量导出拒绝跨缺口与同步待补历史（2026-12-26）
+
+**背景**：分片读失败时，`messages`/`export` 会静默少返回消息、退出 0；`sync` 默认续跑只重读最新窗口，却把 `coveredFrom` 合并成原范围并标 `complete`；JSONL 增量导出会把缺口后的行写进文件并推进检查点。三处都属于「记录缺失时拿到无提示的成功结果」。
+
+**决定**：
+- 新增纯函数模块 `src/services/readCoverage.ts`，统一生成读取回执 `meta`：`coverage`（`complete|unverified|partial`）、聚合 `shards {scanned,opened,failed}`、`warnings` 类别码、`next`、`pagination`。`meta` 不含分片名/路径/原始异常/会话身份/正文。隐藏会话用哨兵会话读分片元数据，使返回形状与不存在会话一致。
+- `messages` 与导出外层 JSON 增加可选 `meta`（原字段不变）；`messages` 的 `--limit/--offset` 归入 `pagination`，不当作损坏；同步仍保留 `mayHaveMore -> partial`。连接/查询全失败、以及范围读取中途页失败（即使已有可读消息）都保持非零 `READ_FAILED`，`meta.coverage=partial` + `READ_FAILED` 警告，不报 success+complete。`missingColumns` 行已读回，按 sync 同口径保持 complete + `SHARD_COLUMNS_MISSING` 警告。
+- 普通 HTML/JSON/JSONL 等导出保留可读部分并带 `meta`；`--incremental`/`--resume`/`--retry-media` 在 `coverage !== complete` 或读失败时**写盘前拒绝**，返回 `success:false, code:EXPORT_COVERAGE_INCOMPLETE`；已有文件与检查点字节不变，首次失败不留文件/检查点。旧版检查点可能已越过缺口，建议在新目录按原时间范围重建，不删旧文件。
+- `weflow-sync/v1` 增加可选 `pendingCoverage {from,to,coverage,reasons,since}`：未完整时记录缺口；累计覆盖 `effectiveCoverage` 优先于本次结果；默认续跑（`newest-overlap`）不会清除旧缺口；只有完整重读且窗口起点不晚于 pending.from（`from:null` 时必须 `--full`）、且 `failedShards` 中的分片都在本次报告里存在并打开干净才清除（消失的分片记 `shard-missing`，不能把未读当补齐）；多缺口按最早 from、最晚 to、最差 coverage、失败分片并集合并。无分片报告的后端保持 `unverified` 但不创建 pending，避免无限重试。`status`（列表与单会话两种 JSON/人读）的 `coverage` 为累计值并新增 `lastRunCoverage/pendingCoverage`；`verify` 增加 `pending-coverage` 检查且失败退出，不消除待补记录。旧 v1 文件缺 `pendingCoverage` 时按 `legacy-checkpoint` 待核对处理（不追溯背书，可重放原覆盖范围清除，不强制全量重建）。
+- 无分片报告的后端保持 `unverified` / `shard-report-unavailable`，不生成无限重试。
+
+**理由**：覆盖信息必须来自同一次读取，不能事后 `check --deep` 推测；缺口只能由覆盖它的完整重读清除，不能因本次窗口干净就消失；增量文件不能把缺口编码成已覆盖。
+
+**后果**：`messages`/导出 JSON 增加 `meta`（纯增量字段）；`sync` 状态文件增加 `pendingCoverage`（旧 reader 可忽略未知字段；新 reader 不把旧文件当完整历史）；新增 `test/read-coverage.test.ts` 与 A2/A3 回归用例。未做：可见性隐藏与不存在会话的字节级完全一致（已做到同形 meta/空结果/同 note）、非 NT 后端的窗口准确覆盖（仍 unverified）、跨进程并发写同一检查点（原有原子整文件写入不变）。D-027 的稳定游标结论不变。
+
 ## D-255 关键词回退扫描：只读前 5000 字符 + lower 一次（2026-12-26）
 
 **背景**：语义索引不可用/embedding 失败时，`semantic_search.keyword_search` 会扫 `biz-daily` 数万个 `.md`；热路径基线 6.2–7.3s（`read_text` 4.4s + rglob/sorted 1.1s + `lower`/`count` 约 1.5s）。原实现 `read_text()` 读完整文件再 `[:5000]`，且每个关键词都重复 `content.lower()`。

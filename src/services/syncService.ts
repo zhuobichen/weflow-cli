@@ -6,6 +6,7 @@
  */
 import type { Message } from '../types.js'
 import type { ShardReport } from '../core/ntCore.js'
+import { effectiveCoverage } from './readCoverage.js'
 import {
   DEFAULT_OVERLAP_SECONDS,
   SYNC_SOURCE,
@@ -13,6 +14,7 @@ import {
   makeJobId,
   syncStateStore,
   type JobRecord,
+  type PendingCoverage,
   type SyncCoverage,
   type SyncState,
   type SyncStateStore,
@@ -133,6 +135,105 @@ export function deriveCoverage(input: {
   return 'complete'
 }
 
+/**
+ * Merge a new run's gap into the pending coverage and decide whether a clean
+ * run has now re-read everything that was still unconfirmed.
+ */
+export function mergePendingCoverage(
+  prior: PendingCoverage | null | undefined,
+  input: {
+    window: SyncWindow
+    coverage: SyncCoverage
+    reasons?: string[]
+    shards?: ShardReport
+    now: string
+  },
+): PendingCoverage | null {
+  const priorPending = prior ?? null
+  let pending: PendingCoverage | null = priorPending
+
+  if (input.coverage !== 'complete') {
+    const reasons = [...new Set(input.reasons || [])]
+    const failed = failedShardNames(input.shards)
+    if (!pending) {
+      pending = {
+        from: input.window.full ? null : input.window.from,
+        to: input.window.to,
+        coverage: input.coverage,
+        reasons,
+        failedShards: failed,
+        since: input.now,
+      }
+    } else {
+      pending = {
+        from: pending.from === null || input.window.full ? null
+          : (input.window.from === null ? pending.from : Math.min(pending.from, input.window.from)),
+        to: pending.to === null ? input.window.to : Math.max(pending.to, input.window.to),
+        coverage: pending.coverage === 'partial' || input.coverage === 'partial'
+          ? 'partial' : 'unverified',
+        reasons: [...new Set([...pending.reasons, ...reasons])],
+        failedShards: [...new Set([...(pending.failedShards || []), ...failed])],
+        since: pending.since ?? input.now,
+      }
+    }
+    return pending
+  }
+
+  if (!pending) return null
+  if (pending.from === null) {
+    return input.window.full ? null : pending
+  }
+  const startsAtOrBefore = input.window.from !== null && input.window.from <= pending.from
+  const reachesEnd = pending.to === null || input.window.to >= pending.to
+  if (!startsAtOrBefore || !reachesEnd) return pending
+  // A replay only clears the gap if every shard that failed in the gap is
+  // present AND opened cleanly now. A shard removed/renamed since then must
+  // not turn "its rows were never read" into "everything is covered".
+  const required = pending.failedShards || []
+  if (required.length) {
+    const current = new Map((input.shards?.items || []).map(i => [String(i.name || ''), i]))
+    const missing = required.filter(name => {
+      const item = current.get(name)
+      return !item || !item.opened || !!item.reason
+    })
+    if (missing.length) {
+      return {
+        ...pending,
+        coverage: pending.coverage === 'partial' ? 'partial' : 'unverified',
+        reasons: [...new Set([...pending.reasons, 'shard-missing'])],
+      }
+    }
+  }
+  return null
+}
+
+/** Basenames of shards that had unread rows (open failure or mid-read reason). */
+export function failedShardNames(shards?: ShardReport): string[] {
+  if (!shards) return []
+  return shards.items
+    .filter(i => !i.opened || !!i.reason)
+    .map(i => String(i.name || ''))
+    .filter(Boolean)
+}
+
+/** Aggregate reason codes for state (no shard names/paths/raw errors). */
+export function pendingReasonCodes(input: {
+  shards?: ShardReport
+  coverage: SyncCoverage
+  mayHaveMore: boolean
+}): string[] {
+  const reasons: string[] = []
+  if (!input.shards) reasons.push('shard-report-unavailable')
+  if (input.shards?.failed) reasons.push('shard-unverified')
+  if (input.shards?.items?.some(i => i.opened && (i.reason || (i.missingColumns?.length || 0) > 0))) {
+    reasons.push('shard-read-failed')
+  }
+  if (input.shards && input.shards.scanned <= 0) reasons.push('shard-report-unavailable')
+  if (input.mayHaveMore) reasons.push('limit-reached')
+  if (input.coverage !== 'complete' && !reasons.length) reasons.push('coverage-incomplete')
+  return [...new Set(reasons)]
+}
+
 export function buildNextState(input: {
   prior: SyncState | null
   talker: string
@@ -148,6 +249,7 @@ export function buildNextState(input: {
   coverage: SyncCoverage
   mayHaveMore: boolean
   warnings: string[]
+  pendingCoverage?: PendingCoverage | null
   now?: number
 }): SyncState {
   const state = input.prior ?? emptySyncState(input.talker, input.scope, input.source,
@@ -190,6 +292,9 @@ export function buildNextState(input: {
     coverage: input.coverage,
     mayHaveMore: input.mayHaveMore,
     warnings: input.warnings,
+    pendingCoverage: input.pendingCoverage !== undefined
+      ? input.pendingCoverage
+      : (state.pendingCoverage ?? null),
     // The attempt always advances; the success does not, so a partial run is
     // never mistaken for a good one later.
     lastAttempt: stamp,
@@ -240,6 +345,9 @@ export interface SyncRunResult {
   recordsReturned: number
   shards?: ShardReport
   coverage: SyncCoverage
+  /** Cumulative coverage: pending older gaps outrank a clean last run. */
+  cumulativeCoverage: SyncCoverage
+  pendingCoverage: PendingCoverage | null
   mayHaveMore: boolean
   partial: boolean
   warnings: string[]
@@ -288,6 +396,18 @@ export async function runSync(talker: string, options: SyncRunOptions): Promise<
 
   const mayHaveMore = limit > 0 && read.messages.length >= limit
   const coverage = deriveCoverage({ shards: read.shards, mayHaveMore })
+  const nowStamp = isoFromSeconds(options.now ?? Math.floor(Date.now() / 1000))
+  // A backend with no shard capability stays 'unverified' (unknown), but must
+  // not create an unclearable pending gap or retry loop. Preserve any older
+  // real gap from a shard-capable run instead of dropping it.
+  const pendingCoverage = read.shards
+    ? mergePendingCoverage(prior?.pendingCoverage ?? null, {
+        window, coverage, now: nowStamp,
+        reasons: pendingReasonCodes({ shards: read.shards, coverage, mayHaveMore }),
+        shards: read.shards,
+      })
+    : (prior?.pendingCoverage ?? null)
+  if (pendingCoverage) warnings.push('pending-coverage')
   if (!read.shards) warnings.push('shard-report-unavailable')
   if (read.shards) {
     for (const item of read.shards.items) {
@@ -312,6 +432,7 @@ export async function runSync(talker: string, options: SyncRunOptions): Promise<
     recordsReturned: inWindow.length,
     newestCreateTime, oldestCreateTime,
     shards: read.shards, coverage, mayHaveMore, warnings,
+    pendingCoverage,
     // Same clock as the window: without this the recorded attempt would come
     // from Date.now() while window.to came from the caller's `now`.
     now: options.now,
@@ -354,6 +475,8 @@ export async function runSync(talker: string, options: SyncRunOptions): Promise<
     recordsReturned: inWindow.length,
     shards: read.shards,
     coverage,
+    cumulativeCoverage: effectiveCoverage(coverage, pendingCoverage),
+    pendingCoverage,
     mayHaveMore,
     partial,
     warnings,

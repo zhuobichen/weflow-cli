@@ -52,7 +52,7 @@ test('message timestamp bounds are validated and wired to range queries', () => 
         .filter(name => name.endsWith('.ts'))
         .map(name => readFileSync(join(process.cwd(), 'bin', 'commands', name), 'utf8')),
     ].join('\n')
-    assert.match(source, /chatService\.getMessagesInRange\(talker, limit \+ offset, start, end\)/)
+    assert.match(source, /chatService\.getMessagesInRangeDetailed\(talker, limit \+ offset, start, end\)/)
   } finally {
     rmSync(home, { recursive: true, force: true })
   }

@@ -114,8 +114,21 @@ export function registerExportCommands(program: Command): void {
       result = one.result
       zipInfo = one.zip
       if (one.error && !one.result?.success) {
-        if (opts.json) console.log(JSON.stringify({ success: false, code: 'EXPORT_FAILED', error: one.error }))
-        else console.log(chalk.red(`✗ ${one.error}`))
+        if (opts.json) {
+          console.log(JSON.stringify({
+            success: false,
+            code: result?.code || 'EXPORT_FAILED',
+            error: result?.error || one.error,
+            ...(result?.meta ? { meta: result.meta } : {}),
+            ...(result?.next ? { next: result.next } : {}),
+          }))
+        } else {
+          console.log(chalk.red(`✗ ${result?.error || one.error}`))
+          if (result?.meta && result.meta.coverage !== 'complete') {
+            console.log(chalk.yellow(`⚠️ 覆盖未确认：${result.meta.warnings.join(', ')}`))
+            if (result.meta.next) console.log(chalk.gray(`  下一步：${result.meta.next}`))
+          }
+        }
         process.exit(1)
       }
 
@@ -129,6 +142,7 @@ export function registerExportCommands(program: Command): void {
           // 媒体摘要：html/md 那条由导出自己产出（Python 的 media_json_summary），
           // json/txt/excel 的 `--media` 则由上面那次抽取产出 —— 两条都是同一份词汇。
           media: result.media ?? extracted?.media ?? null,
+          ...(result.meta ? { meta: result.meta } : {}),
           ...(format === 'jsonl' ? {
             jsonl: {
               appended: result.appended ?? result.count ?? null,
@@ -141,13 +155,29 @@ export function registerExportCommands(program: Command): void {
         }, null, 2))
         else {
           console.log(chalk.green(`✓ 导出成功: ${result.path}`))
+          if (result.meta && result.meta.coverage !== 'complete') {
+            console.log(chalk.yellow(`⚠️ 覆盖未确认：${result.meta.warnings.join(', ')}；已导出可读部分，缺口无法判断`))
+            if (result.meta.next) console.log(chalk.gray(`  下一步：${result.meta.next}`))
+          }
           if (zipInfo) {
             console.log(chalk.green(`✓ 已打包: ${zipInfo.path}（${zipInfo.entries} 个条目${zipInfo.encrypted ? '，AES-256 加密' : ''}）`))
           }
         }
       } else {
-        if (opts.json) console.log(JSON.stringify({ success: false, code: 'EXPORT_FAILED', error: result?.error || '导出失败' }))
-        else console.log(chalk.red(`✗ 导出失败: ${result?.error}`))
+        if (opts.json) {
+          console.log(JSON.stringify({
+            success: false,
+            code: result?.code || 'EXPORT_FAILED',
+            error: result?.error || '导出失败',
+            ...(result?.meta ? { meta: result.meta } : {}),
+            ...(result?.next ? { next: result.next } : {}),
+          }))
+        } else {
+          console.log(chalk.red(`✗ 导出失败: ${result?.error}`))
+          if (result?.meta && result.meta.coverage !== 'complete') {
+            console.log(chalk.yellow(`⚠️ 覆盖未确认：${result.meta.warnings.join(', ')}`))
+          }
+        }
         process.exit(1)
       }
     })

@@ -7,7 +7,8 @@ import type { ShardReport } from '../core/ntCore.js'
 import { configService } from './configService.js'
 import { connectFailure, classifyReadError, type ReadFailure } from './readFailure.js'
 import type { ChatSession, Message, Contact, DataVersion } from '../types.js'
-import { collectMessagesInRange } from './messageQuery.js'
+import { collectMessagesInRange, type StopReason } from './messageQuery.js'
+import { mergeShardReports, type ReadPagination } from './readCoverage.js'
 import { resolvePackageRoot } from '../utils/packageRoot.js'
 import { filterVisible, isTalkerVisible } from './visibilityService.js'
 
@@ -20,6 +21,41 @@ function filterSessionsByKeyword(sessions: ChatSession[], keyword?: string): Cha
     (s.displayName || '').toLowerCase().includes(kw) ||
     (s.summary || '').toLowerCase().includes(kw)
   )
+}
+
+/** Result shape for a detailed single-talker read (additive to the old `{messages}`). */
+export interface MessagesDetailedResult {
+  messages: Message[]
+  failure?: ReadFailure
+  shards?: ShardReport
+  pagination?: ReadPagination
+  pages?: number
+  stoppedBy?: StopReason
+  truncatedEarly?: boolean
+}
+
+export interface MessagesWithShardsResult {
+  messages: Message[]
+  shards?: ShardReport
+  failure?: ReadFailure
+}
+
+/**
+ * Sentinel used only to obtain the same shard metadata a nonexistent
+ * conversation would produce, without reading the hidden conversation's rows.
+ */
+const HIDDEN_READ_SENTINEL = '__weflow_hidden_nonexistent_conversation__'
+
+/** Never surface the hidden-read sentinel in a failure: look like the user's input. */
+function scrubHiddenFailure(failure: ReadFailure, talker: string): ReadFailure {
+  const fix = (value: unknown): any => typeof value === 'string'
+    ? value.split(HIDDEN_READ_SENTINEL).join(talker) : value
+  return {
+    ...failure,
+    message: fix(failure.message),
+    detail: fix(failure.detail),
+    next: fix(failure.next),
+  }
 }
 
 // 创建单例
@@ -281,37 +317,32 @@ export class ChatService {
   }
 
   /**
-   * 与 `getMessages` 相同，但把失败原因带出来（issue #16 的另一半）。
+   * 与 `getMessages` 相同，但把失败原因、分片报告与分页信息带出来。
    *
-   * `getMessages` 失败时返回 `[]`，与"这段对话确实没有消息"无法区分；而 `messages`
-   * 命令的空结果提示目前只覆盖了"ID 拼错"这一种情况。库读不出来时会静默显示"未找到消息"。
+   * 隐藏会话不读自己的数据：用一条保证不存在的哨兵会话读分片报告，使返回形状与
+   * "查一个不存在的会话"一致（错误、计数、meta 都不透露被隐藏会话是否存在）。
    */
   async getMessagesDetailed(
     talker: string,
     limit = 0,
-    offset = 0
-  ): Promise<{ messages: Message[]; failure?: ReadFailure }> {
-    const conn = await this.connect()
-    if (!conn.success) return { messages: [], failure: connectFailure(conn.error) }
-    if (!isTalkerVisible(talker)) return { messages: [] }
-
-    if (this.ntCore) {
-      const result = await this.ntCore.getMessages(talker, limit, offset)
-      if (!result.success) return { messages: [], failure: classifyReadError(result.error) }
-      return { messages: result.messages ?? [] }
+    offset = 0,
+  ): Promise<MessagesDetailedResult> {
+    const read = await this.getMessagesWithShards(talker, limit, offset)
+    return {
+      messages: read.messages,
+      ...(read.failure ? { failure: read.failure } : {}),
+      ...(read.shards ? { shards: read.shards } : {}),
+      pagination: {
+        limit, offset, returned: read.messages.length,
+        mayHaveMore: limit > 0 && read.messages.length >= limit,
+      },
     }
-    const core = this.activeVersion === '4.x'
-      ? (this.useRawSqlite4x ? sqlcipherCore : wcdbCore)
-      : sqlcipherCore
-    const result = await core.getMessages(talker, limit, offset)
-    if (!result.success) return { messages: [], failure: classifyReadError(result.error) }
-    return { messages: result.messages ?? [] }
   }
 
   async getMessages(
     talker: string,
     limit = 0,
-    offset = 0
+    offset = 0,
   ): Promise<Message[]> {
     const conn = await this.connect()
     if (!conn.success) return []
@@ -346,27 +377,38 @@ export class ChatService {
    * WCDB paths return `shards: undefined`, which callers must read as "this
    * backend cannot tell you" rather than "everything was read" - see
    * `coverage: 'unverified'` in docs/SYNC_CONTRACT.md.
+   *
+   * Connection/query failures return `failure` (not an empty success); hidden
+   * talkers read a guaranteed-nonexistent sentinel so metadata matches a
+   * nonexistent conversation.
    */
   async getMessagesWithShards(
     talker: string,
     limit = 0,
     offset = 0,
-    fromTime?: number | null
-  ): Promise<{ messages: Message[]; shards?: ShardReport }> {
+    fromTime?: number | null,
+  ): Promise<MessagesWithShardsResult> {
+    const target = isTalkerVisible(talker) ? talker : HIDDEN_READ_SENTINEL
     const conn = await this.connect()
-    if (!conn.success) return { messages: [] }
-    if (!isTalkerVisible(talker)) return { messages: [] }
+    if (!conn.success) return { messages: [], failure: connectFailure(conn.error) }
 
     if (this.ntCore) {
-      const result = await this.ntCore.getMessagesWithShards(talker, limit, offset, fromTime)
-      if (!result.success || !result.messages) return { messages: [] }
-      return { messages: result.messages, shards: result.shards }
+      const result = await this.ntCore.getMessagesWithShards(target, limit, offset, fromTime)
+      if (!result.success) {
+        const failure = classifyReadError(result.error ?? 'read failed')
+        return { messages: [], failure: target === talker ? failure : scrubHiddenFailure(failure, talker) }
+      }
+      return {
+        messages: result.messages ?? [],
+        ...(result.shards ? { shards: result.shards } : {}),
+      }
     }
 
     // The other backends have no shard report and no range pushdown. They
     // return everything and the caller's own window filter does the rest,
     // which is why a sync over them reports `coverage: 'unverified'`.
-    return { messages: await this.getMessages(talker, limit, offset) }
+    const messages = await this.getMessages(target, limit, offset)
+    return { messages }
   }
 
   async getMessagesInRange(
@@ -383,6 +425,100 @@ export class ChatService {
       limit,
       { from, to },
     )
+  }
+
+  /**
+   * Range read with per-page shard reports merged (deduplicated by shard).
+   *
+   * Mirrors `collectMessagesInRangeDetailed`'s paging/limit/short-page rules so
+   * order, bounds and offset behaviour stay identical; the only addition is
+   * the shard report and failure carried from the same pages. Hidden talkers
+   * use the sentinel, so they look like a nonexistent conversation.
+   */
+  async getMessagesInRangeDetailed(
+    talker: string,
+    limit = 0,
+    from?: number,
+    to?: number,
+  ): Promise<MessagesDetailedResult> {
+    if (from === undefined && to === undefined) {
+      return this.getMessagesDetailed(talker, limit, 0)
+    }
+    const hiddenRead = !isTalkerVisible(talker)
+    const target = hiddenRead ? HIDDEN_READ_SENTINEL : talker
+    const pageSize = 500
+    const messages: Message[] = []
+    const reports: Array<ShardReport | undefined> = []
+    let offset = 0
+    let pages = 0
+    let stoppedBy: StopReason = 'exhausted'
+    let reachedFrom = from === undefined
+    let failure: ReadFailure | undefined
+    let truncatedEarly = false
+    let mayHaveMore = false
+
+    while (true) {
+      const page = await this.getMessagesWithShards(target, pageSize, offset, from)
+      if (page.failure) {
+        failure = page.failure
+        break
+      }
+      if (page.shards) reports.push(page.shards)
+      pages += 1
+      if (page.messages.length === 0) {
+        stoppedBy = 'exhausted'
+        reachedFrom = true
+        break
+      }
+      let oldestTimestamp = Number.POSITIVE_INFINITY
+      let hitLimit = false
+      for (const message of page.messages) {
+        const timestamp = Number(message.createTime)
+        if (!Number.isFinite(timestamp)) continue
+        oldestTimestamp = Math.min(oldestTimestamp, timestamp)
+        if (from !== undefined && timestamp < from) continue
+        if (to !== undefined && timestamp > to) continue
+        messages.push(message)
+        if (limit > 0 && messages.length >= limit) {
+          stoppedBy = 'limit'
+          mayHaveMore = true
+          hitLimit = true
+          break
+        }
+      }
+      if (hitLimit) break
+      offset += page.messages.length
+      if (from !== undefined && oldestTimestamp < from) {
+        stoppedBy = 'range'
+        reachedFrom = true
+        break
+      }
+      if (page.messages.length < pageSize) {
+        stoppedBy = pages === 1 ? 'exhausted' : 'short-page'
+        truncatedEarly = stoppedBy === 'short-page' && !reachedFrom
+        break
+      }
+    }
+
+    if (failure) {
+      return {
+        messages,
+        failure: hiddenRead ? scrubHiddenFailure(failure, talker) : failure,
+        ...(mergeShardReports(reports) ? { shards: mergeShardReports(reports) } : {}),
+        pagination: { limit, offset: 0, returned: messages.length, mayHaveMore: false },
+        pages, stoppedBy, truncatedEarly,
+      }
+    }
+    if (stoppedBy !== 'range' && stoppedBy !== 'exhausted') mayHaveMore = true
+    const merged = mergeShardReports(reports)
+    return {
+      messages,
+      ...(merged ? { shards: merged } : {}),
+      pagination: {
+        limit, offset: 0, returned: messages.length, mayHaveMore,
+      },
+      pages, stoppedBy, truncatedEarly,
+    }
   }
 
   async listContacts(keyword?: string, limit = 200): Promise<Contact[]> {

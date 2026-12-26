@@ -8,6 +8,7 @@ import chalk from 'chalk'
 import { chatService } from '../../src/services/chatService.js'
 import { configService } from '../../src/services/configService.js'
 import { emptyMessagesNote, looksLikeTalkerId } from '../../src/services/messageQuery.js'
+import { buildReadMeta } from '../../src/services/readCoverage.js'
 import { parseCliInteger } from '../cliHelpers.js'
 import { resolveTalker } from '../cliShared.js'
 import { collectNewMessages, NEW_MESSAGES_LIMIT_MAX, NEW_MESSAGES_SESSIONS_MAX } from '../../src/services/newMessagesService.js'
@@ -43,25 +44,55 @@ export function registerMessagesCommands(program: Command): void {
 
       const talker = await resolveTalker(talkerInput, opts.json, opts.nonInteractive || opts.json)
 
-      const detailed = start !== undefined || end !== undefined
-        ? { messages: (await chatService.getMessagesInRange(talker, limit + offset, start, end)).slice(offset, offset + limit) }
+      const rangeMode = start !== undefined || end !== undefined
+      const detailed = rangeMode
+        ? await chatService.getMessagesInRangeDetailed(talker, limit + offset, start, end)
         : await chatService.getMessagesDetailed(talker, limit, offset)
-      const messages = detailed.messages
+      // `--offset` slices the range read exactly as before; pagination is
+      // reported on the returned page, not on the internal read.
+      const messages = rangeMode
+        ? detailed.messages.slice(offset, offset + limit)
+        : detailed.messages
+      const pagination = rangeMode
+        ? { limit, offset, returned: messages.length,
+            mayHaveMore: detailed.pagination?.mayHaveMore === true }
+        : (detailed.pagination ?? { limit, offset, returned: messages.length,
+            mayHaveMore: limit > 0 && messages.length >= limit })
+      const meta = buildReadMeta({
+        shards: detailed.shards,
+        pagination,
+        failure: !!detailed.failure,
+        truncatedEarly: rangeMode ? detailed.truncatedEarly === true : false,
+      })
+
+      // 读失败优先于"没有消息"：这两件事以前都显示"未找到消息"，而前者需要用户去做别的事。
+      // 范围读取在中途失败时可能已有前面几页的消息：仍保留可读数，但必须非零退出、
+      // 明确 READ_FAILED，且 meta 为 partial（不能 success+complete）。
+      if (detailed.failure) {
+        if (opts.json) {
+          console.log(JSON.stringify({
+            success: false, code: 'READ_FAILED', talker,
+            failure: detailed.failure, messages, meta,
+          }, null, 2))
+        } else {
+          console.error(chalk.red(`\n✗ ${detailed.failure.message}\n`))
+          console.error(chalk.yellow(`  下一步：${detailed.failure.next}\n`))
+          if (detailed.failure.detail) console.error(chalk.gray(`  原始错误：${detailed.failure.detail}\n`))
+          if (messages.length) {
+            console.log(chalk.yellow(`已读取 ${messages.length} 条可读消息，但覆盖不完整（${meta.warnings.join(', ')}）；未读部分无法判断。\n`))
+            for (const m of messages) {
+              const time = new Date(m.createTime * 1000).toLocaleString('zh-CN')
+              const senderName = m.isSend ? chalk.green('我') : chalk.blue((m as any).senderDisplay || m.senderUsername || talker)
+              const content = (m.parsedContent || m.rawContent || '').replace(/\n/g, ' ').slice(0, 80)
+              console.log(chalk.gray(`[${time}]`) + ` ${senderName}: ${content}`)
+            }
+          }
+        }
+        process.exit(1)
+        return
+      }
 
       if (messages.length === 0) {
-        // 读失败优先于"没有消息"：这两件事以前都显示"未找到消息"，而前者需要用户去做别的事。
-        if (detailed.failure) {
-          if (opts.json) {
-            console.log(JSON.stringify(
-              { success: false, code: 'READ_FAILED', talker, failure: detailed.failure, messages: [] }, null, 2))
-          } else {
-            console.error(chalk.red(`\n✗ ${detailed.failure.message}\n`))
-            console.error(chalk.yellow(`  下一步：${detailed.failure.next}\n`))
-            if (detailed.failure.detail) console.error(chalk.gray(`  原始错误：${detailed.failure.detail}\n`))
-          }
-          process.exit(1)
-          return
-        }
         // 拼错的 ID 会被 resolveTalker 原样放行 ⇒ 取不到消息。这里补一句话把两种情况分开，
         // 但**不改退出码、也不改 success**（"没有消息"不是错误，脚本与 MCP 依赖这一点）。
         let note = ''
@@ -76,19 +107,30 @@ export function registerMessagesCommands(program: Command): void {
           })
         }
         if (opts.json) {
-          console.log(JSON.stringify({ success: true, talker, messages: [], ...(note ? { note } : {}) }))
+          console.log(JSON.stringify({
+            success: true, talker, messages: [], meta, ...(note ? { note } : {}),
+          }))
           return
         }
         console.log(chalk.gray('未找到消息'))
+        if (meta.coverage !== 'complete') {
+          console.log(chalk.yellow(`⚠️ 覆盖未确认：${meta.warnings.join(', ')}（已读取 0 条；未读分片里是否还有消息无法判断）`))
+          if (meta.next) console.log(chalk.gray(`  下一步：${meta.next}`))
+        }
         if (note) console.log(chalk.yellow(note))
         return
       }
 
       if (opts.json) {
-        console.log(JSON.stringify({ success: true, talker, messages }, null, 2))
+        console.log(JSON.stringify({ success: true, talker, messages, meta }, null, 2))
         return
       }
       console.log(chalk.cyan(`消息记录 - ${talker} (${messages.length} 条):\n`))
+      if (meta.coverage !== 'complete') {
+        console.log(chalk.yellow(`⚠️ 覆盖未确认：${meta.warnings.join(', ')}；已读取 ${messages.length} 条，但缺少的部分无法判断`))
+        if (meta.next) console.log(chalk.gray(`  下一步：${meta.next}`))
+        console.log('')
+      }
 
       for (const m of messages) {
         const time = new Date(m.createTime * 1000).toLocaleString('zh-CN')

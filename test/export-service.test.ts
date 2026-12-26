@@ -119,3 +119,74 @@ test('TXT/CSV 消费 voice 清单：保留语音文字+附 wav，不当图片（
     rmSync(output, { recursive: true, force: true })
   }
 })
+
+test('A2: JSON export keeps readable rows, returns meta, and refuses empty unverified reads', async () => {
+  const output = mkdtempSync(join(tmpdir(), 'weflow-export-meta-'))
+  const original = (chatService as any).getMessagesInRangeDetailed
+  const messages: Message[] = [{
+    localId: 1, serverId: 'synthetic-server', localType: 1, createTime: 1_700_000_000,
+    isSend: 1, senderUsername: 'synthetic-sender', content: 'synthetic content',
+    rawContent: 'synthetic content', parsedContent: 'synthetic content',
+  }]
+  const failedShard = {
+    scanned: 2, opened: 1, failed: 1,
+    items: [
+      { name: 'message_0.db', opened: true, hasTalkerTable: true, rowsForTalker: 1, reason: null },
+      { name: 'message_1.db', opened: false, hasTalkerTable: null, rowsForTalker: null, reason: 'OPEN_FAILED' },
+    ],
+  }
+  try {
+    ;(chatService as any).getMessagesInRangeDetailed = async () => ({
+      messages,
+      shards: failedShard,
+      pagination: { limit: 100, offset: 0, returned: 1, mayHaveMore: false },
+    })
+    const result = await exportService.exportJson('synthetic-session', output, 100)
+    assert.equal(result.success, true)
+    assert.equal(result.count, 1)
+    assert.equal(result.meta?.coverage, 'unverified')
+    assert.ok(result.meta?.warnings.includes('SHARD_UNREADABLE'))
+    const raw = JSON.parse(readFileSync(result.path!, 'utf8'))
+    assert.equal(Array.isArray(raw), true, 'raw JSON file stays a top-level array')
+    assert.equal(raw.length, 1)
+
+    ;(chatService as any).getMessagesInRangeDetailed = async () => ({
+      messages: [],
+      shards: failedShard,
+      pagination: { limit: 100, offset: 0, returned: 0, mayHaveMore: false },
+    })
+    const empty = await exportService.exportJson('synthetic-session', mkdtempSync(join(tmpdir(), 'weflow-export-empty-')), 100)
+    assert.equal(empty.success, false)
+    assert.equal(empty.code, 'EXPORT_COVERAGE_INCOMPLETE')
+    assert.equal(empty.meta?.coverage, 'unverified')
+  } finally {
+    ;(chatService as any).getMessagesInRangeDetailed = original
+    rmSync(output, { recursive: true, force: true })
+  }
+})
+
+test('A2/M1: JSON export with an explicit read failure returns READ_FAILED and partial meta', async () => {
+  const output = mkdtempSync(join(tmpdir(), 'weflow-export-fail-'))
+  const original = (chatService as any).getMessagesInRangeDetailed
+  try {
+    ;(chatService as any).getMessagesInRangeDetailed = async () => ({
+      messages: [{
+        localId: 1, serverId: 's', localType: 1, createTime: 1_700_000_000, isSend: 1,
+        senderUsername: 'x', content: 'x', rawContent: 'x', parsedContent: 'x',
+      }],
+      failure: { code: 'query-failed', message: 'synthetic read failure', next: 'check' },
+      shards: { scanned: 2, opened: 2, failed: 0, items: [
+        { name: 'message_0.db', opened: true, hasTalkerTable: true, rowsForTalker: 1, reason: null },
+        { name: 'message_1.db', opened: true, hasTalkerTable: true, rowsForTalker: 1, reason: null },
+      ] },
+    })
+    const r = await exportService.exportJson('synthetic-session', output, 100)
+    assert.equal(r.success, false)
+    assert.equal(r.code, 'READ_FAILED')
+    assert.equal(r.meta?.coverage, 'partial')
+    assert.ok(r.meta?.warnings.includes('READ_FAILED'))
+  } finally {
+    ;(chatService as any).getMessagesInRangeDetailed = original
+    rmSync(output, { recursive: true, force: true })
+  }
+})

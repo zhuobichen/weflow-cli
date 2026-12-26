@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 
 import { wcdbFallbackNote } from '../src/services/cursorProbe.js'
+import { SyncStateStore, emptySyncState } from '../src/services/syncState.js'
 
 /** Runs the real CLI with HOME redirected, so nothing touches the user's state. */
 function runCli(home: string, args: string[]) {
@@ -199,4 +200,46 @@ test('macOS / Linux 上要说清"这条路在这里走不通"，并指出改用�
     assert.match(note, /走不通/, '要明确否掉，而不是"可能不行"')
     assert.match(note, /NT 配置|MSG0/, '要给出替代路径')
   }
+})
+
+test('A3/M4: both status outputs show cumulative coverage and the pending gap', () => {
+  withHome((home) => {
+    const store = new SyncStateStore(join(home, '.weflow-cli', 'sync'), join(home, '.weflow-cli', 'jobs'))
+    const talker = 'wxid_synthetic_contact'
+    store.write({
+      ...emptySyncState(talker),
+      lastAttempt: '2026-12-26T22:00:00+08:00',
+      lastSuccessfulRun: '2026-12-26T22:00:00+08:00',
+      coveredFrom: '2023-01-01T00:00:00+08:00',
+      coveredTo: '2026-12-26T22:00:00+08:00',
+      coverage: 'complete',
+      warnings: ['wide-window', 'pending-coverage'],
+      pendingCoverage: {
+        from: 1672502400, to: 1700001000, coverage: 'unverified',
+        reasons: ['shard-unverified'], failedShards: ['message_1.db'],
+        since: '2026-12-26T21:00:00+08:00',
+      },
+    })
+    const single = runCli(home, ['sync', 'status', talker, '--json'])
+    assert.equal(single.status, 0, single.stderr)
+    const one = payload(single.stdout)
+    assert.equal(one.coverage, 'unverified')
+    assert.equal(one.lastRunCoverage, 'complete')
+    assert.equal(one.pendingCoverage?.reasons?.[0], 'shard-unverified')
+    assert.equal(one.state.coverage, 'unverified', 'state.coverage is cumulative in single status')
+    assert.equal(one.state.lastRunCoverage, 'complete')
+    assert.equal(one.state.coverage === 'complete', false)
+
+    const list = runCli(home, ['sync', 'status', '--json'])
+    assert.equal(list.status, 0, list.stderr)
+    const many = payload(list.stdout)
+    assert.equal(many.scopes[0].coverage, 'unverified')
+    assert.equal(many.scopes[0].lastRunCoverage, 'complete')
+    assert.equal(many.scopes[0].pendingCoverage?.failedShards?.[0], 'message_1.db')
+
+    const human = runCli(home, ['sync', 'status', talker])
+    assert.equal(human.status, 0)
+    assert.match(human.stdout, /可信度: unverified/)
+    assert.match(human.stdout, /待补齐/)
+  })
 })

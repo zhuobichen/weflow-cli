@@ -241,23 +241,36 @@ def fetch_messages(conn, talker, date=''):
 
 
 def fetch_messages_from_shards(db_path, key_hex, salt_hex, talker, date='', passphrase=''):
-    """Read and merge messages from every NT message shard."""
+    """Read and merge messages from every NT message shard.
+
+    Returns `(messages, report)`. `report` is aggregate-only for the outer JSON
+    (scanned/opened/failed + per-shard opened/reason); raw exception text stays
+    on stderr. A shard that opened and then failed is `opened: true` with
+    `READ_FAILED`, so the caller can tell "partial" from "never opened".
+    """
     # `discover_message_shards` 保证不返回空表，所以这里不需要再兜底——
     # 原先的 `if not shards: shards = [db_path]` 是给"可能返回空"的那一份实现擦屁股的。
     shards = discover_message_shards(db_path)
     messages = []
     failed = []
+    items = []
     for shard in shards:
         shard_conn = None
+        opened = False
+        name = os.path.basename(shard)
         try:
             shard_key, shard_salt = derive_database_key(shard, key_hex, salt_hex, passphrase)
             shard_conn, _ = connect(shard, shard_key, shard_salt)
+            opened = True
             messages.extend(fetch_messages(shard_conn, talker, date))
+            items.append({'name': name, 'opened': True, 'reason': None})
         except Exception as exc:
             # **少读一个分片 = 导出里少一段聊天，而用户看到的是"导出成功"**。
             # 必须留下分片名与原因：只有知道是哪个分片，才分得清"这个分片本来就空"、
             # "密钥/权限不对"还是"文件损坏"。原先直接 continue，等于静默丢数据。
-            failed.append((os.path.basename(shard), '%s: %s' % (type(exc).__name__, exc)))
+            reason = 'READ_FAILED' if opened else 'OPEN_FAILED'
+            items.append({'name': name, 'opened': opened, 'reason': reason})
+            failed.append((name, '%s: %s' % (type(exc).__name__, exc)))
             continue
         finally:
             if shard_conn is not None:
@@ -269,7 +282,13 @@ def fetch_messages_from_shards(db_path, key_hex, salt_hex, talker, date='', pass
             print('  - %s  (%s)' % (name, why), file=sys.stderr)
         sys.stderr.flush()
     messages.sort(key=lambda row: (int(row[5] or 0), int(row[0] or 0)))
-    return messages
+    report = {
+        'scanned': len(shards),
+        'opened': sum(1 for item in items if item['opened']),
+        'failed': sum(1 for item in items if not item['opened']),
+        'items': items,
+    }
+    return messages, report
 
 
 def build_sender_map(conn, talker):
@@ -3041,7 +3060,7 @@ def main():
     # Fetch messages
     print(f"Fetching messages for {args.talker}...")
     _phase("before fetch")
-    messages = fetch_messages_from_shards(args.db, args.key, args.salt, args.talker, args.date, args.passphrase)
+    messages, shard_report = fetch_messages_from_shards(args.db, args.key, args.salt, args.talker, args.date, args.passphrase)
 
     # `--limit` means the most recent N, the same as `messages` and
     # `export json`. Sliced here, before the media and sender maps are built,
@@ -3057,7 +3076,7 @@ def main():
             with open(filepath, 'w', encoding='utf-8') as f:
                 f.write(build_empty_html(args.talker, args.date, args.name or args.talker))
             print(f"No messages found for {args.date}; wrote empty date-scoped page")
-            emit({"success": True, "total": 0, "parts": 1, "files": [filepath]}, ensure_ascii=True)
+            emit({"success": True, "total": 0, "parts": 1, "files": [filepath], "shards": shard_report}, ensure_ascii=True)
             conn.close()
             return
         print("No messages found!")
@@ -3235,6 +3254,7 @@ def main():
         "parts": len(html_files),
         "files": html_files,
         "media": media_json_summary(media_items, media_report_path),
+        "shards": shard_report,
     }, ensure_ascii=True)
 
 

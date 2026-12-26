@@ -97,6 +97,30 @@ CLI 无法知道那个分片里有没有本会话的消息。如实标成 `unver
 `partial` 则**必须失败**（`code: 'SYNC_PARTIAL'`，退出码 1）：状态文件照写（方案 §5.2 要求
 部分完成不得删除已生成的可用结果），但 `lastSuccessfulRun` 不推进。
 
+### 待补齐的旧缺口（`pendingCoverage`，2026-12-26）
+
+`coverage` 仍是**本次窗口**的结果；累计是否已补齐另记在 `pendingCoverage`：
+
+```json
+"pendingCoverage": {
+  "from": 1672502400,
+  "to": 1700001000,
+  "coverage": "unverified",
+  "reasons": ["shard-unverified"],
+  "failedShards": ["message_1.db"],
+  "since": "2026-12-26T22:00:00+08:00"
+}
+```
+
+- 本次 `coverage` 不是 `complete` 时记录/合并缺口：`from` 是本次窗口下界（`--full` 记 `null`，表示全历史未知，只有 `--full` 的完整重读能清）；`to` 是窗口上界；`reasons` 只放聚合码（`shard-unverified`/`shard-read-failed`/`limit-reached`/`shard-report-unavailable`/`legacy-checkpoint`），不放分片名/路径/异常/正文。
+- 多个缺口保守合并：最早 `from`（`null` 优先）、最晚 `to`、最差 `coverage`（`partial` 优先）、原因并集。
+- 默认续跑窗口是 `newest - overlap`，晚于旧缺口起点时**不会**清除 pending；`--since` 早于或等于 `pending.from` 且 `to` 覆盖 pending 上界、且本次 `complete`，才清除。`--full` 的 `complete` 可清除任何 pending。
+- `status --json` 的 `scopes[].coverage` 是**累计值**（pending 存在时 `unverified`/`partial`），`lastRunCoverage` 才是本次结果；`pendingCoverage` 原样给出。`status <会话> --json` 的 `state` 同含该字段。
+- `verify` 增加 `pending-coverage` 检查：pending 存在时 `success:false`、退出码 1；核验不会清除 pending，也不会替代重读。
+- 读旧 v1 检查点（无 `pendingCoverage` 字段）时，把其已记录的 `coveredFrom..coveredTo` 视为 `legacy-checkpoint` 待核对（`unverified`），不追溯为完整历史；重放该范围即可清除，不强制全量重建。新写入的文件总是带该字段（`null` 或对象），不会被误判为旧文件。
+
+`partial` 仍会令本次运行 `success:false`、`code:SYNC_PARTIAL`；`unverified` 的本次运行可 `success:true`（可读部分可用），但 `cumulativeCoverage`/`status.coverage` 保持未确认，不能由本次 `success` 推导历史完整。
+
 ### 时间窗下推：是优化，不是正确性来源
 
 `sync` 会把窗口下界作为**提示**传给后端（NT 走 `nt_decrypt.py messages --from`），SQL 侧因此不必

@@ -22,6 +22,9 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 
 > 验证过的微信：**4.2.1.11**（`WECHAT_VERIFIED`）。本版新增 Windows 4.2 订阅号信息流的内存读取与本地留存（M-05）；不涉及新的微信版本验证，沿用上一版基线。
 
+- **读取覆盖回执**：`messages` 与 `export` 的外层 JSON 新增可选 `meta`（`coverage: complete|unverified|partial`、聚合 `shards`、类别 `warnings`、`next`、`pagination`），与消息来自同一次读取，不含分片名/路径/异常/会话身份。分片不可读时不再静默少返回：`messages` 保留可读消息并标 `unverified`/`partial`；`--limit/--offset` 只作分页信息，不报损坏；被可见性隐藏的会话与不存在会话同形返回。（D-256）
+- **增量导出不再跨缺口**：`export --incremental/--resume/--retry-media` 在分片失败或覆盖未确认时写盘前拒绝，返回 `success:false` + `code:EXPORT_COVERAGE_INCOMPLETE`；首次失败不留文件/检查点，已有文件续传失败时正文与检查点字节不变。普通 JSON/JSONL/HTML/CSV/TXT/Excel 等仍保留可读部分并带 `meta`；中途页失败也返回 `READ_FAILED`+`partial`（不报 success+complete）；无分片报告的后端维持原增量行为（`meta` 为 unverified）；旧版检查点建议在新目录按原时间范围重建，不删旧文件。（D-256）
+- **同步待补历史**：`sync` 状态新增 `pendingCoverage`；默认续跑（300s 重叠）不会把旧缺口清成 `complete`，`status` 的 `coverage` 改为累计值并给出 `lastRunCoverage`/`pendingCoverage`，`verify` 对 pending 失败；只有 `--since` 不晚于缺口起点（全历史需 `--full`）的完整重读才清除；失败分片若在重放前消失/改名，缺口不清（`shard-missing`）；旧 v1 检查点按 `legacy-checkpoint` 待核对，不强制全量重建。（D-256）
 - **消息分片深度诊断**：`weflow-cli check --deep --json` / `weflow-cli storage --db-status --json` 增加 `databaseStatus`（`weflow-message-status/v1`）：每个 `message_*.db` 的可读性/表数/消息数/时间范围、zstd `decodeErrors` 与 `shard_errors`；只读、只返回分片 basename，不含路径/密钥/正文。默认检查不变，深扫为显式选项。
 - **关键词回退扫描提速**：`semantic_search.keyword_search` 只读文章前 5000 字符、跳过 README、多个关键词共享一次 `lower()`，本机热调用约 6.3s→5.2–5.5s；筛选/计分/排序语义不变。（D-255）
 - **补充 FTS 索引批量写入**：`msg_index` 全量/增量重建改为 500 行一批写 `messages` + `messages_fts`（显式 id 对齐 FTS rowid），本机全量重建从约 11–14s 降到约 5.5–5.8s；表结构、查询与增量语义不变。（D-254）

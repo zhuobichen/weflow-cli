@@ -45,6 +45,31 @@ export interface SyncShardItem {
   reason: string | null
 }
 
+/**
+ * A range whose coverage is still unconfirmed. It survives later clean runs
+ * until a complete run starts at/before `from` (or a full run when `from` is
+ * null), so a resumed incremental sync cannot make an old gap look covered.
+ */
+export interface PendingCoverage {
+  /** Earliest unconfirmed boundary in unix seconds; null = full history unknown. */
+  from: number | null
+  /** End of the unconfirmed range in unix seconds; null = open-ended. */
+  to: number | null
+  /** Worst coverage recorded for the pending gap. */
+  coverage: SyncCoverage
+  /** Aggregate reason codes only (never paths/raw errors). */
+  reasons: string[]
+  /**
+   * Basenames of shards whose rows in this range were not read (failed to open
+   * or failed mid-read). A later replay only clears the gap when every one of
+   * these shards is present and opened cleanly again; a vanished shard must not
+   * be mistaken for "covered".
+   */
+  failedShards?: string[]
+  /** ISO local-offset timestamp when the gap was first recorded. */
+  since: string | null
+}
+
 export interface SyncState {
   schema: string
   schemaVersion: number
@@ -65,6 +90,8 @@ export interface SyncState {
   coverage: SyncCoverage
   mayHaveMore: boolean
   warnings: string[]
+  /** Unconfirmed older range that a clean incremental run must not erase. */
+  pendingCoverage?: PendingCoverage | null
   updatedAt: string | null
 }
 
@@ -175,7 +202,34 @@ export function emptySyncState(
     coverage: 'unverified',
     mayHaveMore: false,
     warnings: [],
+    pendingCoverage: null,
     updatedAt: null,
+  }
+}
+
+/**
+ * Old v1 checkpoints (written before `pendingCoverage`) cannot prove that an
+ * earlier gap was later re-read. Treat the recorded covered range as pending
+ * (unverified) instead of backing it retroactively; replaying that range is
+ * enough to clear it - no forced full rebuild. New files always carry the
+ * field (null or an object), so they are untouched.
+ */
+function normalizeLegacyState(state: SyncState): SyncState {
+  if (Object.prototype.hasOwnProperty.call(state, 'pendingCoverage')) return state
+  const toSec = (iso: string | null): number | null => {
+    if (!iso) return null
+    const ms = Date.parse(iso)
+    return Number.isFinite(ms) ? Math.floor(ms / 1000) : null
+  }
+  return {
+    ...state,
+    pendingCoverage: {
+      from: state.coveredFrom ? toSec(state.coveredFrom) : null,
+      to: state.coveredTo ? toSec(state.coveredTo) : null,
+      coverage: 'unverified',
+      reasons: ['legacy-checkpoint'],
+      since: state.updatedAt ?? null,
+    },
   }
 }
 
@@ -196,7 +250,7 @@ export class SyncStateStore {
     if (raw === null) return null
     const state = raw as SyncState
     if (state.schema !== SYNC_SCHEMA) throw new UnknownSchemaError(path, state.schema)
-    return state
+    return normalizeLegacyState(state)
   }
 
   write(state: SyncState): void {
@@ -214,7 +268,7 @@ export class SyncStateStore {
         if (!name.endsWith('.json')) continue
         const raw = readJson(join(this.syncDir, name))
         if (!raw || (raw as SyncState).schema !== SYNC_SCHEMA) continue
-        states.push(raw as SyncState)
+        states.push(normalizeLegacyState(raw as SyncState))
       }
       return states.sort((a, b) => String(b.lastAttempt ?? '').localeCompare(String(a.lastAttempt ?? '')))
     } catch {

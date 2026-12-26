@@ -192,3 +192,106 @@ test('CLI：非 jsonl 格式带 --incremental/--resume 被拒绝', () => {
   assert.equal(data.success, false)
   assert.equal(data.code, 'INVALID_OPTION')
 })
+
+function shardReport(failed = 0): any {
+  const items = [
+    { name: 'message_0.db', opened: true, hasTalkerTable: true, rowsForTalker: 1, reason: null },
+    ...(failed ? [{ name: 'message_1.db', opened: false, hasTalkerTable: null, rowsForTalker: null, reason: 'OPEN_FAILED' }] : []),
+    { name: 'message_2.db', opened: true, hasTalkerTable: true, rowsForTalker: 1, reason: null },
+  ]
+  return { scanned: items.length, opened: items.filter(i => i.opened).length,
+           failed: items.filter(i => !i.opened).length, items }
+}
+
+test('A2: incremental/resume refuses incomplete coverage without writing or advancing the checkpoint', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'weflow-jsonl-cov-'))
+  const original = (chatService as any).getMessagesInRangeDetailed
+  const file = join(dir, `${TALKER}_messages.jsonl`)
+  const cpPath = jsonlCheckpointPath(dir, TALKER)
+  try {
+    // Healthy first pass -> file + checkpoint exist.
+    ;(chatService as any).getMessagesInRangeDetailed = async () => ({
+      messages: [msg(1, 100), msg(2, 200)],
+      shards: shardReport(0),
+      pagination: { limit: 0, offset: 0, returned: 2, mayHaveMore: false },
+    })
+    const first = await exportService.exportJsonl(TALKER, dir, { incremental: true })
+    assert.equal(first.success, true, first.error)
+    assert.equal(first.meta?.coverage, 'complete')
+    const fileBefore = readFileSync(file)
+    const cpBefore = readFileSync(cpPath)
+
+    // A resumed pass with a failed shard must be refused before any write.
+    ;(chatService as any).getMessagesInRangeDetailed = async () => ({
+      messages: [msg(3, 300)],
+      shards: shardReport(1),
+      pagination: { limit: 0, offset: 0, returned: 1, mayHaveMore: false },
+    })
+    const refused = await exportService.exportJsonl(TALKER, dir, { resume: true })
+    assert.equal(refused.success, false)
+    assert.equal(refused.code, 'EXPORT_COVERAGE_INCOMPLETE')
+    assert.equal(refused.meta?.coverage, 'unverified')
+    assert.ok(refused.meta?.warnings.includes('SHARD_UNREADABLE'))
+    assert.deepEqual(readFileSync(file), fileBefore, 'existing JSONL must stay byte-identical')
+    assert.deepEqual(readFileSync(cpPath), cpBefore, 'checkpoint must stay byte-identical')
+
+    // A first failed incremental pass leaves no file and no checkpoint at all.
+    const dir2 = mkdtempSync(join(tmpdir(), 'weflow-jsonl-cov2-'))
+    try {
+      const refusedNew = await exportService.exportJsonl(TALKER, dir2, { incremental: true })
+      assert.equal(refusedNew.success, false)
+      assert.equal(refusedNew.code, 'EXPORT_COVERAGE_INCOMPLETE')
+      assert.equal(existsSync(join(dir2, `${TALKER}_messages.jsonl`)), false)
+      assert.equal(existsSync(jsonlCheckpointPath(dir2, TALKER)), false)
+    } finally {
+      rmSync(dir2, { recursive: true, force: true })
+    }
+  } finally {
+    ;(chatService as any).getMessagesInRangeDetailed = original
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('A2: ordinary JSONL export keeps readable rows and reports meta coverage', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'weflow-jsonl-meta-'))
+  const original = (chatService as any).getMessagesInRangeDetailed
+  try {
+    ;(chatService as any).getMessagesInRangeDetailed = async () => ({
+      messages: [msg(1, 100)],
+      shards: shardReport(1),
+      pagination: { limit: 0, offset: 0, returned: 1, mayHaveMore: false },
+    })
+    const r = await exportService.exportJsonl(TALKER, dir, { append: true })
+    assert.equal(r.success, true, r.error)
+    assert.equal(r.count, 1)
+    assert.equal(r.meta?.coverage, 'unverified')
+    assert.ok(r.meta?.warnings.includes('SHARD_UNREADABLE'))
+  } finally {
+    ;(chatService as any).getMessagesInRangeDetailed = original
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('A2/M1: an explicit read failure never writes JSONL and keeps READ_FAILED + partial meta', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'weflow-jsonl-fail-'))
+  const original = (chatService as any).getMessagesInRangeDetailed
+  try {
+    ;(chatService as any).getMessagesInRangeDetailed = async () => ({
+      messages: [msg(1, 100)],
+      failure: { code: 'query-failed', message: 'synthetic read failure', next: 'weflow-cli check --deep --json' },
+      shards: shardReport(0),
+      pagination: { limit: 0, offset: 0, returned: 1, mayHaveMore: false },
+    })
+    for (const opts of [{ append: true }, { incremental: true }] as any[]) {
+      const r = await exportService.exportJsonl(TALKER, join(dir, opts.incremental ? 'inc' : 'app'), opts)
+      assert.equal(r.success, false)
+      assert.equal(r.code, 'READ_FAILED')
+      assert.equal(r.meta?.coverage, 'partial')
+      assert.ok(r.meta?.warnings.includes('READ_FAILED'))
+      assert.equal(existsSync(join(dir, opts.incremental ? 'inc' : 'app', `${TALKER}_messages.jsonl`)), false)
+    }
+  } finally {
+    ;(chatService as any).getMessagesInRangeDetailed = original
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

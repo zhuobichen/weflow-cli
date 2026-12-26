@@ -369,3 +369,179 @@ test('write: false leaves no state behind', async () => {
     assert.equal(store.read(SOURCE, TALKER), null)
   })
 })
+
+test('A3: an unverified first run records a pending gap; a clean default resume cannot clear it', async () => {
+  await withStore(async (store) => {
+    const failed = report({
+      scanned: 3, opened: 2, failed: 1,
+      items: [
+        { name: 'message_0.db', opened: true, hasTalkerTable: true, rowsForTalker: 2, reason: null },
+        { name: 'message_1.db', opened: false, hasTalkerTable: null, rowsForTalker: null, reason: 'OPEN_FAILED' },
+        { name: 'message_2.db', opened: true, hasTalkerTable: true, rowsForTalker: 2, reason: null },
+      ],
+    })
+    const first = await runSync(TALKER, {
+      store, since: 1_700_000_000, now: 1_700_001_000,
+      read: async () => ({
+        messages: [message(1, 1_700_000_100, 's1'), message(2, 1_700_000_900, 's2')],
+        shards: failed,
+      }),
+    })
+    assert.equal(first.coverage, 'unverified')
+    assert.equal(first.cumulativeCoverage, 'unverified')
+    assert.equal(first.pendingCoverage?.from, 1_700_000_000)
+    assert.equal(first.pendingCoverage?.to, 1_700_001_000)
+    assert.ok(first.pendingCoverage?.reasons.includes('shard-unverified'))
+    const stored = store.read(SOURCE, TALKER)
+    assert.equal(stored?.pendingCoverage?.from, 1_700_000_000)
+    assert.ok(stored?.warnings.includes('pending-coverage'))
+
+    // Default resume starts at newest - overlap, later than the pending lower
+    // bound. It reads cleanly, but the old gap is still unconfirmed.
+    const resume = await runSync(TALKER, {
+      store, now: 1_700_002_000,
+      read: async () => ({
+        messages: [message(2, 1_700_000_900, 's2'), message(3, 1_700_001_500, 's3')],
+        shards: report(),
+      }),
+    })
+    assert.equal(resume.success, true)
+    assert.equal(resume.coverage, 'complete', 'last-run coverage stays complete')
+    assert.equal(resume.cumulativeCoverage, 'unverified', 'cumulative state keeps the gap')
+    assert.equal(resume.pendingCoverage?.from, 1_700_000_000)
+    const afterResume = store.read(SOURCE, TALKER)
+    assert.equal(afterResume?.coverage, 'complete')
+    assert.equal(afterResume?.pendingCoverage?.from, 1_700_000_000)
+
+    // Explicitly replaying from the original --since covers [from, to] -> clear.
+    const replay = await runSync(TALKER, {
+      store, since: 1_700_000_000, now: 1_700_003_000,
+      read: async () => ({
+        messages: [message(1, 1_700_000_100, 's1'), message(2, 1_700_000_900, 's2'),
+                   message(3, 1_700_001_500, 's3')],
+        shards: report(),
+      }),
+    })
+    assert.equal(replay.coverage, 'complete')
+    assert.equal(replay.cumulativeCoverage, 'complete')
+    assert.equal(replay.pendingCoverage, null)
+    assert.equal(store.read(SOURCE, TALKER)?.pendingCoverage, null)
+  })
+})
+
+test('A3: a full-history gap is only cleared by a full run; multiple gaps merge conservatively', async () => {
+  await withStore(async (store) => {
+    const failed = report({
+      scanned: 2, opened: 1, failed: 1,
+      items: [
+        { name: 'message_0.db', opened: true, hasTalkerTable: true, rowsForTalker: 1, reason: null },
+        { name: 'message_1.db', opened: false, hasTalkerTable: null, rowsForTalker: null, reason: 'OPEN_FAILED' },
+      ],
+    })
+    const first = await runSync(TALKER, {
+      store, full: true, now: 1_700_001_000,
+      read: async () => ({ messages: [message(1, 1_700_000_100, 's1')], shards: failed }),
+    })
+    assert.equal(first.pendingCoverage?.from, null, 'full history unknown is marked as null')
+    const cleanSince = await runSync(TALKER, {
+      store, since: 1_700_000_000, now: 1_700_002_000,
+      read: async () => ({ messages: [message(2, 1_700_001_500, 's2')], shards: report() }),
+    })
+    assert.equal(cleanSince.coverage, 'complete')
+    assert.equal(cleanSince.pendingCoverage?.from, null, 'a bounded clean run cannot clear full-history uncertainty')
+    const cleanFull = await runSync(TALKER, {
+      store, full: true, now: 1_700_003_000,
+      read: async () => ({ messages: [message(2, 1_700_001_500, 's2')], shards: report() }),
+    })
+    assert.equal(cleanFull.cumulativeCoverage, 'complete')
+    assert.equal(cleanFull.pendingCoverage, null)
+
+    // Two gaps: merge takes the earliest lower bound and the latest upper bound.
+    const gapA = await runSync(TALKER, {
+      store, since: 1_700_000_000, now: 1_700_001_000,
+      read: async () => ({ messages: [], shards: failed }),
+    })
+    const gapB = await runSync(TALKER, {
+      store, since: 1_600_000_000, now: 1_700_004_000,
+      read: async () => ({ messages: [], shards: failed }),
+    })
+    assert.equal(gapA.pendingCoverage?.from, 1_700_000_000)
+    assert.equal(gapB.pendingCoverage?.from, 1_600_000_000)
+    assert.equal(gapB.pendingCoverage?.to, 1_700_004_000)
+  })
+})
+
+test('A3: a previously failed shard that vanished on replay keeps the pending gap', async () => {
+  await withStore(async (store) => {
+    const failed = report({
+      scanned: 3, opened: 2, failed: 1,
+      items: [
+        { name: 'message_0.db', opened: true, hasTalkerTable: true, rowsForTalker: 2, reason: null },
+        { name: 'message_1.db', opened: false, hasTalkerTable: null, rowsForTalker: null, reason: 'OPEN_FAILED' },
+        { name: 'message_2.db', opened: true, hasTalkerTable: true, rowsForTalker: 2, reason: null },
+      ],
+    })
+    const first = await runSync(TALKER, {
+      store, since: 1_700_000_000, now: 1_700_001_000,
+      read: async () => ({ messages: [message(1, 1_700_000_100, 's1')], shards: failed }),
+    })
+    assert.deepEqual(first.pendingCoverage?.failedShards, ['message_1.db'])
+
+    // The failed shard is now gone from the directory; the remaining report is
+    // clean, but its rows were never read -> must not clear the gap.
+    const nowOnlyTwo = report({
+      scanned: 2, opened: 2, failed: 0,
+      items: [
+        { name: 'message_0.db', opened: true, hasTalkerTable: true, rowsForTalker: 2, reason: null },
+        { name: 'message_2.db', opened: true, hasTalkerTable: true, rowsForTalker: 2, reason: null },
+      ],
+    })
+    const replay = await runSync(TALKER, {
+      store, since: 1_700_000_000, now: 1_700_002_000,
+      read: async () => ({ messages: [message(1, 1_700_000_100, 's1')], shards: nowOnlyTwo }),
+    })
+    assert.equal(replay.coverage, 'complete', 'remaining shards are clean')
+    assert.equal(replay.cumulativeCoverage, 'unverified')
+    assert.equal(replay.pendingCoverage?.from, 1_700_000_000)
+    assert.ok(replay.pendingCoverage?.reasons.includes('shard-missing'))
+    assert.deepEqual(replay.pendingCoverage?.failedShards, ['message_1.db'])
+
+    // The shard is back and clean -> the same replay window clears the gap.
+    const back = await runSync(TALKER, {
+      store, since: 1_700_000_000, now: 1_700_003_000,
+      read: async () => ({ messages: [message(1, 1_700_000_100, 's1')], shards: report({
+        scanned: 3, opened: 3, failed: 0,
+        items: [
+          { name: 'message_0.db', opened: true, hasTalkerTable: true, rowsForTalker: 2, reason: null },
+          { name: 'message_1.db', opened: true, hasTalkerTable: true, rowsForTalker: 2, reason: null },
+          { name: 'message_2.db', opened: true, hasTalkerTable: true, rowsForTalker: 2, reason: null },
+        ],
+      }) }),
+    })
+    assert.equal(back.cumulativeCoverage, 'complete')
+    assert.equal(back.pendingCoverage, null)
+  })
+})
+
+test('A3: a backend without shard reporting stays unknown without an unclearable pending gap', async () => {
+  await withStore(async (store) => {
+    const first = await runSync(TALKER, {
+      store, since: 1_700_000_000, now: 1_700_001_000,
+      read: async () => ({ messages: [message(1, 1_700_000_100, 's1')] }),
+    })
+    assert.equal(first.coverage, 'unverified')
+    assert.equal(first.cumulativeCoverage, 'unverified')
+    assert.equal(first.pendingCoverage, null, 'no-report backend must not create a retry-forever gap')
+    assert.ok(first.warnings.includes('shard-report-unavailable'))
+    const state = store.read(SOURCE, TALKER)
+    assert.equal(state?.pendingCoverage, null)
+
+    // A second clean (still unverified) run does not invent a pending gap either.
+    const second = await runSync(TALKER, {
+      store, since: 1_700_000_000, now: 1_700_002_000,
+      read: async () => ({ messages: [message(1, 1_700_000_100, 's1')] }),
+    })
+    assert.equal(second.pendingCoverage, null)
+    assert.equal(second.cumulativeCoverage, 'unverified')
+  })
+})

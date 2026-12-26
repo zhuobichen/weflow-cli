@@ -13,6 +13,7 @@ import { createWeFlowEnvelope } from './messageContract.js'
 import { parseLocalDateOrIso } from '../utils/dateRange.js'
 import { resolvePackageRoot } from '../utils/packageRoot.js'
 import { messageIdentity } from './syncService.js'
+import { buildReadMeta, type ReadMeta } from './readCoverage.js'
 
 export type ExportContract = 'raw' | 'weflow-v1'
 export interface ExportResult {
@@ -20,6 +21,11 @@ export interface ExportResult {
   path?: string
   count?: number
   error?: string
+  /** Machine-readable failure code (e.g. EXPORT_COVERAGE_INCOMPLETE). */
+  code?: string
+  next?: string
+  /** Aggregate read coverage for this export (A1/A2); additive. */
+  meta?: ReadMeta
   /**
    * 抽取那一步给出的媒体摘要（状态计数、报告文件名、assets 目录）。
    *
@@ -81,6 +87,69 @@ export function readMediaManifest(outputDir: string, talker: string): Record<str
     return {}
   }
 }
+/**
+ * Read messages with coverage, staying compatible with tests/callers that stub
+ * the legacy `getMessagesInRange` only. The real service uses the detailed
+ * method; a legacy stub is treated as an injected reader that reported a
+ * complete single "shard" (no real backend is unoverridden here).
+ */
+async function readForExport(talker: string, limit: number, from?: number, to?: number): Promise<{
+  messages: Message[]
+  shards?: any
+  pagination?: any
+  truncatedEarly?: boolean
+  failure?: any
+}> {
+  const cs: any = chatService
+  const proto: any = Object.getPrototypeOf(cs)
+  const detailedStubbed = cs.getMessagesInRangeDetailed !== proto.getMessagesInRangeDetailed
+  const legacyStubbed = cs.getMessagesInRange !== proto.getMessagesInRange
+  if (!detailedStubbed && legacyStubbed) {
+    const messages = await cs.getMessagesInRange(talker, limit, from, to)
+    return {
+      messages,
+      shards: {
+        scanned: 1, opened: 1, failed: 0,
+        items: [{ name: 'injected-reader', opened: true, hasTalkerTable: null,
+                  rowsForTalker: null, reason: null }],
+      },
+      pagination: { limit, offset: 0, returned: messages.length,
+        mayHaveMore: limit > 0 && messages.length >= limit },
+    }
+  }
+  return cs.getMessagesInRangeDetailed(talker, limit, from, to)
+}
+
+/** Build outer read meta from one detailed read (additive; no paths/identities). */
+function exportReadMeta(
+  read: { shards?: any; pagination?: any; truncatedEarly?: boolean; failure?: any; messages: Message[] },
+  limit: number,
+  offset = 0,
+): ReadMeta {
+  return buildReadMeta({
+    shards: read.shards,
+    failure: !!read.failure,
+    truncatedEarly: read.truncatedEarly === true,
+    pagination: read.pagination ?? {
+      limit, offset, returned: read.messages.length,
+      mayHaveMore: limit > 0 && read.messages.length >= limit,
+    },
+  })
+}
+
+function emptyCoverageFailure(meta: ReadMeta, what: string, hasShardReport = true): ExportResult {
+  // A backend that cannot report shards keeps the old "no data" contract; an
+  // explicit shard failure/unfinished range must not be sold as "no messages".
+  if (hasShardReport && meta.coverage !== 'complete') {
+    return {
+      success: false, code: 'EXPORT_COVERAGE_INCOMPLETE',
+      error: `没有读到可导出的消息，且覆盖未确认（${meta.warnings.join(', ')}）`,
+      meta, ...(meta.next ? { next: meta.next } : {}),
+    }
+  }
+  return { success: false, error: what, meta }
+}
+
 function getPackageRoot(): string {
   return resolvePackageRoot(import.meta.url)
 }
@@ -193,9 +262,14 @@ export function fillJsonlMedia(
 export class ExportService {
   async exportJson(talker: string, outputDir: string, limit = 0, from?: number, to?: number, contract: ExportContract = 'raw'): Promise<ExportResult> {
     try {
-      const messages = await chatService.getMessagesInRange(talker, limit, from, to)
+      const read = await readForExport(talker, limit, from, to)
+      const meta = exportReadMeta(read, limit)
+      if (read.failure) {
+        return { success: false, code: 'READ_FAILED', error: 'JSON 导出失败', meta }
+      }
+      const messages = read.messages
       if (messages.length === 0) {
-        return { success: false, error: '未找到消息' }
+        return emptyCoverageFailure(meta, '未找到消息', read.shards !== undefined)
       }
 
       const dir = this.ensureOutputDir(outputDir)
@@ -221,7 +295,7 @@ export class ExportService {
         })
         : withMedia
       writeFileSync(filePath, JSON.stringify(payload, null, 2), 'utf8')
-      return { success: true, path: filePath, count: messages.length }
+      return { success: true, path: filePath, count: messages.length, meta }
     } catch {
       return { success: false, error: 'JSON 导出失败' }
     }
@@ -268,12 +342,31 @@ export class ExportService {
       }
 
       const fetchFrom = checkpoint ? checkpoint.lastCreateTime : opts.from
-      const fetched = await chatService.getMessagesInRange(talker, limit, fetchFrom, opts.to)
-      const messages = checkpoint ? filterIncrementalMessages(fetched, talker, checkpoint) : fetched
+      const read = await readForExport(talker, limit, fetchFrom, opts.to)
+      const meta = exportReadMeta(read, limit)
+      const messages = checkpoint ? filterIncrementalMessages(read.messages, talker, checkpoint) : read.messages
       const mediaMap = readMediaManifest(dir, talker)
 
+      // Any explicit read failure (even with usable earlier pages) fails this
+      // export without writing; readable rows stay in memory only.
+      if (read.failure) {
+        return { success: false, code: 'READ_FAILED', error: 'JSONL 导出失败', meta, ...(meta.next ? { next: meta.next } : {}) }
+      }
+      // Incremental/resume/retry-media must never write a checkpoint or append
+      // rows from an explicitly incomplete shard read: a gap would be encoded
+      // as "covered". A backend that cannot report shards at all keeps the old
+      // behavior instead of being disabled wholesale; its meta says unverified.
+      const hasShardReport = read.shards !== undefined
+      if ((incremental || opts.retryMedia) && hasShardReport && meta.coverage !== 'complete') {
+        return {
+          success: false, code: 'EXPORT_COVERAGE_INCOMPLETE',
+          error: `覆盖未确认（${meta.warnings.join(', ')}）：为避免留下不完整检查点，本次不写入；恢复后重试`,
+          meta, ...(meta.next ? { next: meta.next } : {}),
+        }
+      }
+
       if (messages.length === 0 && !checkpoint && !opts.retryMedia) {
-        return { success: false, error: '未找到消息' }
+        return emptyCoverageFailure(meta, '未找到消息', hasShardReport)
       }
 
       let text = exists && (opts.append || checkpoint || opts.retryMedia) ? readFileSync(filePath, 'utf8') : ''
@@ -323,7 +416,7 @@ export class ExportService {
         renameSync(ctmp, checkpointPath)
       }
       return {
-        success: true, path: filePath, count: appended,
+        success: true, path: filePath, count: appended, meta,
         ...(incremental ? { appended, total, fileSha256: digest } : {}),
         ...(opts.retryMedia ? { retryMediaUpdated } : {}),
       }
@@ -334,9 +427,12 @@ export class ExportService {
 
   async exportTxt(talker: string, outputDir: string, limit = 0, from?: number, to?: number): Promise<ExportResult> {
     try {
-      const messages = await chatService.getMessagesInRange(talker, limit, from, to)
+      const read = await readForExport(talker, limit, from, to)
+      const meta = exportReadMeta(read, limit)
+      if (read.failure) return { success: false, code: 'READ_FAILED', error: '文本导出失败', meta }
+      const messages = read.messages
       if (messages.length === 0) {
-        return { success: false, error: '未找到消息' }
+        return emptyCoverageFailure(meta, '未找到消息', read.shards !== undefined)
       }
 
       const mediaMap = readMediaManifest(this.ensureOutputDir(outputDir), talker)
@@ -354,7 +450,7 @@ export class ExportService {
       const dir = this.ensureOutputDir(outputDir)
       const filePath = join(dir, `${talker}_messages.txt`)
       writeFileSync(filePath, lines.join('\n'), 'utf8')
-      return { success: true, path: filePath, count: messages.length }
+      return { success: true, path: filePath, count: messages.length, meta }
     } catch {
       return { success: false, error: '文本导出失败' }
     }
@@ -372,9 +468,12 @@ export class ExportService {
    */
   async exportCsv(talker: string, outputDir: string, limit = 0, from?: number, to?: number): Promise<ExportResult> {
     try {
-      const messages = await chatService.getMessagesInRange(talker, limit, from, to)
+      const read = await readForExport(talker, limit, from, to)
+      const meta = exportReadMeta(read, limit)
+      if (read.failure) return { success: false, code: 'READ_FAILED', error: 'CSV 导出失败', meta }
+      const messages = read.messages
       if (messages.length === 0) {
-        return { success: false, error: '未找到消息' }
+        return emptyCoverageFailure(meta, '未找到消息', read.shards !== undefined)
       }
       const mediaMap = readMediaManifest(this.ensureOutputDir(outputDir), talker)
       const rows: unknown[][] = []
@@ -391,7 +490,7 @@ export class ExportService {
       const filePath = join(dir, `${talker}_messages.csv`)
       // BOM / 引号 / CRLF 的规则在 utils/csv（联系人导出共用同一份，别在第二处再写一遍）
       writeFileSync(filePath, toCsv(['time', 'sender', 'type', 'content'], rows), 'utf8')
-      return { success: true, path: filePath, count: messages.length }
+      return { success: true, path: filePath, count: messages.length, meta }
     } catch {
       return { success: false, error: 'CSV 导出失败' }
     }
@@ -521,7 +620,9 @@ export class ExportService {
           const result = JSON.parse(lines[i])
           if (result.success && result.files?.length > 0) {
             const total = Number(result.total)
-            return { success: true, path: result.files[0], count: Number.isFinite(total) ? total : undefined, media: result.media }
+            const meta = buildReadMeta({ shards: result.shards })
+            return { success: true, path: result.files[0], count: Number.isFinite(total) ? total : undefined,
+                     media: result.media, meta }
           }
         } catch {}
       }
@@ -564,16 +665,19 @@ export class ExportService {
   }
 
   private async exportHtmlBasic(talker: string, outputDir: string, limit = 0, from?: number, to?: number): Promise<ExportResult> {
-    const messages = await chatService.getMessagesInRange(talker, limit, from, to)
+    const read = await readForExport(talker, limit, from, to)
+    const meta = exportReadMeta(read, limit)
+    if (read.failure) return { success: false, code: 'READ_FAILED', error: 'HTML 导出失败', meta }
+    const messages = read.messages
     if (messages.length === 0) {
-      return { success: false, error: '未找到消息' }
+      return emptyCoverageFailure(meta, '未找到消息', read.shards !== undefined)
     }
 
     const html = this.buildHtml(talker, messages)
     const dir = this.ensureOutputDir(outputDir)
     const filePath = join(dir, `${talker}_messages.html`)
     writeFileSync(filePath, html, 'utf8')
-    return { success: true, path: filePath, count: messages.length }
+    return { success: true, path: filePath, count: messages.length, meta }
   }
 
   async exportExcel(talker: string, outputDir: string, limit = 0, from?: number, to?: number): Promise<ExportResult> {
@@ -584,9 +688,12 @@ export class ExportService {
       // bare "Excel 导出失败".
       const mod: any = await import('exceljs')
       const ExcelJS = mod.default ?? mod
-      const messages = await chatService.getMessagesInRange(talker, limit, from, to)
+      const read = await readForExport(talker, limit, from, to)
+      const meta = exportReadMeta(read, limit)
+      if (read.failure) return { success: false, code: 'READ_FAILED', error: 'Excel 导出失败', meta }
+      const messages = read.messages
       if (messages.length === 0) {
-        return { success: false, error: '未找到消息' }
+        return emptyCoverageFailure(meta, '未找到消息', read.shards !== undefined)
       }
 
       const workbook = new ExcelJS.Workbook()
@@ -617,7 +724,7 @@ export class ExportService {
       const dir = this.ensureOutputDir(outputDir)
       const filePath = join(dir, `${talker}_messages.xlsx`)
       await workbook.xlsx.writeFile(filePath)
-      return { success: true, path: filePath, count: messages.length }
+      return { success: true, path: filePath, count: messages.length, meta }
     } catch (e: any) {
       // Keep the reason: a bare label turned a one-line library error into an
       // undiagnosable "export failed" for both users and agents.

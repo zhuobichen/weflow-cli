@@ -7,6 +7,7 @@ import type { Command } from 'commander'
 import chalk from 'chalk'
 import inquirer from 'inquirer'
 import { chatService } from '../../src/services/chatService.js'
+import { effectiveCoverage } from '../../src/services/readCoverage.js'
 import { configService } from '../../src/services/configService.js'
 import { probeCursorReadiness } from '../../src/services/cursorProbe.js'
 import { SyncRangeRequiredError, runSync } from '../../src/services/syncService.js'
@@ -157,6 +158,8 @@ export function registerSyncCommands(program: Command): void {
             recordsReturned: result.recordsReturned,
             shards: result.shards,
             coverage: result.coverage,
+            cumulativeCoverage: result.cumulativeCoverage,
+            pendingCoverage: result.pendingCoverage,
             mayHaveMore: result.mayHaveMore,
             partial: result.partial,
             warnings: result.warnings,
@@ -165,12 +168,14 @@ export function registerSyncCommands(program: Command): void {
           if (!result.success) process.exit(1)
           return
         }
-        const mark = result.coverage === 'complete' ? '✓' : result.coverage === 'unverified' ? '!' : '✗'
+        const mark = result.cumulativeCoverage === 'complete' ? '✓' : result.cumulativeCoverage === 'unverified' ? '!' : '✗'
         console.log(chalk.green(`\n${mark} 同步完成: ${result.recordsReturned}/${result.recordsRead} 条（去重 ${result.recordsDeduplicated}）`))
-        console.log(chalk.gray(`  覆盖: ${result.coverage}  ·  分片: ${result.shards?.opened ?? '?'} 读 / ${result.shards?.failed ?? 0} 失败`))
+        console.log(chalk.gray(`  覆盖: 本次 ${result.coverage} · 累计 ${result.cumulativeCoverage}  ·  分片: ${result.shards?.opened ?? '?'} 读 / ${result.shards?.failed ?? 0} 失败`))
         for (const warning of result.warnings) console.log(chalk.yellow(`  ⚠ ${warning}`))
         if (result.partial) {
           console.log(chalk.yellow('  本次为部分完成，未推进成功时间；用 sync status 查看详情。'))
+        } else if (result.cumulativeCoverage !== 'complete' || result.pendingCoverage) {
+          console.log(chalk.yellow('  本次窗口已读，但累计仍有未确认历史；用 sync status 查看待补范围，按原 --since（或 --full）重放。'))
         }
         console.log('')
         if (!result.success) process.exit(1)
@@ -203,10 +208,28 @@ export function registerSyncCommands(program: Command): void {
           console.error(chalk.red('✗ 没有该会话的同步记录'))
           process.exit(1)
         }
-        if (opts.json) { console.log(JSON.stringify({ success: true, schema: SYNC_SCHEMA, state: match, lastJob })); return }
+        const cumulative = effectiveCoverage(match.coverage, match.pendingCoverage ?? null)
+        const pending = match.pendingCoverage ?? null
+        if (opts.json) {
+          console.log(JSON.stringify({
+            success: true, schema: SYNC_SCHEMA,
+            coverage: cumulative, lastRunCoverage: match.coverage, pendingCoverage: pending,
+            state: {
+              ...match,
+              coverage: cumulative,
+              lastRunCoverage: match.coverage,
+              pendingCoverage: pending,
+            },
+            lastJob,
+          }))
+          return
+        }
         console.log(chalk.cyan(`\n同步记录 — ${match.scope}`))
         console.log(chalk.gray(`  覆盖: ${match.coveredFrom || '—'} ~ ${match.coveredTo || '—'}`))
-        console.log(chalk.gray(`  可信度: ${match.coverage}  ·  分片 ${match.shardsRead} 读 / ${match.shardsFailed} 失败`))
+        console.log(chalk.gray(`  可信度: ${cumulative}  ·  本次: ${match.coverage}  ·  分片 ${match.shardsRead} 读 / ${match.shardsFailed} 失败`))
+        if (pending) {
+          console.log(chalk.yellow(`  待补齐: ${pending.from === null ? '全历史' : pending.from} ~ ${pending.to ?? '—'}（${pending.reasons.join(', ')}）；请按原 --since 重放，全历史需 --full`))
+        }
         console.log(chalk.gray(`  上次成功: ${match.lastSuccessfulRun || '—'}  ·  上次尝试: ${match.lastAttempt || '—'}\n`))
         return
       }
@@ -221,7 +244,12 @@ export function registerSyncCommands(program: Command): void {
             lastSuccessfulRun: s.lastSuccessfulRun, lastAttempt: s.lastAttempt,
             coveredFrom: s.coveredFrom, coveredTo: s.coveredTo,
             recordsRead: s.recordsRead, recordsDeduplicated: s.recordsDeduplicated,
-            coverage: s.coverage, shardsRead: s.shardsRead, shardsFailed: s.shardsFailed,
+            // `coverage` is cumulative (a pending old gap outranks a clean last
+            // run); `lastRunCoverage` preserves the run's own result.
+            coverage: effectiveCoverage(s.coverage, s.pendingCoverage ?? null),
+            lastRunCoverage: s.coverage,
+            pendingCoverage: s.pendingCoverage ?? null,
+            shardsRead: s.shardsRead, shardsFailed: s.shardsFailed,
             mayHaveMore: s.mayHaveMore, warnings: s.warnings,
           })),
           lastJob,
@@ -234,8 +262,12 @@ export function registerSyncCommands(program: Command): void {
       }
       console.log(chalk.cyan(`\n同步记录 (${states.length} 个会话):\n`))
       for (const s of states) {
-        const mark = s.coverage === 'complete' ? '✓' : s.coverage === 'unverified' ? '!' : '✗'
-        console.log(`  ${mark} ${s.scope}  ${chalk.gray(`${s.coveredFrom || '—'} ~ ${s.coveredTo || '—'}  分片 ${s.shardsRead}/${s.shardsFailed} 失败`)}`)
+        const cov = effectiveCoverage(s.coverage, s.pendingCoverage ?? null)
+        const mark = cov === 'complete' ? '✓' : cov === 'unverified' ? '!' : '✗'
+        const pending = s.pendingCoverage
+          ? chalk.yellow(`  未补齐: ${s.pendingCoverage.from === null ? '全历史' : s.pendingCoverage.from} ~ ${s.pendingCoverage.to ?? '—'}（需重放覆盖）`)
+          : ''
+        console.log(`  ${mark} ${s.scope}  ${chalk.gray(`${s.coveredFrom || '—'} ~ ${s.coveredTo || '—'}  分片 ${s.shardsRead}/${s.shardsFailed} 失败`)}${pending}`)
       }
       console.log('')
     })
@@ -291,9 +323,22 @@ export function registerSyncCommands(program: Command): void {
                       reason: 'backend-does-not-report-shards' })
       }
 
+      const pending = state.pendingCoverage ?? null
+      checks.push({
+        name: 'pending-coverage', ok: !pending,
+        ...(pending ? {
+          coverage: pending.coverage,
+          from: pending.from, to: pending.to, reasons: pending.reasons,
+        } : {}),
+      })
+      const cumulative = effectiveCoverage(state.coverage, pending)
       const success = checks.every(c => c.ok || c.skipped)
       if (opts.json) {
-        console.log(JSON.stringify({ success, schema: SYNC_SCHEMA, scope: state.scope, coverage: state.coverage, checks }))
+        console.log(JSON.stringify({
+          success, schema: SYNC_SCHEMA, scope: state.scope,
+          coverage: cumulative, lastRunCoverage: state.coverage,
+          pendingCoverage: pending, checks,
+        }))
         if (!success) process.exit(1)
         return
       }

@@ -184,3 +184,25 @@ test('job ids sort by day', () => {
   assert.match(first, /^job_\d{8}_\d{4}$/)
   assert.ok(first < second, `${first} should sort before ${second}`)
 })
+
+test('A3: an old v1 checkpoint without pendingCoverage is not retroactively trusted', () => {
+  withStore((store, dir) => {
+    const legacy = {
+      schema: SYNC_SCHEMA, schemaVersion: 1, source: 'wechat-nt', scope: TALKER, talker: TALKER,
+      lastSuccessfulRun: '2026-09-19T09:02:10+08:00', lastAttempt: '2026-09-19T09:02:10+08:00',
+      coveredFrom: '2026-09-01T00:00:00+08:00', coveredTo: '2026-09-19T08:59:59+08:00',
+      checkpoint: { newestCreateTime: 1789000000, overlapSeconds: 300 },
+      recordsRead: 10, recordsDeduplicated: 0, recordsReturned: 10,
+      shardsRead: 2, shardsFailed: 0, shards: { scanned: 2, opened: 2, failed: 0, items: [] },
+      coverage: 'complete', mayHaveMore: false, warnings: [], updatedAt: '2026-09-19T09:02:10+08:00',
+    }
+    store.write(legacy as any)
+    const state = store.read('wechat-nt', TALKER)!
+    assert.equal(state.coverage, 'complete')
+    assert.equal(state.pendingCoverage?.coverage, 'unverified')
+    assert.deepEqual(state.pendingCoverage?.reasons, ['legacy-checkpoint'])
+    assert.equal(state.pendingCoverage?.from, Math.floor(Date.parse('2026-09-01T00:00:00+08:00') / 1000))
+    // A new empty state always carries the field, so it is not legacy.
+    assert.equal(emptySyncState(TALKER).pendingCoverage, null)
+  })
+})
