@@ -97,33 +97,38 @@ def load_opml_feeds(path):
     return urls
 
 
-def rss_feed_articles(date_str, tz, feed_urls, timeout=15):
-    """从 RSS/Atom 订阅源读取公众号文章，按日期过滤。
-    
-    Args:
-        date_str: 目标日期 'YYYY-MM-DD'
-        tz: 时区（timezone 对象）
-        feed_urls: RSS/Atom URL 列表（支持 http(s):// 和 file://）
-        timeout: 网络请求超时秒数
-    
-    Returns:
-        列表，每项字典含 account/title/url/digest/cover/local_text/time/timestamp
-        形状对齐 browser_history_articles 以便合并
-    
-    边界：
-        - 只取 mp.weixin.qq.com 的文章（公众号）
-        - 按 pubDate/published 过滤：只要目标日期当天的
-        - 失败返回空列表，不阻断主流程
-        - 不做去重（由主流程的 _article_key 合并）
+def _feed_error_code(feed_url, exc):
+    """把异常归成稳定的错误码（不把 URL/异常原文写进状态文件）。"""
+    if isinstance(exc, ET.ParseError):
+        return 'RSS_PARSE_FAILED'
+    text = str(feed_url or '')
+    if text.startswith('file://'):
+        return 'RSS_FEED_UNREADABLE'
+    return 'RSS_FETCH_FAILED'
+
+
+def rss_feed_articles_detailed(date_str, tz, feed_urls, timeout=15):
+    """逐个来源读取并返回 `(合并后的文章, 每个来源的状态)`。
+
+    每个来源的状态区分：
+      - `ok`：读成功且拿到当天至少 1 篇；
+      - `empty`：读成功但当天没有新文章（**没有更新**，不是失败）；
+      - `failed`：本来源读取失败（带聚合错误码）。
+
+    旧函数 `rss_feed_articles` 仍然只返回文章列表，供既有调用方使用。
     """
     if not feed_urls:
-        return []
-    
+        return [], []
+
     target = datetime.strptime(date_str, '%Y-%m-%d').replace(tzinfo=tz)
     next_day = target + timedelta(days=1)
-    
+
     results = []
-    for feed_url in feed_urls:
+    reports = []
+    for index, feed_url in enumerate(feed_urls, 1):
+        feed_items = []
+        state = 'empty'
+        error = None
         try:
             articles = _parse_one_feed(feed_url, timeout)
             for art in articles:
@@ -139,7 +144,7 @@ def rss_feed_articles(date_str, tz, feed_urls, timeout=15):
                     continue
                 # 转成统一格式（字段与 browser_history_articles 对齐，含 account_name）
                 account = art.get('account') or '(rss)'
-                results.append({
+                feed_items.append({
                     'account': account,
                     'account_name': account,
                     'source_category': '',
@@ -151,12 +156,41 @@ def rss_feed_articles(date_str, tz, feed_urls, timeout=15):
                     'time': pub.strftime('%H:%M'),
                     'timestamp': int(pub.timestamp()),
                 })
+            state = 'ok' if feed_items else 'empty'
         except Exception as e:
             # 单个源失败不影响其他
+            state = 'failed'
+            error = _feed_error_code(feed_url, e)
             print(f'  RSS 源失败 {feed_url}: {type(e).__name__}', file=sys.stderr)
-            continue
-    
-    return results
+        results.extend(feed_items)
+        reports.append({'index': index, 'state': state,
+                        'items': len(feed_items), 'articles': feed_items,
+                        **({'error': error} if error else {})})
+    return results, reports
+
+
+def rss_feed_articles(date_str, tz, feed_urls, timeout=15):
+    """从 RSS/Atom 订阅源读取公众号文章，按日期过滤。
+
+    Args:
+        date_str: 目标日期 'YYYY-MM-DD'
+        tz: 时区（timezone 对象）
+        feed_urls: RSS/Atom URL 列表（支持 http(s):// 和 file://）
+        timeout: 网络请求超时秒数
+
+    Returns:
+        列表，每项字典含 account/title/url/digest/cover/local_text/time/timestamp
+        形状对齐 browser_history_articles 以便合并
+
+    边界：
+        - 只取 mp.weixin.qq.com 的文章（公众号）
+        - 按 pubDate/published 过滤：只要目标日期当天的
+        - 失败返回空列表，不阻断主流程
+        - 不做去重（由主流程的 _article_key 合并）
+        - 需要逐来源状态（失败 vs 没有更新）时用 `rss_feed_articles_detailed`
+    """
+    items, _reports = rss_feed_articles_detailed(date_str, tz, feed_urls, timeout=timeout)
+    return items
 
 
 def _parse_one_feed(feed_url, timeout):

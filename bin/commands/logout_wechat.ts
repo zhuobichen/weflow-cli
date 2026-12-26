@@ -5,7 +5,7 @@
  */
 import type { Command } from 'commander'
 import chalk from 'chalk'
-import inquirer from 'inquirer'
+import { prompt } from '../../src/utils/interactivePrompt.js'
 import { configService } from '../../src/services/configService.js'
 
 export function registerLogoutWechatCommands(program: Command): void {
@@ -35,7 +35,7 @@ export function registerLogoutWechatCommands(program: Command): void {
           console.log(JSON.stringify({ ...preview, success: false, dryRun: false, code: 'CONFIRMATION_REQUIRED' }))
           process.exit(1)
         }
-        const { confirmed } = await inquirer.prompt([{
+        const { confirmed } = await prompt([{
           type: 'confirm',
           name: 'confirmed',
           message: '确认退出消息通道并清除本地会话令牌？',

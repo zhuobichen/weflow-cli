@@ -19,7 +19,7 @@ Example input:
 }
 ```
 
-The tool returns a JSON string with `schema: "weflow-message/v1"` and `coverage` metadata for the requested range, returned count, conservative `mayHaveMore` status, and returned time bounds. `limit` defaults to 100 and is capped at 1000. `from` and `to` are inclusive local dates. Use a session ID when a display name is ambiguous.
+The tool returns a JSON string with `schema: "weflow-message/v1"` and `coverage` metadata for the requested range, returned count, conservative `mayHaveMore` status, and returned time bounds. It also carries an additive sibling `meta` with shard coverage (`coverage: complete|unverified|partial`, `shards {scanned,opened,failed}`, `warnings`, `next`) and, on a failed read, a redacted `failure {code,message,next}` — never a path or raw exception; a failed read is not reported as an empty conversation. `limit` defaults to 100 and is capped at 1000. `from` and `to` are inclusive local dates. Use a session ID when a display name is ambiguous. Hidden sessions (read visibility) and nonexistent sessions fail with the same error.
 
 This tool is read-only. It does not expose database paths, keys, configuration, or unrestricted filesystem access, and it does not invoke AI. Unknown WeChat message codes remain in the output with their original `localType` and `messageType: "other"`.
 
@@ -169,7 +169,7 @@ client-local config that is not in version control.
 | Tool | Purpose | Local data required |
 | --- | --- | --- |
 | `wechat.search_articles` | Search captured official-account articles. | `output/biz-daily/` |
-| `wechat.get_daily` | Read a daily article collection. | `output/biz-daily/` |
+| `wechat.get_daily` | Read a daily article collection; appends a source-gap note (failed vs not-updated counted separately, successful sources kept) when the report or its `.articles.json` records source status. | `output/biz-daily/` |
 | `wechat.get_review` | Read an AI learning review. | `output/reviews/Daily/` |
 | `wechat.get_stats` | Show article, knowledge-base, and local WeChat data statistics. | Generated output |
 | `wechat.get_concepts` | List compiled concepts. | Vault Wiki output |
@@ -205,7 +205,7 @@ client-local config that is not in version control.
 | `wechat.who_owes_reply` | Rank the conversations waiting on a reply. | Decrypted WeChat database, **text leaves the machine - `confirm: true` required** |
 | `wechat.draft_reply` | Draft candidate replies. | Decrypted WeChat database, **text leaves the machine - `confirm: true` required** |
 | `wechat.export_chat` | Export one conversation to HTML, txt, json or excel. | Decrypted WeChat database, **writes under `output/exports/`** |
-| `wechat.export_messages` | Return a conversation's local messages as `weflow-message/v1` JSON. Read-only; returns no database path, key or configuration. | Decrypted WeChat database |
+| `wechat.export_messages` | Return a conversation's local messages as `weflow-message/v1` JSON plus optional `meta` shard coverage (and redacted `failure` on read failure). Read-only; returns no database path, key or configuration. | Decrypted WeChat database |
 | `wechat.get_reading_stats` | Which sources push most and what the daily processes. | `output/biz-daily/` |
 | `wechat.list_skills` | List skill packages installed on this machine (`SKILL.md` bundles). | Skill directories (`skillDirs` config) |
 | `wechat.read_skill` | Read one skill's `SKILL.md` body. Read-only; only files under the configured skill directories, never arbitrary paths. | Skill directories (`skillDirs` config) |

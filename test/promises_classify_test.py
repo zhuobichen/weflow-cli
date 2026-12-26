@@ -100,3 +100,36 @@ class PromisePatternTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class SameMatterTest(unittest.TestCase):
+    """D-260：重名/同秒/另一事项出现「已发」时，promises 不串事。"""
+
+    def test_other_matter_delivery_does_not_settle_this_promise(self):
+        state, why = promises.classify([
+            msg(ME, '排期表发你了。'),
+        ], promise_text='我明天把新版清单发给你。')
+        self.assertEqual(state, 'unknown', why)
+        self.assertIn('另一件事', why)
+        self.assertIn('排期表', why)
+
+    def test_other_matter_delivery_plus_ack_is_not_confirmed_either(self):
+        state, why = promises.classify([
+            msg(ME, '排期表发你了。'),
+            msg(PEER, '收到了'),
+        ], promise_text='我明天把新版清单发给你。')
+        self.assertEqual(state, 'unknown', why)
+        self.assertNotEqual(state, 'acked')
+
+    def test_same_matter_delivery_still_counts(self):
+        state, why = promises.classify([
+            msg(ME, '新版清单发你了。'),
+            msg(PEER, '收到了'),
+        ], promise_text='我明天把新版清单发给你。')
+        self.assertEqual(state, 'acked', why)
+
+    def test_promises_and_ask_share_one_same_matter_judge(self):
+        import ask_judge
+        self.assertIs(promises.same_matter, ask_judge.same_matter)
+        # 取不出事项内容时保守不否定（不能因为句子短就判成另一件事）。
+        self.assertTrue(promises.same_matter('我回头整理一下发你', '已发'))

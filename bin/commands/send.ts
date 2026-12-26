@@ -5,7 +5,7 @@
  */
 import type { Command } from 'commander'
 import chalk from 'chalk'
-import inquirer from 'inquirer'
+import { prompt } from '../../src/utils/interactivePrompt.js'
 import { chatService } from '../../src/services/chatService.js'
 import { configService } from '../../src/services/configService.js'
 import { authorizeOutbound, parseOutboundPolicy, performOutbound } from '../../src/services/outboundSend.js'
@@ -152,7 +152,7 @@ export function registerSendCommands(program: Command): void {
       }
 
       if (!opts.yes) {
-        const { confirm } = await inquirer.prompt([{
+        const { confirm } = await prompt([{
           type: 'confirm',
           name: 'confirm',
           message: `确认发送给 ${chalk.cyan(displayName)} (${wxid})？`,

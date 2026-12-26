@@ -136,3 +136,65 @@ test('A1/M1: a read failure (even with usable earlier rows) is never complete; m
   assert.equal(cols.coverage, 'complete', 'rows came back; only fields were missing')
   assert.ok(cols.warnings.includes('SHARD_COLUMNS_MISSING'))
 })
+
+test('A1 acceptance table: the six read conditions map to the documented receipt', () => {
+  const cases = [
+    { name: 'complete read, no messages', input: { shards: report(), pagination: { limit: 50, offset: 0, returned: 0, mayHaveMore: false } }, coverage: 'complete', warnings: [] },
+    { name: 'one shard unreadable, readable rows kept', input: { shards: report({ scanned: 3, opened: 2, failed: 1, items: [
+      { name: 'message_0.db', opened: true, hasTalkerTable: true, rowsForTalker: 2, reason: null },
+      { name: 'message_1.db', opened: false, hasTalkerTable: null, rowsForTalker: null, reason: 'OPEN_FAILED' },
+      { name: 'message_2.db', opened: true, hasTalkerTable: true, rowsForTalker: 2, reason: null },
+    ] }) }, coverage: 'unverified', warnings: ['SHARD_UNREADABLE'] },
+    { name: 'opened shard failed mid-read', input: { shards: report({ items: [
+      { name: 'message_0.db', opened: true, hasTalkerTable: true, rowsForTalker: 2, reason: null },
+      { name: 'message_1.db', opened: true, hasTalkerTable: true, rowsForTalker: 1, reason: 'READ_FAILED' },
+    ] }) }, coverage: 'partial', warnings: ['SHARD_READ_FAILED'] },
+    { name: 'backend cannot report shards', input: {}, coverage: 'unverified', warnings: ['SHARD_REPORT_UNAVAILABLE'] },
+    { name: 'explicit read failure with earlier rows', input: { shards: report(), failure: true }, coverage: 'partial', warnings: ['READ_FAILED'] },
+    { name: 'short page before the lower bound', input: { shards: report(), truncatedEarly: true }, coverage: 'partial', warnings: ['RANGE_TRUNCATED_EARLY'] },
+  ]
+  for (const c of cases) {
+    const meta = buildReadMeta(c.input as any)
+    assert.equal(meta.coverage, c.coverage, c.name)
+    assert.deepEqual(meta.warnings, c.warnings, c.name)
+    // The aggregate receipt must never carry shard names, paths or identities.
+    assert.ok(!/message_\d|wxid_|chatroom/i.test(JSON.stringify(meta)), c.name)
+  }
+})
+
+test('A1/M1: a later page failure keeps earlier rows and never reports complete', async () => {
+  const { chatService } = await import('../src/services/chatService.js')
+  const { configService } = await import('../src/services/configService.js')
+  const origGet = (configService as any).get
+  const origRead = (chatService as any).getMessagesWithShards
+  ;(configService as any).get = (key: string) => key === 'readVisibility' ? 'off' : origGet(key)
+  const rows = Array.from({ length: 500 }, (_, i) => ({
+    localId: i + 1, serverId: `s${i}`, localType: 1, createTime: 1_700_000_000 + i,
+    isSend: 0, senderUsername: 'synthetic-sender', content: 'x', rawContent: 'x', parsedContent: 'x',
+  }))
+  let calls = 0
+  ;(chatService as any).getMessagesWithShards = async () => {
+    calls += 1
+    if (calls === 1) {
+      return { messages: rows, shards: {
+        scanned: 2, opened: 2, failed: 0,
+        items: [
+          { name: 'message_0.db', opened: true, hasTalkerTable: true, rowsForTalker: 500, reason: null },
+          { name: 'message_1.db', opened: true, hasTalkerTable: true, rowsForTalker: 0, reason: null },
+        ],
+      } }
+    }
+    return { messages: [], failure: { code: 'query-failed', message: 'synthetic page failure', next: 'check' } }
+  }
+  try {
+    const res = await chatService.getMessagesInRangeDetailed('wxid_synthetic', 2000, 0, 1_800_000_000)
+    assert.equal(res.messages.length, 500, 'usable rows from the healthy page are kept')
+    assert.ok(res.failure, 'failure is carried')
+    const meta = buildReadMeta({ shards: res.shards, failure: !!res.failure })
+    assert.equal(meta.coverage, 'partial')
+    assert.ok(meta.warnings.includes('READ_FAILED'))
+  } finally {
+    ;(chatService as any).getMessagesWithShards = origRead
+    ;(configService as any).get = origGet
+  }
+})

@@ -19,7 +19,9 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { spawn } from 'node:child_process'
 import { resolvePackageRoot } from '../utils/packageRoot.js'
-import { getPythonCommand } from '../utils/python.js'
+import {
+  getPythonCommand, pythonEnvFingerprint, reprobePythonCommand,
+} from '../utils/python.js'
 
 export const DAEMON_VERSION = 1
 export const DAEMON_SCRIPTS = new Set(['read_image.py'])
@@ -33,6 +35,8 @@ export interface DaemonState {
   port?: number
   token: string
   startedAt?: number
+  /** 启动时的 Python 环境指纹（PATH/home/自管 venv）；不包含解释器路径。 */
+  pythonFingerprint?: string
 }
 
 export interface DaemonResult<T = any> {
@@ -191,22 +195,33 @@ export async function daemonStatus(env: NodeJS.ProcessEnv = process.env): Promis
   return { running: true, ...r.result }
 }
 
-export async function ensureDaemon(
-  opts: { timeoutMs?: number; env?: NodeJS.ProcessEnv } = {},
-): Promise<{ ok: boolean; started?: boolean; error?: string; status?: DaemonStatus }> {
-  const env = { ...process.env, ...(opts.env ?? {}) }
-  if (!daemonEnabled(env)) return { ok: false, error: 'daemon 已禁用（WEFLOW_DAEMON=0）' }
-  const before = await daemonStatus(env)
-  if (before.running) return { ok: true, started: false, status: before }
+export interface EnsureDaemonResult {
+  ok: boolean
+  started?: boolean
+  error?: string
+  code?: string
+  hint?: string
+  reprobed?: boolean
+  status?: DaemonStatus
+}
+
+const DAEMON_ENV_HINT = '运行 `weflow-cli check --json` 查看 Python 依赖与诊断，或 `weflow-cli setup` 重建 Python 环境'
+
+async function startDaemonOnce(
+  env: NodeJS.ProcessEnv,
+  fingerprint: string,
+  timeoutMs: number,
+): Promise<EnsureDaemonResult> {
   let childPid = 0
   let spawnError = ''
   try {
     const script = join(resolvePackageRoot(import.meta.url), 'scripts', 'daemon_server.py')
-    const child = spawn(resolveDaemonPython(getPythonCommand()), [script], {
+    const child = spawn(resolveDaemonPython(getPythonCommand({ env })), [script], {
       detached: true,
       stdio: 'ignore',
       windowsHide: true,
-      env,
+      // 把当前环境指纹交给 daemon 存进状态/ping；Node 侧据此判断“环境已切换”。
+      env: { ...env, WEFLOW_DAEMON_PYTHON_FINGERPRINT: fingerprint },
     })
     child.once('error', (error: Error) => { spawnError = error.message })
     childPid = child.pid ?? 0
@@ -214,7 +229,7 @@ export async function ensureDaemon(
   } catch (error: any) {
     return { ok: false, error: `daemon 启动失败：${String(error?.message ?? error).slice(0, 160)}` }
   }
-  const deadline = Date.now() + (opts.timeoutMs ?? 8000)
+  const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
     if (spawnError) return { ok: false, error: `daemon 启动失败：${spawnError.slice(0, 160)}` }
     const status = await daemonStatus(env)
@@ -225,6 +240,42 @@ export async function ensureDaemon(
     try { process.kill(childPid) } catch { /* ignore */ }
   }
   return { ok: false, error: 'daemon 启动超时（可手动运行 python scripts/daemon_server.py 查看错误）' }
+}
+
+export async function ensureDaemon(
+  opts: { timeoutMs?: number; env?: NodeJS.ProcessEnv } = {},
+): Promise<EnsureDaemonResult> {
+  const env = { ...process.env, ...(opts.env ?? {}) }
+  if (!daemonEnabled(env)) return { ok: false, error: 'daemon 已禁用（WEFLOW_DAEMON=0）' }
+  const fingerprint = pythonEnvFingerprint(env)
+  const before = await daemonStatus(env)
+  if (before.running) {
+    // 旧版本 daemon 的状态里没有指纹：保持兼容，不主动重启。
+    // 有指纹且与当前环境不一致 ⇒ 环境切换过（PATH/自管 venv 变了），旧 daemon 可能跑在旧解释器上：
+    // 停掉并只重启一次。重启后仍由同一环境指纹背书，不会循环。
+    if (!before.pythonFingerprint || before.pythonFingerprint === fingerprint) {
+      return { ok: true, started: false, status: before }
+    }
+    await stopDaemon(env)
+  }
+  const timeoutMs = opts.timeoutMs ?? 8000
+  let result = await startDaemonOnce(env, fingerprint, timeoutMs)
+  if (!result.ok) {
+    // 启动失败：最多强制重探测一次解释器；若真的换了解释器，再用新解释器重试一次。
+    const reprobe = reprobePythonCommand({ env })
+    if (reprobe.changed) {
+      result = await startDaemonOnce(env, fingerprint, timeoutMs)
+      result.reprobed = true
+    }
+    if (!result.ok) {
+      return {
+        ...result,
+        code: result.code || 'DAEMON_START_FAILED',
+        hint: DAEMON_ENV_HINT,
+      }
+    }
+  }
+  return result
 }
 
 export async function stopDaemon(env: NodeJS.ProcessEnv = process.env): Promise<{ ok: boolean; stopped: boolean; error?: string }> {
@@ -270,22 +321,88 @@ export async function tryDaemonRun<T = any>(
   if (!DAEMON_SCRIPTS.has(script)) return null
   const state = readDaemonState(env)
   if (!state) return null
+  // 环境切换后旧 daemon 可能还跑在旧解释器上：不直接使用，回退 spawn（下一次 ensureDaemon 会替换它）。
+  if (state.pythonFingerprint && state.pythonFingerprint !== pythonEnvFingerprint(env)) return null
   const timeoutMs = Math.min(Math.max(opts.timeoutMs ?? 60_000, 5000), 300_000)
   const r = await daemonSocketRequest<DaemonCallResult<T>>(state, 'call', { script, args }, { timeoutMs })
   if (!r.ok || !r.result || typeof r.result !== 'object' || typeof r.result.ok !== 'boolean') return null
   return r.result
 }
 
-/** MCP 启动后台预热（不阻塞、不向 stdout 打印；WEFLOW_DAEMON=0 / WEFLOW_WARMUP=0 / WEFLOW_MCP_WARMUP=0 可关）。 */
-export async function warmupForMcp(env: NodeJS.ProcessEnv = process.env): Promise<{ ok: boolean; skipped?: boolean; error?: string; result?: unknown }> {
+export interface WarmupResult {
+  ok: boolean
+  skipped?: boolean
+  code?: string
+  error?: string
+  hint?: string
+  /** 是否因为依赖失败而强制重探测过一次解释器 */
+  reprobed?: boolean
+  result?: unknown
+}
+
+function warmupResultFailed(r: { ok: boolean; error?: string; result?: unknown }): boolean {
+  if (!r.ok) return true
+  const res = r.result
+  return !!res && typeof res === 'object' && (res as Record<string, unknown>).ok === false
+}
+
+/** 把预热失败翻成明确诊断：优先用 Python 端给出的 code / error（缺哪些依赖会点名）。 */
+function describeWarmupFailure(r: { ok: boolean; error?: string; result?: unknown }): { code: string; error: string; hint: string } {
+  const res = r.result && typeof r.result === 'object' ? r.result as Record<string, unknown> : null
+  if (res) {
+    const code = typeof res.code === 'string' && res.code ? res.code : 'DAEMON_WARMUP_FAILED'
+    const error = typeof res.error === 'string' && res.error
+      ? res.error
+      : (Array.isArray(res.errors) && res.errors.length
+          ? `daemon 预热失败：${String(res.errors[0]).slice(0, 160)}`
+          : 'daemon 预热失败')
+    return { code, error: String(error).slice(0, 300), hint: DAEMON_ENV_HINT }
+  }
+  const detail = r.error || '连接中断'
+  return {
+    code: 'DAEMON_WARMUP_FAILED',
+    error: `daemon 预热失败：${String(detail).slice(0, 200)}（可能是当前 Python 缺依赖或 daemon 在加载模块时退出）`,
+    hint: DAEMON_ENV_HINT,
+  }
+}
+
+/**
+ * MCP 启动后台预热（不阻塞、不向 stdout 打印；WEFLOW_DAEMON=0 / WEFLOW_WARMUP=0 / WEFLOW_MCP_WARMUP=0 可关）。
+ *
+ * 预热失败不再被 `ok: true` 吞掉：daemon 会返回 `{ok:false, code, error, missingDependencies}`，
+ * 这里把它变成带 code/hint 的诊断。旧解释器（可执行但缺 sqlcipher3/zstandard）是最常见的失败因，
+ * 因此失败时最多强制重探测一次解释器；若换了解释器，停掉旧 daemon 重启并只再预热一次。
+ */
+export async function warmupForMcp(env: NodeJS.ProcessEnv = process.env): Promise<WarmupResult> {
   try {
     if (!daemonEnabled(env) || env.WEFLOW_WARMUP === '0' || env.WEFLOW_MCP_WARMUP === '0') return { ok: false, skipped: true }
-    const started = await ensureDaemon({ env, timeoutMs: 6000 })
-    if (!started.ok) return { ok: false, error: started.error }
-    const r = await daemonRequest('warmup', {}, { timeoutMs: 20_000, env })
-    if (!r.ok) return { ok: false, error: r.error }
-    return { ok: true, result: r.result }
+    let started = await ensureDaemon({ env, timeoutMs: 6000 })
+    if (!started.ok) {
+      return { ok: false, code: 'DAEMON_START_FAILED', error: started.error || 'daemon 启动失败', hint: started.hint || DAEMON_ENV_HINT }
+    }
+    let r = await daemonRequest('warmup', {}, { timeoutMs: 20_000, env })
+    if (!warmupResultFailed(r)) return { ok: true, result: r.result }
+
+    const failed = describeWarmupFailure(r)
+    // 依赖失败：最多强制重探测一次解释器。
+    const reprobe = reprobePythonCommand({ env })
+    if (reprobe.skipped || !reprobe.changed) {
+      return {
+        ok: false, ...failed,
+        ...(reprobe.skipped ? {} : { reprobed: false }),
+        result: r.ok ? r.result : undefined,
+      }
+    }
+    // 换了解释器：旧 daemon 仍跑在旧解释器上，停掉后用新解释器重启并重试预热一次。
+    await stopDaemon(env)
+    started = await ensureDaemon({ env, timeoutMs: 6000 })
+    if (!started.ok) {
+      return { ok: false, code: 'DAEMON_START_FAILED', error: started.error || 'daemon 重启失败', hint: failed.hint, reprobed: true }
+    }
+    r = await daemonRequest('warmup', {}, { timeoutMs: 20_000, env })
+    if (!warmupResultFailed(r)) return { ok: true, reprobed: true, result: r.result }
+    return { ok: false, ...describeWarmupFailure(r), reprobed: true, result: r.ok ? r.result : undefined }
   } catch (error: any) {
-    return { ok: false, error: String(error?.message ?? error).slice(0, 160) }
+    return { ok: false, code: 'DAEMON_WARMUP_FAILED', error: String(error?.message ?? error).slice(0, 160), hint: DAEMON_ENV_HINT }
   }
 }

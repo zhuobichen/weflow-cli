@@ -5,7 +5,7 @@
  */
 import type { Command } from 'commander'
 import chalk from 'chalk'
-import inquirer from 'inquirer'
+import { prompt } from '../../src/utils/interactivePrompt.js'
 import { planSetup, runSetup } from '../../src/services/setupVenv.js'
 import { getPythonCommand } from '../../src/utils/python.js'
 import { existsSync } from 'fs'
@@ -72,7 +72,7 @@ export function registerSetupCommands(program: Command): void {
           console.error(chalk.red('✗ 非交互模式需要 --yes'))
           process.exit(1)
         }
-        const { confirmed } = await inquirer.prompt([{
+        const { confirmed } = await prompt([{
           type: 'confirm',
           name: 'confirmed',
           message: `将在 ${plan.venvDir} 创建虚拟环境并安装 ${plan.packages.length} 个包（pip 需要访问 PyPI）。继续吗？`,

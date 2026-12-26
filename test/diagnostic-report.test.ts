@@ -8,9 +8,11 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 
 import { diagnose, initAdvice, nextSteps, redactForReport, renderDiagnosticReport, sqlcipherInstallHint,
          type DiagnosticInput } from '../src/services/diagnosticReport.js'
+import { buildTaskReadiness } from '../src/services/taskReadiness.js'
 
 const BASE: DiagnosticInput = {
   cliVersion: '9.9.9',
@@ -437,5 +439,273 @@ test('提示里不再出现 capture-passphrase 的 --write-config（CLI 没有�
     for (const step of nextSteps(withPatch({ platform, keys: { messageKeyConfigured: false, passphraseConfigured: false, momentsKeyConfigured: false, favoritesKeyConfigured: false } } as any))) {
       assert.doesNotMatch(step, /--write-config/, `下一步不该给出不存在的选项：${step}`)
     }
+  }
+})
+
+// ── B1：check --json 的按任务就绪结论 ────────────────────────────────────────
+//
+// 顶层 `success` 只表示诊断执行成功，不表示任何任务能跑。任务级结论要分开说：
+// 查询消息 / 检索索引 / 导出；没真正实读过消息分片前只能是 unverified，
+// 缺可选依赖（PIL/pyzipper…）不能让所有任务一起被判死。
+
+
+const TASK_READY_BASE: any = {
+  python: { available: true },
+  dependencies: {
+    required: { sqlcipher3: true, html2text: true, zstandard: true, cryptography: true },
+    optional: { scrapling: true, PIL: true, requests: true, fitz: true, pyzipper: true },
+  },
+  configuration: { initialized: true, messageDatabase: true },
+  keys: { messageKeyConfigured: true, passphraseConfigured: false },
+  coverage: [{ db: 'message', state: 'ready', note: '路径与密钥已配置' }],
+  searchIndex: { executed: true, success: true, built: true, stale: false, skippedShards: 0, rows: 7 },
+}
+
+const taskWith = (patch: Record<string, any>): any => ({
+  ...TASK_READY_BASE,
+  ...patch,
+  dependencies: { ...TASK_READY_BASE.dependencies, ...(patch.dependencies || {}) },
+  configuration: { ...TASK_READY_BASE.configuration, ...(patch.configuration || {}) },
+  keys: { ...TASK_READY_BASE.keys, ...(patch.keys || {}) },
+})
+
+test('任务就绪：空配置 → 三条任务都 not_ready，并指向 init', () => {
+  const r = buildTaskReadiness(taskWith({
+    configuration: { initialized: false, messageDatabase: false },
+    keys: { messageKeyConfigured: false, passphraseConfigured: false },
+    coverage: [],
+    messageRead: { executed: false },
+    searchIndex: { executed: false },
+  }))
+  assert.equal(r.schema, 'weflow-check-readiness/v1')
+  for (const id of ['messages', 'searchIndex', 'export'] as const) {
+    assert.equal(r.tasks[id].status, 'not_ready', id)
+    assert.equal(r.tasks[id].ready, false, id)
+    assert.match(r.tasks[id].reason, /尚未初始化/, id)
+    assert.ok(r.tasks[id].nextSteps.includes('weflow-cli init'), id)
+  }
+  // 未执行探测要如实标出来，而不是让 probes 看起来“通过”
+  assert.equal(r.probes.messageRead.executed, false)
+  assert.equal(r.probes.messageRead.coverage, 'not_run')
+  assert.equal(r.probes.searchIndex.executed, false)
+})
+
+test('任务就绪：缺核心依赖 → 三条任务都 not_ready，指向 setup', () => {
+  const r = buildTaskReadiness(taskWith({
+    dependencies: { required: { sqlcipher3: false, html2text: true, zstandard: false, cryptography: true } },
+    messageRead: { executed: true, success: true, coverage: 'complete', opened: 2, failed: 0 },
+  }))
+  for (const id of ['messages', 'searchIndex', 'export'] as const) {
+    assert.equal(r.tasks[id].status, 'not_ready', id)
+    assert.match(r.tasks[id].reason, /缺少核心依赖：sqlcipher3、zstandard/, id)
+    assert.ok(r.tasks[id].nextSteps.includes('weflow-cli setup'), id)
+  }
+})
+
+test('任务就绪：仅配置未实读 → 查询/导出是 unverified（不能推断通过），检索索引可独立判定', () => {
+  const r = buildTaskReadiness(taskWith({
+    messageRead: { executed: false },
+    searchIndex: { executed: true, success: true, built: true, stale: false, skippedShards: 0, rows: 3 },
+  }))
+  assert.equal(r.tasks.messages.status, 'unverified')
+  assert.equal(r.tasks.messages.ready, false)
+  assert.equal(r.tasks.messages.usable, false)
+  assert.match(r.tasks.messages.reason, /尚未实读/)
+  assert.ok(r.tasks.messages.nextSteps.some(s => /check --deep --json/.test(s)))
+  assert.equal(r.tasks.export.status, 'unverified')
+  assert.equal(r.tasks.export.ready, false)
+  // 检索索引有独立探测且已就绪：不被查询消息的 unverified 拖着
+  assert.equal(r.tasks.searchIndex.status, 'ready')
+  assert.equal(r.tasks.searchIndex.ready, true)
+  assert.equal(r.probes.messageRead.executed, false)
+  assert.equal(r.probes.searchIndex.built, true)
+})
+
+test('任务就绪：已实读完整 → 查询/导出 ready；检索索引另算', () => {
+  const r = buildTaskReadiness(taskWith({
+    messageRead: { executed: true, success: true, coverage: 'complete', opened: 3, failed: 0 },
+  }))
+  assert.equal(r.tasks.messages.status, 'ready')
+  assert.equal(r.tasks.messages.ready, true)
+  assert.match(r.tasks.messages.reason, /已实读：消息分片全部可读（3 片）/)
+  assert.equal(r.tasks.export.status, 'ready')
+  assert.equal(r.tasks.export.ready, true)
+  assert.equal(r.tasks.searchIndex.status, 'ready')
+  assert.deepEqual(r.probes.messageRead, { executed: true, coverage: 'complete', opened: 3, failed: 0 })
+})
+
+test('任务就绪：部分不可读 → 查询/导出 partial（可用但不完整），原因带可读/失败片数', () => {
+  const r = buildTaskReadiness(taskWith({
+    messageRead: { executed: true, success: true, coverage: 'partial', opened: 2, failed: 1 },
+    searchIndex: { executed: true, success: true, built: true, stale: false, skippedShards: 1, rows: 4 },
+  }))
+  assert.equal(r.tasks.messages.status, 'partial')
+  assert.equal(r.tasks.messages.ready, false)
+  assert.equal(r.tasks.messages.usable, true)
+  assert.match(r.tasks.messages.reason, /可读 2 片 \/ 失败 1 片/)
+  assert.match(r.tasks.messages.reason, /缺失消息数无法推断/)
+  assert.equal(r.tasks.export.status, 'partial')
+  assert.equal(r.tasks.export.usable, true)
+  assert.match(r.tasks.export.reason, /覆盖不完整/)
+  // 索引有 skipped 分片 → 检索覆盖也不完整
+  assert.equal(r.tasks.searchIndex.status, 'partial')
+  assert.match(r.tasks.searchIndex.reason, /1 个分片未纳入/)
+})
+
+test('任务就绪：缺可选依赖不等于全部不可用（PIL/pyzipper 只列为导出限制）', () => {
+  const r = buildTaskReadiness(taskWith({
+    messageRead: { executed: true, success: true, coverage: 'complete', opened: 2, failed: 0 },
+    dependencies: {
+      required: { sqlcipher3: true, html2text: true, zstandard: true, cryptography: true },
+      optional: { scrapling: false, PIL: false, requests: false, fitz: false, pyzipper: false },
+    },
+  }))
+  for (const id of ['messages', 'searchIndex', 'export'] as const) {
+    assert.equal(r.tasks[id].status, 'ready', `${id} 不该因可选依赖缺失被阻塞`)
+  }
+  assert.ok(r.tasks.export.limitations.some(s => /PIL/.test(s)))
+  assert.ok(r.tasks.export.limitations.some(s => /pyzipper/.test(s)))
+  assert.deepEqual(r.tasks.messages.limitations, [], '查询消息不依赖这些可选包')
+  assert.deepEqual(r.tasks.searchIndex.limitations, [])
+})
+
+test('任务就绪：html2text / cryptography 缺失只限制对应导出能力，不当成核心依赖阻塞', () => {
+  const r = buildTaskReadiness(taskWith({
+    messageRead: { executed: true, success: true, coverage: 'complete', opened: 2, failed: 0 },
+    dependencies: {
+      required: { sqlcipher3: true, html2text: false, zstandard: true, cryptography: false },
+      optional: { PIL: true, pyzipper: true },
+    },
+  }))
+  assert.equal(r.tasks.messages.status, 'ready')
+  assert.equal(r.tasks.export.status, 'ready')
+  assert.ok(r.tasks.export.limitations.some(s => /html2text/.test(s)))
+  assert.ok(r.tasks.export.limitations.some(s => /cryptography/.test(s)))
+})
+
+test('任务就绪：检索索引状态细分（未探测/未建立/过旧/过期/探测失败）', () => {
+  const scenarios: Array<{ name: string; probe: any; status: string; needle: RegExp }> = [
+    { name: '未探测', probe: { executed: false }, status: 'unverified', needle: /尚未检查检索索引/ },
+    { name: '未建立', probe: { executed: true, success: true, built: false, stale: false, skippedShards: 0 }, status: 'not_ready', needle: /尚未建立/ },
+    { name: '版本过旧', probe: { executed: true, success: true, built: false, needsRebuild: true, stale: true }, status: 'not_ready', needle: /版本过旧/ },
+    { name: '已过期', probe: { executed: true, success: true, built: true, stale: true, skippedShards: 0 }, status: 'not_ready', needle: /过期或不完整/ },
+    { name: '探测失败', probe: { executed: true, success: false }, status: 'not_ready', needle: /探测失败/ },
+  ]
+  for (const s of scenarios) {
+    const r = buildTaskReadiness(taskWith({
+      messageRead: { executed: true, success: true, coverage: 'complete', opened: 2, failed: 0 },
+      searchIndex: s.probe,
+    }))
+    assert.equal(r.tasks.searchIndex.status, s.status, s.name)
+    assert.match(r.tasks.searchIndex.reason, s.needle, s.name)
+    assert.ok(r.tasks.searchIndex.nextSteps.length > 0, s.name)
+  }
+})
+
+// ── 真 CLI：空配置 / 仅配置未实读 / 已实读 / 部分不可读 ─────────────────────
+//
+// 用仓库自带合成加密 NT 夹具（不含真实数据/密钥）跑真实 `check --json` 与
+// `check --deep --json`，覆盖真实分片读取与半坏分片。
+
+test('check --json：空 HOME 下 success 仍为 true（诊断执行成功），任务级结论为 not_ready', async () => {
+  const { spawnSync } = await import('node:child_process')
+  const { mkdtempSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const home = mkdtempSync(join(tmpdir(), 'wf-check-empty-'))
+  try {
+    const run = spawnSync(process.execPath, [
+      '--import', 'tsx', 'bin/weflow-cli.ts', 'check', '--json',
+    ], { encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home }, timeout: 120_000 })
+    assert.equal(run.status, 0, String(run.stderr).slice(0, 300))
+    const body = JSON.parse(String(run.stdout).trim())
+    assert.equal(body.success, true, '顶层 success 只表示诊断执行成功')
+    assert.equal(body.readiness?.schema, 'weflow-check-readiness/v1')
+    assert.equal(body.readiness.probes.messageRead.executed, false)
+    for (const id of ['messages', 'searchIndex', 'export'] as const) {
+      assert.equal(body.readiness.tasks[id].status, 'not_ready', id)
+      assert.equal(body.readiness.tasks[id].ready, false, id)
+      assert.ok(body.readiness.tasks[id].nextSteps.length > 0, id)
+    }
+    assert.ok(!JSON.stringify(body.readiness).includes(home), 'readiness 不应包含本机临时路径')
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+const SYNTHETIC_READY = (() => {
+  const probe = spawnSync('python', ['-c', 'import sqlcipher3'], { encoding: 'utf8' })
+  return probe.status === 0
+})()
+
+test('check --json：合成 NT 夹具上分别验证仅配置未实读、已实读、部分不可读', {
+  skip: SYNTHETIC_READY ? false : 'python + sqlcipher3 unavailable，无法构建合成 NT 夹具',
+  timeout: 180_000,
+}, async () => {
+  const { spawnSync } = await import('node:child_process')
+  const { mkdtempSync, rmSync, writeFileSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const home = mkdtempSync(join(tmpdir(), 'wf-check-readiness-'))
+  const runCheck = (extra: string[] = []) => spawnSync(process.execPath, [
+    '--import', 'tsx', 'bin/weflow-cli.ts', 'check', '--json', ...extra,
+  ], { encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home }, timeout: 180_000 })
+  try {
+    const built = spawnSync('python', [
+      join(process.cwd(), 'test', 'fixtures', 'make_synthetic_nt.py'),
+      '--out', home, '--talker', 'wxid_synthetic_contact', '--per-shard', '2', '--shards', '2', '--json',
+    ], { cwd: process.cwd(), encoding: 'utf8' })
+    assert.equal(built.status, 0, `fixture build failed: ${built.stderr}`)
+
+    // 1) 仅配置、未执行实读：不能推断通过
+    const configured = runCheck()
+    assert.equal(configured.status, 0, String(configured.stderr).slice(0, 300))
+    const c1 = JSON.parse(String(configured.stdout).trim())
+    assert.equal(c1.success, true)
+    assert.equal(c1.configuration.initialized, true)
+    assert.equal(c1.configuration.messageDatabase, true)
+    assert.equal(c1.readiness.probes.messageRead.executed, false)
+    assert.equal(c1.readiness.tasks.messages.status, 'unverified')
+    assert.equal(c1.readiness.tasks.messages.ready, false)
+    assert.equal(c1.readiness.tasks.export.status, 'unverified')
+    assert.equal(c1.readiness.tasks.messages.usable, false)
+    assert.ok(c1.readiness.tasks.messages.nextSteps.some((s: string) => /check --deep --json/.test(s)))
+    // 检索索引尚未建立：独立判为 not_ready，而不是跟着消息的 unverified
+    assert.equal(c1.readiness.probes.searchIndex.executed, true)
+    assert.equal(c1.readiness.tasks.searchIndex.status, 'not_ready')
+
+    // 2) 已实读：两个分片都可读 → 查询/导出 ready
+    const deep = runCheck(['--deep'])
+    assert.equal(deep.status, 0, String(deep.stderr).slice(0, 300))
+    const c2 = JSON.parse(String(deep.stdout).trim())
+    assert.equal(c2.success, true)
+    assert.equal(c2.databaseStatus.coverage, 'complete')
+    assert.deepEqual(c2.readiness.probes.messageRead, { executed: true, coverage: 'complete', opened: 2, failed: 0 })
+    assert.equal(c2.readiness.tasks.messages.status, 'ready')
+    assert.equal(c2.readiness.tasks.messages.ready, true)
+    assert.equal(c2.readiness.tasks.export.status, 'ready')
+    assert.equal(c2.readiness.tasks.export.ready, true)
+
+    // 3) 部分不可读：原位写坏一个分片（文件仍在，不改变发现的分片数）→ partial，可用但不完整
+    writeFileSync(join(home, 'db_storage', 'message', 'message_1.db'), Buffer.from('not a sqlcipher database'.repeat(300)))
+    const partial = runCheck(['--deep'])
+    assert.equal(partial.status, 0, String(partial.stderr).slice(0, 300))
+    const c3 = JSON.parse(String(partial.stdout).trim())
+    assert.equal(c3.success, true, '分片部分失败仍属于诊断执行成功')
+    assert.equal(c3.databaseStatus.coverage, 'partial')
+    assert.equal(c3.databaseStatus.totals.opened, 1)
+    assert.equal(c3.databaseStatus.totals.failed, 1)
+    assert.deepEqual(c3.readiness.probes.messageRead, { executed: true, coverage: 'partial', opened: 1, failed: 1 })
+    assert.equal(c3.readiness.tasks.messages.status, 'partial')
+    assert.equal(c3.readiness.tasks.messages.ready, false)
+    assert.equal(c3.readiness.tasks.messages.usable, true)
+    assert.match(c3.readiness.tasks.messages.reason, /可读 1 片 \/ 失败 1 片/)
+    assert.equal(c3.readiness.tasks.export.status, 'partial')
+    assert.equal(c3.readiness.tasks.export.ready, false)
+    assert.equal(c3.readiness.tasks.export.usable, true)
+    // 隐私：readiness 里不出现临时 HOME 路径
+    assert.equal(JSON.stringify(c3.readiness).includes(home), false)
+  } finally {
+    rmSync(home, { recursive: true, force: true })
   }
 })

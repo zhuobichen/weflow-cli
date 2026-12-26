@@ -3,7 +3,7 @@
  * Supports: wxid / @chatroom / @openim / iLink Bot conversation ID
  * (`xxx@im.wechat`) / nickname / remark / index
  */
-import inquirer from 'inquirer'
+import { prompt } from './interactivePrompt.js'
 import { chatService } from '../services/chatService.js'
 import type { ChatSession } from '../types.js'
 
@@ -79,7 +79,7 @@ export async function resolveTalker(input: string, options: ResolveTalkerOptions
     value: s.username,
   }))
 
-  const { selected } = await inquirer.prompt([{
+  const { selected } = await prompt([{
     type: 'select',
     name: 'selected',
     message: `"${input}" 匹配到多个会话，请选择:`,

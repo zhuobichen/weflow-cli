@@ -106,6 +106,59 @@ weflow-cli sessions
 
 Install-time traps (PowerShell execution policy, a non-default data directory, the extra login authorisation step on Linux) are documented in **[OPERATIONS.md](./OPERATIONS.md)** (Chinese); cross-machine setup is in **[docs/SETUP.md](./docs/SETUP.md)**.
 
+### Three steps: confirm readiness, take a minimal read, check the receipt
+
+**Step 1 · Confirm readiness** (`check --json` only runs diagnostics and does not read chat content; `success` means the diagnostic ran — readiness is in `configuration.initialized`, `dependencies` and `nextSteps`):
+
+```powershell
+weflow-cli check --json
+```
+
+**Step 2 · A minimal, authorized read** (only the conversation you named, only 5 messages; no export, no writes):
+
+```powershell
+weflow-cli messages "Contact A" -n 5 --json
+```
+
+**Step 3 · Check the receipt**: the outer JSON receipt carries `meta`. Treat `meta.coverage` as "fully read" only when it is `complete`; `unverified` / `partial` means some shard did not open or did not finish reading — readable messages are still returned, but you must not conclude "there is nothing more".
+
+Complete receipt (all 3 shards opened and read):
+
+```json
+{
+  "success": true,
+  "talker": "Contact A",
+  "messages": [{ "createTime": 1700000000, "content": "…" }],
+  "meta": {
+    "coverage": "complete",
+    "shards": { "scanned": 3, "opened": 3, "failed": 0 },
+    "warnings": [],
+    "pagination": { "limit": 5, "offset": 0, "returned": 1, "mayHaveMore": false }
+  }
+}
+```
+
+Missing-shard receipt (1 shard cannot be opened; readable messages are still returned):
+
+```json
+{
+  "success": true,
+  "talker": "Contact A",
+  "messages": [{ "createTime": 1700000000, "content": "…" }],
+  "meta": {
+    "coverage": "unverified",
+    "shards": { "scanned": 3, "opened": 2, "failed": 1 },
+    "warnings": ["SHARD_UNREADABLE"],
+    "next": "weflow-cli check --deep --json",
+    "pagination": { "limit": 5, "offset": 0, "returned": 1, "mayHaveMore": false }
+  }
+}
+```
+
+`meta.warnings` holds category codes: `SHARD_UNREADABLE` (a shard could not be opened → `unverified`), `SHARD_READ_FAILED` (opened but failed mid-read → `partial`), `READ_FAILED` (the read failed midway → `partial`), `RANGE_TRUNCATED_EARLY` (range cut short → `partial`), `SHARD_COLUMNS_MISSING` (rows came back with fewer fields; warning only), `SHARD_REPORT_UNAVAILABLE` (the backend reports no shard coverage → `unverified`); it contains no shard names, paths or chat content. `meta.next` gives the next step. Normal exports (JSON / JSONL / HTML, etc.) carry the same `meta`; a JSONL export run with `--incremental` / `--resume` refuses before writing anything when coverage is unconfirmed: `success: false`, `code: "EXPORT_COVERAGE_INCOMPLETE"` (a failed read returns `READ_FAILED`), leaving the target file and checkpoint untouched so a clean retry after recovery works. A checkpoint written by an older version may already span a gap: keep the old file and rebuild in a **new directory** over the original time range; do not append history to the old file. Pending sync coverage is described in [docs/SYNC_CONTRACT.md](./docs/SYNC_CONTRACT.md).
+
+**Ask and the daily report follow the same boundary**: every conclusion from `weflow-cli ask` carries its source quote, and "no evidence found" is kept apart from "not done" — when some shards were not read (`unverified`/`partial`), readable facts can be cited but absence or non-delivery cannot be asserted; a complete read with no delivery evidence only says the range holds no such record, leaving offline completion possible; another matter's "sent" is never counted as this promise's delivery, and duplicate display names are listed separately with their session IDs. The daily report's source status counts **failed** and **not updated** sources separately and keeps the successful sources; `search_messages` reports **index coverage** and **shard coverage** separately (100% index coverage never vouches for an unreadable shard); `search_chats` literal search is also labelled as not full-library/full-shard coverage; `get_messages` will not claim "definitely none" when coverage is unconfirmed. Evidence paths and evaluation criteria: [docs/ASK_EVIDENCE_MAP.md](./docs/ASK_EVIDENCE_MAP.md).
+
 ## What it does
 
 Grouped by what you want to do — jump to your own goal:

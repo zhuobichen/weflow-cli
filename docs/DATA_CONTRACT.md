@@ -22,7 +22,7 @@ For new integrations, request the versioned envelope:
 weflow-cli export "<contact>" json --contract weflow-v1 --output "<local-output>"
 ```
 
-The envelope contains `schema: "weflow-message/v1"`, `source`, `generatedAt`, and `messages`. Versioned exports also include optional `coverage` metadata: `requestedFrom`, `requestedTo`, `requestedLimit`, `returned`, `mayHaveMore`, and the oldest/newest returned `createTime`. `mayHaveMore` is deliberately conservative: it is true when the result reaches the requested positive limit, and false only when it does not. The default `raw` contract remains unchanged for existing consumers.
+The envelope contains `schema: "weflow-message/v1"`, `source`, `generatedAt`, and `messages`. Versioned exports also include optional `coverage` metadata: `requestedFrom`, `requestedTo`, `requestedLimit`, `returned`, `mayHaveMore`, and the oldest/newest returned `createTime`. `mayHaveMore` is deliberately conservative: it is true when the result reaches the requested positive limit, and false only when it does not. The default `raw` contract remains unchanged for existing consumers. MCP `wechat.export_messages` returns the same envelope with an optional sibling `meta` (`coverage: complete|unverified|partial`, aggregate `shards {scanned,opened,failed}`, category `warnings`, `next`) and, on a failed read, a redacted `failure {code,message,next}` (never `detail`/paths); both are additive and contain no shard names, chat content or identities. Shard coverage here is separate from search-index coverage and cannot be inferred from it.
 
 The currently supported message fields are:
 

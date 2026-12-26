@@ -131,28 +131,36 @@ def coverage(config, conn, tables) -> dict:
         cached = None
 
     total = cached
-    if not total:
-        try:
-            import nt_common
-            import nt_decrypt as nd
-            k, s = nt_common.derive_database_key(db, '', '')
-            if k:
-                conns = nd.connect_message_shards(db, k, s)
+    shards = None
+    try:
+        import nt_common
+        import nt_decrypt as nd
+        k, s = nt_common.derive_database_key(db, '', '')
+        if k:
+            pairs, failures = nd.connect_message_shards_detailed(db, k, s)
+            shards = {'scanned': len(pairs) + len(failures),
+                      'opened': len(pairs), 'failed': len(failures)}
+            if not total:
                 total = 0
-                for c in conns:
+                for _path, c in pairs:
                     for (t,) in c.execute(
                             "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'Msg%'").fetchall():
                         try:
                             total += c.execute('SELECT count(*) FROM "%s"' % t).fetchone()[0]
                         except Exception:
                             pass
-                try:
-                    os.makedirs(os.path.dirname(COVERAGE_CACHE), exist_ok=True)
-                    with open(COVERAGE_CACHE, 'w', encoding='utf-8') as fh:
-                        json.dump({'token': key_token, 'total': total, 'indexed': indexed}, fh)
-                except OSError:
-                    pass
-        except Exception:
+                # 有分片打不开时 total 只是可读分片的行数，**不写缓存**：否则下一次
+                # 会把「只数了可读部分」当成全库总数，索引覆盖率跟着虚高。
+                if not failures:
+                    try:
+                        os.makedirs(os.path.dirname(COVERAGE_CACHE), exist_ok=True)
+                        with open(COVERAGE_CACHE, 'w', encoding='utf-8') as fh:
+                            json.dump({'token': key_token, 'total': total, 'indexed': indexed}, fh)
+                    except OSError:
+                        pass
+    except Exception:
+        shards = None
+        if not cached:
             total = None
 
     ratio = round(100.0 * indexed / total, 1) if total else None
@@ -163,7 +171,23 @@ def coverage(config, conn, tables) -> dict:
         'note': '微信自带全文索引不收录纯媒体消息（图片/语音/视频/文件内容），'
                 '所以纯 FTS 模式下覆盖的是文本类消息',
         'sampledAt': 'indexed 与 total 是不同时刻数的，可能出现 indexed 略大于 total',
+        # **分开报**：索引覆盖率（多少消息行有索引文本）不是分片覆盖率（分片能不能读）。
+        'shards': shards,
     }
+
+
+def _shard_caveat(shards) -> str:
+    """分片覆盖单独一句，不与索引覆盖率混写。"""
+    if not isinstance(shards, dict) or not shards.get('scanned'):
+        return '分片覆盖未知（没有拿到分片读取报告）；索引覆盖率不等于分片覆盖率。'
+    scanned = int(shards.get('scanned') or 0)
+    opened = int(shards.get('opened') or 0)
+    failed = int(shards.get('failed') or 0)
+    if failed:
+        return ('分片覆盖 %d/%d 可读（%d 个分片不可读）；索引覆盖率不等于分片覆盖率——'
+                '未读分片没有计入，未命中不能证明不存在。' % (opened, scanned, failed))
+    return ('分片覆盖 %d/%d 可读；索引覆盖率与分片覆盖率是两回事——'
+            '分片可读不代表每条消息都被索引。' % (opened, scanned))
 
 
 def _coverage_caveat(cov: dict) -> str:
@@ -173,16 +197,18 @@ def _coverage_caveat(cov: dict) -> str:
     而且 percent 是**全库索引**的比例，不是本次查询的召回率。无论有没有命中，
     输出里都要带这句；拿不到覆盖数据时明说"覆盖未知"。
     **永远不写"已完整检索"**——percent 到 100% 也只说明消息行都有索引文本。
+    分片覆盖（能不能读）另起一句：索引 100% 也不能替分片失败背书。
     """
     cov = cov or {}
     percent = cov.get('percent')
+    shard_line = _shard_caveat(cov.get('shards'))
     if percent is None or cov.get('total') is None:
-        return '覆盖未知：统计不到全库索引覆盖率，未命中不能证明这件事没有发生。'
+        return '覆盖未知：统计不到全库索引覆盖率，未命中不能证明这件事没有发生。' + shard_line
     note = str(cov.get('note') or '')
     media = '' if '补充索引' in note else '，纯媒体消息（图片/语音/视频/文件）不在其中'
     return ('索引覆盖 %d/%d 条消息（%.1f%%%s）；这是全库索引覆盖率，不是本次查询的召回率，'
-            '未命中不能证明这件事没有发生。'
-            % (cov.get('indexed') or 0, cov['total'], percent, media))
+            '未命中不能证明这件事没有发生。%s'
+            % (cov.get('indexed') or 0, cov['total'], percent, media, shard_line))
 
 
 def search(conn, terms, since_epoch, until_epoch, limit, all_words=False, sort_by='time',

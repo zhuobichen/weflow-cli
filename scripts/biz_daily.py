@@ -35,6 +35,7 @@ from _utils import (call_deepseek, load_config, decrypt_lock, get_api_key,
                     RELEVANCE_NAMES, DEFAULT_RELEVANCE,
                     excluded_topics, record_source_topics, load_source_topics,
                     source_prior_candidates, source_topics_path)
+import daily_sources  # B3：来源状态（失败 / 没有更新分开计数，报告缺口）
 
 # sqlcipher3 **只**在需要读本地库那一步 import（见 `_session_publish_days()`）。
 # 为什么要延迟：`daily --rss-feed ...` 是完全不碰微信库的路径，而它在 macOS 上曾因为
@@ -66,6 +67,20 @@ DB_PATH = None  # auto-detect from config
 from _utils import output_root as _output_root  # noqa: E402  (放在常量区，便于阅读)
 
 OUTPUT_ROOT = os.path.join(_output_root(), 'biz-daily')
+
+
+def resolve_rss_feeds_file(value=None):
+    """Where to read the RSS feed list (default: <output_root>/rss-feeds.json).
+
+    The default used to be anchored at ``SCRIPT_DIR/output``, so a user with a
+    custom ``WEFLOW_OUTPUT_DIR`` still read the repo/package output directory
+    (or failed to find their own list). An explicit relative path keeps its
+    old SCRIPT_DIR anchor; an explicit absolute path is used as given.
+    """
+    path = os.path.join(_output_root(), 'rss-feeds.json') if not value else str(value)
+    if not os.path.isabs(path):
+        path = os.path.join(SCRIPT_DIR, path)
+    return path
 # 这里曾有一个 MAX_ARTICLES = 50，注释写着"最多抓取篇数"——**它从来没有被读过**。
 # 真正生效的是 --limit（默认 0 = 不限），所以一天 150–270 篇是常态。一个写着上限
 # 却不生效的常量，比没有它更误导人。
@@ -254,10 +269,12 @@ def browser_history_articles(date_str, tz, limit=300):
         start = int((target - datetime(1601, 1, 1, tzinfo=timezone.utc)).total_seconds() * 1_000_000)
         end = start + 86400 * 1_000_000
         found = {}
+        errors = []
         for profile in base.iterdir():
             hist = profile / 'History'
             if not hist.exists():
                 continue
+            conn = None
             try:
                 conn = sqlite3.connect(f'file:{hist}?mode=ro&immutable=1', uri=True)
                 cur = conn.cursor()
@@ -268,9 +285,19 @@ def browser_history_articles(date_str, tz, limit=300):
                 for url, title, visit in cur.fetchall():
                     if url and url not in found:
                         found[url] = (title or '', visit)
-                conn.close()
-            except Exception:
+            except Exception as exc:
+                # A corrupt/unreadable profile is a FAILED source, not "no history":
+                # returning [] here would make biz_daily report `empty` (未更新).
+                errors.append('%s: %s' % (profile.name, type(exc).__name__))
                 continue
+            finally:
+                if conn is not None:
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
+        if errors:
+            raise RuntimeError('浏览历史库读取失败（%d 个）：%s' % (len(errors), '; '.join(errors)))
         out = []
         for url, (title, visit) in list(found.items())[:limit]:
             when = (datetime(1601, 1, 1, tzinfo=timezone.utc)
@@ -290,8 +317,9 @@ def browser_history_articles(date_str, tz, limit=300):
         return out
     except Exception as exc:
         # **别静默**：这一段直接决定日报里「浏览记录」有没有内容；吞掉就是「看起来没有」而不是「读失败了」。
+        # 抛给 biz_daily，让 sourceStatus 记 failed（BROWSER_HISTORY_READ_FAILED），而不是 empty。
         print(f'[WARN] 浏览记录读取失败: {exc}', file=sys.stderr)
-        return []
+        raise
 
 
 def feed_memory_articles(date_str, tz, limit=500, persist=True):
@@ -344,8 +372,9 @@ def feed_memory_articles(date_str, tz, limit=500, persist=True):
         return out[:limit]
     except Exception as exc:
         # **别静默**：这一段直接决定日报里「信息流」有没有内容；吞掉就是「看起来没有」而不是「读失败了」。
+        # 抛给 biz_daily，让 sourceStatus 记 failed（FEED_MEMORY_READ_FAILED）。
         print(f'[WARN] 信息流读取失败: {exc}', file=sys.stderr)
-        return []
+        raise
 
 
 def article_identity(url: str) -> str:
@@ -392,7 +421,8 @@ def _article_key(entry):
     return 'no-url:%s|%s' % (title, entry.get('time') or '')
 
 
-def merge_articles_json(json_path, date_str, serializable, decision_model=None, session_days=None):
+def merge_articles_json(json_path, date_str, serializable, decision_model=None,
+                        session_days=None, source_status=None):
     """把这一批**并进** `.articles.json`，返回落盘的全部条目（按时间排序）。
 
     为什么必须合并：同一天可能跑两次（午报 13 点 + 日终 24 点）。第二次进来时
@@ -401,14 +431,19 @@ def merge_articles_json(json_path, date_str, serializable, decision_model=None, 
     `index.html` 是**从磁盘上的 md 重建**的 —— 于是"页面是全天、结构化数据只有半天"，
     下游（AI 报告、daily-stats、知识库统计）静默少一半，没有任何地方会报错。
     `.image_map.json` 早就是合并写的（`existing_map.update(...)`），这里只是把它缺的那半补上。
+
+    `source_status`（B3）：本次运行的来源状态列表。写进 `sourceStatus {sources, summary}`，
+    并与此前记录按来源名合并（本次没尝试的旧来源保留上一条，避免第二次运行把上午的缺口抹掉）。
     """
     merged = {}
     session_days = session_days or {}
     previous_model = None
+    previous_status = None
     if json_path.exists():
         try:
             old = json.loads(json_path.read_text(encoding='utf-8'))
             previous_model = old.get('decisionModel')
+            previous_status = old.get('sourceStatus')
             for entry in old.get('articles') or []:
                 key = _article_key(entry)
                 if key:
@@ -435,6 +470,10 @@ def merge_articles_json(json_path, date_str, serializable, decision_model=None, 
         'decisionModel': decision_model if decision_model is not None else previous_model,
         'articles': articles,
     }
+    if source_status is not None:
+        payload['sourceStatus'] = daily_sources.merge_sources(previous_status, source_status)
+    elif previous_status is not None:
+        payload['sourceStatus'] = previous_status
     if low_volume:
         payload['lowVolume'] = low_volume
         # 会话表是**客户端自己的**记录：它也少，就说明推送没到本机，而不是我们读漏了。
@@ -1520,7 +1559,7 @@ def main():
     parser.add_argument('--rss-feed', action='append', default=None, metavar='URL',
                         help='外部 RSS/Atom 订阅源（可重复）。微信 4.2.0.11 起绝大多数公众号推送不再落库，'
                              '这一项用标准订阅源补回缺口；只取 mp.weixin.qq.com 且按当天过滤')
-    parser.add_argument('--rss-feeds-file', default='output/rss-feeds.json', metavar='PATH',
+    parser.add_argument('--rss-feeds-file', default=None, metavar='PATH',
                         help='订阅源配置文件（默认 output/rss-feeds.json，不存在就忽略）。'
                              '把常订阅的源写在这里，定时任务就不用带一长串 --rss-feed')
     parser.add_argument('--rss-opml', default=None, metavar='PATH',
@@ -1612,6 +1651,9 @@ def main():
     if source_filters:
         print(f'公众号筛选: {", ".join(source_filters)}')
 
+    # B3：每个来源的结果都记一条状态；「失败」与「没有更新」分开计数，缺口写进产物。
+    source_statuses = []
+
     # Connect biz db（没有密钥且只跑外部源时跳过：conn/c 置 None 即可）
     if keys['biz_db']:
         raw_key = f"x'{keys['biz_key']}{keys['biz_salt']}'"
@@ -1629,7 +1671,16 @@ def main():
             print(f'        {type(exc).__name__}: {exc}')
             print('        常见原因：文件不存在、权限不足（属主/chmod）、或库正被其他程序独占。')
             print('        排查：ls -l 上面这个路径；若属主不是当前用户，用 chown 或改用有权限的账号运行。')
-            sys.exit(1)
+            if _has_external:
+                # 有外部来源时，一个来源失败不该把其它成功来源一起拖下水：
+                # 保留可读的，把本地库这个缺口如实记下来。
+                print('[WARN] 本地订阅号库打不开；继续使用外部来源，缺口将在来源状态里报告')
+                source_statuses.append(daily_sources.source_entry(
+                    'local', state='failed', error='LOCAL_BIZ_DB_UNREADABLE'))
+                conn = None
+                c = None
+            else:
+                sys.exit(1)
     else:
         conn = None
         c = None
@@ -1715,44 +1766,60 @@ def main():
         except:
             pass
 
+    if c is not None:
+        local_count = len(articles)
+        source_statuses.append(daily_sources.source_entry(
+            'local', state='ok' if local_count else 'empty',
+            items=local_count, added=local_count))
+
     # 订阅号是网页渲染的：**你点开过的**文章只留在内嵌浏览器的历史里（见
     # `browser_history_articles` 的说明）。默认关——它补的是"读过但没推送落库"的那部分，
     # 打开它意味着把浏览记录也纳入日报，这该由用户显式决定。
     if getattr(args, 'browser_history', False):
+        state, error = 'empty', None
         try:
             extra = browser_history_articles(date_str, tz)
         except Exception:
-            extra = []
+            extra, state, error = [], 'failed', 'BROWSER_HISTORY_READ_FAILED'
         if extra:
-            seen = {_article_key(item) for item in articles}
-            added = [item for item in extra if _article_key(item) not in seen]
-            articles.extend(added)
+            state = 'ok'
+        seen = {_article_key(item) for item in articles}
+        added = [item for item in extra if _article_key(item) not in seen]
+        articles.extend(added)
+        if added:
             print(f'  浏览记录补入 {len(added)} 篇（客户端里打开过、但推送没落库的）')
+        source_statuses.append(daily_sources.source_entry(
+            'browser-history', state=state, items=len(extra),
+            added=len(added), error=error))
 
     # 信息流内存补读（M-05）：4.2 的下滑文章只在小程序内存里，本地库没有（D-144）。
     # 默认关——它补的范围取决于用户滚动/打开过多少，不该默认纳入日报。
     if getattr(args, 'feed_memory', False):
+        state, error = 'empty', None
         try:
             extra = feed_memory_articles(date_str, tz, persist=not getattr(args, 'feed_memory_no_store', False))
         except Exception:
-            extra = []
+            extra, state, error = [], 'failed', 'FEED_MEMORY_READ_FAILED'
         if extra:
-            seen = {_article_key(item) for item in articles}
-            added = [item for item in extra if _article_key(item) not in seen]
-            articles.extend(added)
+            state = 'ok'
+        seen = {_article_key(item) for item in articles}
+        added = [item for item in extra if _article_key(item) not in seen]
+        articles.extend(added)
+        if added:
             print(f'  信息流内存补入 {len(added)} 篇（WMPF 内存里的文章，未抓正文）')
+        source_statuses.append(daily_sources.source_entry(
+            'feed-memory', state=state, items=len(extra),
+            added=len(added), error=error))
 
     # 外部 RSS 订阅源：微信 4.2.0.11 起，绝大多数公众号推送不再写入消息库
     # （实测同一账号 10-26/27 每天 480+ 行，升级后掉到 11 行），界面里的列表改为联网现拉。
     # 这一项让日报能接标准订阅源（RSS/Atom）把缺口补回来，不涉及任何非官方协议。
     rss_feeds = list(getattr(args, 'rss_feed', None) or [])
+    rss_feed_articles = None
+    rss_feed_articles_detailed = None
     try:
-        from rss_feed import load_rss_feeds, load_opml_feeds, rss_feed_articles
-        feeds_file = getattr(args, 'rss_feeds_file', None)
-        if feeds_file and not os.path.isabs(feeds_file):
-            # 锚到仓库根而不是进程工作目录：定时任务由 Task Scheduler 拉起，
-            # 工作目录可能是 C:\Windows\System32，相对路径会静默读不到配置。
-            feeds_file = os.path.join(SCRIPT_DIR, feeds_file)
+        from rss_feed import load_rss_feeds, load_opml_feeds, rss_feed_articles, rss_feed_articles_detailed
+        feeds_file = resolve_rss_feeds_file(getattr(args, 'rss_feeds_file', None))
         for url in load_rss_feeds(feeds_file):
             if url not in rss_feeds:
                 rss_feeds.append(url)
@@ -1766,30 +1833,53 @@ def main():
     except Exception:
         pass
     if rss_feeds:
-        try:
-            extra = rss_feed_articles(date_str, tz, rss_feeds)
-        except Exception as exc:
-            extra = []
-            print(f'  RSS 读取失败（不影响其它数据源）: {type(exc).__name__}')
-        if extra:
-            seen = {_article_key(item) for item in articles}
-            added = [item for item in extra if _article_key(item) not in seen]
+        reports = []
+        if rss_feed_articles_detailed is not None:
+            try:
+                _extra, reports = rss_feed_articles_detailed(date_str, tz, rss_feeds)
+            except Exception as exc:
+                print(f'  RSS 读取失败（不影响其它数据源）: {type(exc).__name__}')
+        if not reports and rss_feed_articles is not None:
+            # 旧版 rss_feed（没有 detailed）兜底：整体成败都算在这一个来源上。
+            try:
+                extra = rss_feed_articles(date_str, tz, rss_feeds)
+            except Exception:
+                extra = []
+            reports = [{'index': 1, 'state': 'ok' if extra else 'empty',
+                        'items': len(extra), 'articles': extra}]
+        if not reports:
+            reports = [{'index': index, 'state': 'failed', 'items': 0, 'articles': [],
+                        'error': 'RSS_FETCH_FAILED'}
+                       for index in range(1, len(rss_feeds) + 1)]
+        seen = {_article_key(item) for item in articles}
+        added_total = 0
+        for rep in reports:
+            feed_articles = rep.get('articles') or []
+            added = [it for it in feed_articles if _article_key(it) not in seen]
+            seen.update(_article_key(it) for it in added)
             articles.extend(added)
-            print(f'  RSS 补入 {len(added)} 篇（来自 {len(rss_feeds)} 个订阅源）')
+            added_total += len(added)
+            source_statuses.append(daily_sources.source_entry(
+                'rss', rep.get('index') or 1, state=rep.get('state') or 'empty',
+                items=rep.get('items') if rep.get('items') is not None else len(feed_articles),
+                added=len(added), error=rep.get('error')))
+        if added_total:
+            print(f'  RSS 补入 {added_total} 篇（来自 {len(rss_feeds)} 个订阅源）')
 
     # 外部文章列表 JSON：协议中立的接入口。谁用什么办法拿到这批文章与本工具无关，
     # 这里只负责"按日期过滤 + 去重 + 合并进当天"。
     extra_files = getattr(args, 'articles_json', None)
     if extra_files:
         merged_total = 0
-        for path in extra_files:
+        for file_index, path in enumerate(extra_files, 1):
+            state, error = 'empty', None
+            picked = []
             try:
                 with open(path, 'r', encoding='utf-8') as fh:
                     payload = json.load(fh)
                 items = payload.get('articles', []) if isinstance(payload, dict) else payload
                 if not isinstance(items, list):
-                    continue
-                picked = []
+                    items = []
                 for item in items:
                     if not isinstance(item, dict):
                         continue
@@ -1815,14 +1905,23 @@ def main():
                         'time': item.get('time') or '',
                         'timestamp': int(ts),
                     })
-                seen = {_article_key(it) for it in articles}
-                added = [it for it in picked if _article_key(it) not in seen]
-                articles.extend(added)
-                merged_total += len(added)
+                state = 'ok' if picked else 'empty'
             except Exception as exc:
+                state, error = 'failed', 'ARTICLES_JSON_UNREADABLE'
                 print(f'  外部文章文件读取失败（跳过）: {type(exc).__name__}')
+            seen = {_article_key(it) for it in articles}
+            added = [it for it in picked if _article_key(it) not in seen]
+            articles.extend(added)
+            merged_total += len(added)
+            source_statuses.append(daily_sources.source_entry(
+                'articles-json', file_index, state=state, items=len(picked),
+                added=len(added), error=error))
         if merged_total:
             print(f'  外部文章补入 {merged_total} 篇（来自 {len(extra_files)} 个文件）')
+
+    source_brief = daily_sources.render_brief(source_statuses)
+    if source_brief:
+        print('  ' + source_brief)
 
     # Sort by time
     articles.sort(key=lambda a: a['timestamp'])
@@ -2124,10 +2223,20 @@ def main():
     try:
         merged_articles = merge_articles_json(
             json_path, date_str, serializable, decision_model,
-            session_activity(config, keys['biz_db']) if keys['biz_db'] else {})
+            session_activity(config, keys['biz_db']) if keys['biz_db'] else {},
+            source_status=source_statuses)
         print(f'  ✓ 结构化数据: {json_path} ({len(merged_articles)} 篇，本次新增 {len(serializable)} 篇)')
     except Exception as e:
         print(f'  [WARN] JSON 写入失败: {e}')
+
+    # B3：来源状态落在 `.articles.json` 的 `sourceStatus`，README 与下游都从这一份读；
+    # 读不到就什么都不写，而不是把缺口说成「全部成功」。
+    source_status = None
+    try:
+        payload = json.loads(json_path.read_text(encoding='utf-8'))
+        source_status = payload.get('sourceStatus')
+    except Exception:
+        source_status = None
 
     # Write new article files
     for topic in TOPICS:
@@ -2351,6 +2460,9 @@ def main():
         index_lines.append(f'> 📋 **今日简报**\n> \n> {briefing}\n')
     index_lines.append(f'共 {len(all_articles)} 篇推送，按主题分类')
     index_lines.append('')
+    if source_status:
+        # B3：把失败 / 未更新分别写出来；缺口不能让读者自己去猜。
+        index_lines += daily_sources.render_lines(source_status.get('sources') or [])
     for topic in TOPICS:
         group = [a for a in all_articles if a['topic'] == topic]
         if not group:

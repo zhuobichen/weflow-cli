@@ -41,6 +41,15 @@ export interface SearchMessagesCoverage {
   percent: number | null
   note: string
   sampledAt?: string
+  /**
+   * 分片覆盖（B3）：`scanned/opened/failed` 是分片能不能读，和前面的 `indexed/total`
+   * （索引覆盖率）是两个维度。缺失时按「分片覆盖未知」处理，不能拿索引 100% 代替。
+   */
+  shards?: {
+    scanned?: number
+    opened?: number
+    failed?: number
+  } | null
   index?: {
     mode?: string
     built?: boolean

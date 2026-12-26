@@ -5,7 +5,7 @@
  * 状态文件在 `~/.weflow-cli/daemon.json`（含令牌，0600，不打印）；`WEFLOW_DAEMON=0` 可全程关闭。
  */
 import type { Command } from 'commander'
-import { daemonStatus, ensureDaemon, stopDaemon } from '../../src/services/localDaemon.js'
+import { daemonStatus, ensureDaemon, stopDaemon, warmupForMcp } from '../../src/services/localDaemon.js'
 
 export function registerDaemonCommands(program: Command): void {
   const daemon = program
@@ -19,9 +19,30 @@ export function registerDaemonCommands(program: Command): void {
     .action(async (opts) => {
       const res = await ensureDaemon({ timeoutMs: 8000 })
       if (!res.ok) {
-        const err = { success: false, code: 'DAEMON_START_FAILED', error: res.error || '启动失败' }
+        const err = {
+          success: false,
+          code: res.code || 'DAEMON_START_FAILED',
+          error: res.error || '启动失败',
+          ...(res.hint ? { hint: res.hint } : {}),
+        }
         if (opts.json) console.log(JSON.stringify(err))
-        else console.error(err.error)
+        else console.error(`${err.error}${err.hint ? `\n${err.hint}` : ''}`)
+        process.exit(1)
+      }
+      // 预热失败要给明确诊断：daemon 能 ping 不等于它真的能加载读图/导出模块
+      // （旧解释器可执行但缺 sqlcipher3/zstandard 时就是这种状态）。
+      // `WEFLOW_WARMUP=0` 时 warmup 会 skipped，保持旧行为不额外要求预热。
+      const warm = await warmupForMcp()
+      if (!warm.ok && !warm.skipped) {
+        const err = {
+          success: false,
+          code: warm.code || 'DAEMON_WARMUP_FAILED',
+          error: warm.error || 'daemon 预热失败',
+          ...(warm.hint ? { hint: warm.hint } : {}),
+          ...(warm.reprobed ? { reprobed: true } : {}),
+        }
+        if (opts.json) console.log(JSON.stringify(err))
+        else console.error(`${err.error}${err.hint ? `\n${err.hint}` : ''}`)
         process.exit(1)
       }
       const payload = {
@@ -30,6 +51,7 @@ export function registerDaemonCommands(program: Command): void {
         alreadyRunning: res.started === false,
         running: true,
         ...(res.status || {}),
+        ...(warm.skipped ? { warmupSkipped: true } : { warmed: true, ...(warm.reprobed ? { reprobed: true } : {}) }),
       }
       if (opts.json) {
         console.log(JSON.stringify(payload))

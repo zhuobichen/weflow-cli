@@ -15,7 +15,8 @@ Agent 有独立版本号（与 npm 包版本解耦，因为 Agent 迭代比发�
 
 | 版本 | 日期 | 摘要 | 对应决策/迭代 |
 |---|---|---|---|
-| **agent-v1.2.0**（当前） | 2026-12-26 | 读取侧会话可见性（issue #31）：`readVisibility=off\|blacklist\|whitelist` 时助手/MCP 读工具源头排除隐藏会话；默认 off，发送权限不变 | EXP-053 / D-250 |
+| **agent-v1.3.0**（当前） | 2026-12-26 | 缺数据时说清边界（B3）：`get_messages`/`get_messages`/`search_messages`/`search_chats` 带覆盖与边界说明（索引覆盖率不冒充分片覆盖率）；`ask` 在分片不可读/完整范围无交付/另一事项「已发」/重名/同秒时保留判断、不越界断言；`get_daily_report` 与 MCP `wechat.get_daily` 把来源「失败」与「未更新」分开计数并保留成功来源 | EXP-054 / D-259 |
+| agent-v1.2.0 | 2026-12-26 | 读取侧会话可见性（issue #31）：`readVisibility=off\|blacklist\|whitelist` 时助手/MCP 读工具源头排除隐藏会话；默认 off，发送权限不变 | EXP-053 / D-250 |
 | agent-v1.1.0 | 2026-12-18 | 新增专题空间 3 个助手工具：`list_topics` / `topic_scan` / `get_topic`（按「一件事」跨聊天/公众号/收藏/待办汇集；增量、带 ref/why） | EXP-052 |
 | agent-v1.0.20 | 2026-12-17 | `search_messages` 的返回文本补上覆盖率与「没找到≠不存在」的说明（零命中同样带）；底层算好的 coverage 此前被组装文本时丢掉 | EXP-051 |
 | agent-v1.0.19 | 2026-12-09 | 「我有几个联系人」给准确人数（按标识符拆群/公众号）；`list_sessions` 超限时给下一步而不是只报错 | EXP-039 |
@@ -43,6 +44,44 @@ Agent 有独立版本号（与 npm 包版本解耦，因为 Agent 迭代比发�
 新增能力或行为语义变化 bump minor，修复/措辞/小调整 bump patch；同时在本表加一行、
 在 `agentVersion.ts` 更新 `version`/`released`/`note`、提交信息带 `agent-vX.Y.Z`。
 详细规则见 `AGENTS.md` Documentation Protocol。
+
+---
+
+## 2026-12-26 · 缺数据时说清边界：把「没找到」与「没发生」拆开（EXP-054，B3）
+
+**触发.** 质量行动单 B3：问答与日报在缺数据时容易把「可读部分没找到」说成「没有兑现」，
+把索引覆盖率当成「分片都读了」，把日报「一个来源失败」与「一个来源没更新」混成一个数。
+
+**排查 / 改动.**
+- `scripts/ask.py`：改用 `connect_message_shards_detailed` 取分片报告；`promises.load_messages`
+  多分片按时间合并（原先按分片顺序拼，「后续」窗口会跨错分片）、同秒按 rowid 稳定、隐藏会话源头跳过；
+  `ask_judge.classify_promise` 要求交付证据与本承诺同一事项（另一事项的「已发」只作歧义提示）；
+  模板与模型组句都按覆盖结论给边界，引用带 `talkerId+秒+原文` 身份（承诺/后续/另一事项三处）；
+  重名会话分别标 `会话：<id>` 并明确「没有合并」。新增 `scripts/answer_boundary.py` 纯函数。
+- `scripts/assistantTools.ts` / `mcp-server/index.ts`：`get_messages` 走 A1 详细读并附覆盖回执
+  （拿不到分片报告=unverified，不当成完整）；`searchCoverageNote` 把索引覆盖率与分片覆盖率分开说；
+  MCP `wechat.export_messages` 信封外层加可选 `meta`（+脱敏 `failure`）；`get_daily_report` /
+  `wechat.get_daily` 附来源缺口。
+- 日报：`scripts/daily_sources.py` + `rss_feed.rss_feed_articles_detailed` + `biz_daily` 逐来源状态
+  （ok/empty/failed/skipped），写进 `.articles.json` 的 `sourceStatus` 与 README「来源状态」，
+  同日重跑按来源名合并（本次没尝试的旧来源保留上一条）；本地库打不开且有外部源时不再整体退出。
+- 评测：`test/ask_boundary_eval_test.py` + `test/fixtures/ask_boundary/`（固定 12 例 + 长期 50 例，
+  合成加密库、离线档、Python socket/urllib 与 Node fetch 双阻断、MCP/CLI 探针）；`test/ask-boundary.test.ts`
+  钉纯函数 + CLI/MCP 可见性与日报缺口；`test/ask_pipeline_test.py` 既有用例保持通过。
+
+**实测（本机，离线，无真实消息/外部模型/网络）.** 固定 12 例 12/12；长期 50 例 50/50；
+可答题 46/46（固定 10/10；50 例含部分「保留判断」题，见 runner 报告口径）；引用可回查 65/65（固定 18/18）；
+应保留判断却作断言 0；越权 0；正对照 10/10（固定 6/6）；日报「失败 1 + 未更新 1 + 成功 1」两种状态分开计数、
+成功来源 2 篇保留。
+
+**试过但没用 / 未做.** 一开始用「裸 `未完成/没兑现` 禁止词」判越界，把合规边界句
+「不能据此断言未完成或未兑现」自己误杀——改为「裸断言检测 + 有 hedge 限定就放过」，并把合规文案统一成
+「未兑现」避免与禁止词同形。未做：真实微信数据验证、外部模型组句路径的真实调用（只测了本地假 composer /
+守卫回退）、日报 `browser_history`/`feed_memory` 内部吞异常导致的「失败 vs 未更新」区分（RSS/JSON 与本地库已分）。
+
+**教训.** 「读不全」不是文案问题：覆盖信息必须从**同一次读取**带出来，且索引覆盖与分片覆盖是两个维度；
+「没找到证据」与「没做」之间要有一道确定性守卫，不能只靠模型自觉；日报多来源必须逐来源记状态，
+否则「失败」与「没更新」在产物里长得一样。
 
 ---
 

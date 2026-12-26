@@ -12,15 +12,31 @@
  */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { normalizeOutputFormatArgs, wantsMachineJson } from '../bin/cliHelpers.js'
 
-function runCli(args: string[]) {
+function runCli(args: string[], env?: NodeJS.ProcessEnv) {
   return spawnSync(process.execPath, [
     '--import', 'tsx', join(process.cwd(), 'bin', 'weflow-cli.ts'), ...args,
-  ], { cwd: process.cwd(), encoding: 'utf8' })
+  ], { cwd: process.cwd(), encoding: 'utf8', ...(env ? { env } : {}) })
+}
+
+/** 已编译入口（cli.cjs → dist/）；CI 先 build，本地未 build 时用 skip 明示而不是静默通过。 */
+function runDist(args: string[], env?: NodeJS.ProcessEnv) {
+  return spawnSync(process.execPath, [join(process.cwd(), 'cli.cjs'), ...args], {
+    cwd: process.cwd(), encoding: 'utf8', ...(env ? { env } : {}),
+  })
+}
+
+const DIST_READY = existsSync(join(process.cwd(), 'dist', 'bin', 'weflow-cli.js'))
+
+function cleanEnv(extra: Record<string, string | undefined> = {}): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env, ...extra }
+  if (extra.WEFLOW_OUTPUT_FORMAT === undefined) delete env.WEFLOW_OUTPUT_FORMAT
+  return env
 }
 
 function isSingleJson(text: string): boolean {
@@ -280,4 +296,167 @@ test('声明了 --json 的命令里，校验 helper 一律带上 opts.json', () 
   assert.deepEqual(bad, [],
     `这些校验忘了把 opts.json 传进去（helper 默认 json=false），JSON 模式下会往 stdout 写彩色散文：`
     + bad.join('、'))
+})
+
+// ── B1：Commander 解析错误（缺必需参数 / 未知选项）也必须是一份可解析 JSON ──────
+//
+// 2026-12-26 复现：空 HOME 下 `node cli.cjs messages --json` 与
+// `node cli.cjs sessions --badoption --json` 的 stdout 都是 0 字节（Commander 只往 stderr
+// 打了一句 error:...）。机器调用方拿到非零退出码，却在 stdout 上什么都解析不出来。
+// 现在三种入口（--json / --format json / WEFLOW_OUTPUT_FORMAT=json）都要在 stdout 上给出
+// **恰好一份** JSON：success:false + 稳定错误码 + 非零退出，且不回显原始敏感参数。
+
+type JsonEntry = { name: string; args: string[]; env?: NodeJS.ProcessEnv }
+
+const PARSE_ERROR_ENTRIES: JsonEntry[] = [
+  { name: '--json', args: ['--json'] },
+  { name: '--format json', args: ['--format', 'json'] },
+  { name: '--format=json', args: ['--format=json'] },
+  { name: 'WEFLOW_OUTPUT_FORMAT=json', args: [], env: cleanEnv({ WEFLOW_OUTPUT_FORMAT: 'json' }) },
+]
+
+for (const entry of PARSE_ERROR_ENTRIES) {
+  test(`解析错误（${entry.name}）：缺必需参数 messages 输出一份 JSON`, () => {
+    const r = runCli(['messages', ...entry.args], entry.env)
+    assert.equal(r.status, 1, `应当以失败退出；stdout=${JSON.stringify(r.stdout.slice(0, 200))}`)
+    assert.ok(isSingleJson(r.stdout), `stdout 必须恰好是一份 JSON；实际=${JSON.stringify(r.stdout.slice(0, 300))}`)
+    const body = JSON.parse(r.stdout)
+    assert.equal(body.success, false)
+    assert.equal(body.code, 'INVALID_ARGUMENT')
+    assert.equal(body.reason, 'MISSING_ARGUMENT')
+    assert.equal(body.field, 'talker')
+    assert.ok(body.error)
+  })
+
+  test(`解析错误（${entry.name}）：未知选项 sessions --badoption 输出一份 JSON`, () => {
+    const r = runCli(['sessions', '--badoption', ...entry.args], entry.env)
+    assert.equal(r.status, 1, `应当以失败退出；stdout=${JSON.stringify(r.stdout.slice(0, 200))}`)
+    assert.ok(isSingleJson(r.stdout), `stdout 必须恰好是一份 JSON；实际=${JSON.stringify(r.stdout.slice(0, 300))}`)
+    const body = JSON.parse(r.stdout)
+    assert.equal(body.success, false)
+    assert.equal(body.code, 'INVALID_ARGUMENT')
+    assert.equal(body.reason, 'UNKNOWN_OPTION')
+    assert.equal(body.field, '--badoption')
+    assert.ok(body.error)
+  })
+}
+
+test('解析错误：未知命令 / 选项缺取值 / 多余参数也走同一 JSON 信封', () => {
+  const unknownCommand = runCli(['definitely-not-a-command', '--json'])
+  assert.equal(unknownCommand.status, 1)
+  const uc = JSON.parse(unknownCommand.stdout)
+  assert.equal(uc.reason, 'UNKNOWN_COMMAND')
+  assert.equal(uc.field, 'definitely-not-a-command')
+
+  const missingValue = runCli(['sessions', '--json', '--limit'])
+  assert.equal(missingValue.status, 1)
+  const mv = JSON.parse(missingValue.stdout)
+  assert.equal(mv.reason, 'MISSING_OPTION_VALUE')
+  assert.equal(mv.field, '--limit')
+
+  const excess = runCli(['sessions', 'extra', '--json'])
+  assert.equal(excess.status, 1)
+  const ex = JSON.parse(excess.stdout)
+  assert.equal(ex.reason, 'EXCESS_ARGUMENTS')
+
+  // `--json` 被 -n 当成取值吃掉时，opts.json 是 false，但调用方明明要机器输出：
+  // 校验层再看一眼 argv，仍然给出可解析 JSON（field 仍指向 limit）。
+  const consumed = runCli(['sessions', '-n', '--json'])
+  assert.equal(consumed.status, 1)
+  assert.ok(isSingleJson(consumed.stdout), `stdout=${JSON.stringify(consumed.stdout.slice(0, 200))}`)
+  const cv = JSON.parse(consumed.stdout)
+  assert.equal(cv.success, false)
+  assert.equal(cv.code, 'INVALID_ARGUMENT')
+  assert.equal(cv.field, 'limit')
+})
+
+test('解析错误不回显敏感参数（值、令牌形态的未知选项都不出现在 stdout）', () => {
+  const secret = 'sk-' + 'S'.repeat(40)
+  const cases: Array<{ args: string[]; leaks: string[] }> = [
+    { args: ['sessions', `--badoption=${secret}`, '--json'], leaks: [secret] },
+    { args: ['sessions', '--json', `--token=hunter2-secret-value`], leaks: ['hunter2-secret-value'] },
+    { args: ['messages', '--json', `--api-key=hunter2-secret-value`], leaks: ['hunter2-secret-value'] },
+    { args: ['sessions', `--${secret}`, '--json'], leaks: [secret] },
+  ]
+  for (const c of cases) {
+    const r = runCli(c.args)
+    assert.equal(r.status, 1, `args=${c.args.join(' ')}`)
+    assert.ok(isSingleJson(r.stdout), `stdout=${JSON.stringify(r.stdout.slice(0, 200))}`)
+    for (const leak of c.leaks) {
+      assert.equal(r.stdout.includes(leak), false, `错误输出泄露了敏感参数 ${leak}: ${r.stdout}`)
+      assert.equal(r.stderr.includes(leak), false, `stderr 也不该回显敏感参数 ${leak}: ${r.stderr}`)
+    }
+  }
+})
+
+test('解析错误：--format 的非法取值也不回显长/疑似令牌的输入（yaml 仍给出可读提示）', () => {
+  const yaml = runCli(['capabilities', '--format', 'yaml'])
+  assert.equal(yaml.status, 1)
+  const y = JSON.parse(yaml.stdout)
+  assert.equal(y.code, 'INVALID_FORMAT')
+  assert.match(String(y.error), /yaml/)
+
+  const secret = 'sk-' + 'T'.repeat(40)
+  const bad = runCli(['capabilities', `--format=${secret}`, '--json'])
+  assert.equal(bad.status, 1)
+  assert.ok(isSingleJson(bad.stdout))
+  assert.equal(bad.stdout.includes(secret), false, `非法 --format 取值被回显了：${bad.stdout}`)
+})
+
+test('纯文本帮助/版本保持不变（即使 --json 或 env 要求 JSON）', () => {
+  const helps: Array<{ args: string[]; env?: NodeJS.ProcessEnv; needle: RegExp }> = [
+    { args: ['--help'], needle: /Usage: weflow-cli/ },
+    { args: ['--help'], env: cleanEnv({ WEFLOW_OUTPUT_FORMAT: 'json' }), needle: /Usage: weflow-cli/ },
+    { args: ['--version'], needle: /\d+\.\d+\.\d+/ },
+    { args: ['--version'], env: cleanEnv({ WEFLOW_OUTPUT_FORMAT: 'json' }), needle: /\d+\.\d+\.\d+/ },
+    { args: ['sessions', '--help'], needle: /Usage: weflow-cli sessions/ },
+    { args: ['sessions', '--help'], env: cleanEnv({ WEFLOW_OUTPUT_FORMAT: 'json' }), needle: /Usage: weflow-cli sessions/ },
+    { args: ['sessions', '--help', '--format', 'json'], needle: /Usage: weflow-cli sessions/ },
+    { args: ['messages', '--help', '--json'], needle: /Usage: weflow-cli messages/ },
+  ]
+  for (const h of helps) {
+    const r = runCli(h.args, h.env)
+    assert.equal(r.status, 0, `args=${h.args.join(' ')} stderr=${String(r.stderr).slice(0, 200)}`)
+    assert.equal(isSingleJson(r.stdout), false, `帮助/版本不应变成 JSON：${r.stdout.slice(0, 120)}`)
+    assert.match(r.stdout, h.needle)
+  }
+  // mcp 不走 --json 注入：env 要求 JSON 时它仍按 MCP 命令处理（这里用 --help 验证不注入、不误报）
+  const mcpHelp = runCli(['mcp', '--help'], cleanEnv({ WEFLOW_OUTPUT_FORMAT: 'json' }))
+  assert.equal(mcpHelp.status, 0, String(mcpHelp.stderr).slice(0, 200))
+  assert.equal(isSingleJson(mcpHelp.stdout), false)
+  assert.match(mcpHelp.stdout, /Usage: weflow-cli mcp/)
+})
+
+test('wantsMachineJson：mcp 不注入；--json / --json-result / --format json 才进入机器模式', () => {
+  assert.equal(wantsMachineJson(normalizeOutputFormatArgs(['sessions'], 'json').argv), true)
+  assert.equal(wantsMachineJson(normalizeOutputFormatArgs(['sessions', '--format', 'json']).argv), true)
+  assert.equal(wantsMachineJson(normalizeOutputFormatArgs(['sessions', '--format', 'text'], 'json').argv), false)
+  assert.equal(wantsMachineJson(normalizeOutputFormatArgs(['mcp'], 'json').argv), false, 'mcp 保持 stdio，不因 env 进入 JSON 错误模式')
+  assert.equal(wantsMachineJson(normalizeOutputFormatArgs(['fav', 'export', 'json', '--json-result']).argv), true)
+  // 普通文本模式的未知选项仍是原来的 stderr 散文（不改变人读体验）
+  const text = runCli(['sessions', '--badoption'])
+  assert.equal(text.status, 1)
+  assert.equal(text.stdout, '')
+  assert.match(text.stderr, /unknown option '--badoption'/)
+})
+
+test('已编译 dist 入口（cli.cjs）：缺参数与未知选项同样输出一份 JSON', { skip: DIST_READY ? false : 'dist 未构建（先 npm run build）' }, () => {
+  const cases: Array<{ args: string[]; env?: NodeJS.ProcessEnv; reason: string; field: string }> = [
+    { args: ['messages', '--json'], reason: 'MISSING_ARGUMENT', field: 'talker' },
+    { args: ['sessions', '--badoption', '--json'], reason: 'UNKNOWN_OPTION', field: '--badoption' },
+    { args: ['messages', '--format', 'json'], reason: 'MISSING_ARGUMENT', field: 'talker' },
+    { args: ['sessions', '--badoption', '--format', 'json'], reason: 'UNKNOWN_OPTION', field: '--badoption' },
+    { args: ['messages'], env: cleanEnv({ WEFLOW_OUTPUT_FORMAT: 'json' }), reason: 'MISSING_ARGUMENT', field: 'talker' },
+    { args: ['sessions', '--badoption'], env: cleanEnv({ WEFLOW_OUTPUT_FORMAT: 'json' }), reason: 'UNKNOWN_OPTION', field: '--badoption' },
+  ]
+  for (const c of cases) {
+    const r = runDist(c.args, c.env)
+    assert.equal(r.status, 1, `dist args=${c.args.join(' ')} stderr=${String(r.stderr).slice(0, 200)}`)
+    assert.ok(isSingleJson(r.stdout), `dist stdout 必须恰好是一份 JSON；实际=${JSON.stringify(r.stdout.slice(0, 300))}`)
+    const body = JSON.parse(r.stdout)
+    assert.equal(body.success, false)
+    assert.equal(body.code, 'INVALID_ARGUMENT')
+    assert.equal(body.reason, c.reason)
+    assert.equal(body.field, c.field)
+  }
 })

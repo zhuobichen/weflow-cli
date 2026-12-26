@@ -28,6 +28,7 @@ import { safeChildPath, safeDate } from '../src/utils/mcpSecurity.js'
 import { resolveOutputRoot } from '../src/utils/outputRoot.js'
 import { chatService } from '../src/services/chatService.js'
 import { createWeFlowEnvelope } from '../src/services/messageContract.js'
+import { buildReadMeta } from '../src/services/readCoverage.js'
 import { resolveHttpOptions } from './httpConfig.js'
 import { startHttpServer } from './http.js'
 import {
@@ -55,7 +56,7 @@ import { resolveSince } from '../src/utils/dateRange.js'
 
 
 /** 简单的 HTML → Markdown 转换（处理微信文章常见结构） */
-import { boundedToolInteger, MCP_TOOL_DEFS, executeTool } from '../src/services/assistantTools.js'
+import { boundedToolInteger, MCP_TOOL_DEFS, dailySourceGapNote, executeTool } from '../src/services/assistantTools.js'
 import { AssistantMemory } from '../src/services/assistantMemory.js'
 import { PLUGIN_TOOL_PREFIX, callPluginTool, closePlugins, listPluginTools } from '../src/services/pluginService.js'
 
@@ -137,12 +138,40 @@ async function exportMessagesForMcp(args: Record<string, any>): Promise<string> 
   if (from !== undefined && to !== undefined && from > to) throw new Error('from 不能晚于 to')
 
   const talker = await resolveMcpTalker(args.contact)
-  const messages = await chatService.getMessagesInRange(talker, limit, from, to)
-  return JSON.stringify(createWeFlowEnvelope(messages, new Date().toISOString(), {
+  // B3：和 CLI/助手读同一条详细读，把分片覆盖回执（可选 meta）附在信封外层；
+  // 读失败不再伪装成空消息——原字段不变，只增不改。
+  const svc = chatService as any
+  let messages: any[]
+  let meta
+  let failure: { code: string; message: string; next: string } | undefined
+  if (typeof svc.getMessagesInRangeDetailed === 'function') {
+    const detailed = await svc.getMessagesInRangeDetailed(talker, limit, from, to)
+    messages = Array.isArray(detailed?.messages) ? detailed.messages : []
+    meta = buildReadMeta({
+      shards: detailed?.shards,
+      truncatedEarly: detailed?.truncatedEarly === true,
+    })
+    if (detailed?.failure) {
+      failure = {
+        code: String(detailed.failure.code || 'query-failed'),
+        message: String(detailed.failure.message || '读取失败'),
+        next: String(detailed.failure.next || 'weflow-cli check --deep --json'),
+      }
+    }
+  } else {
+    messages = await chatService.getMessagesInRange(talker, limit, from, to)
+    meta = buildReadMeta({})
+  }
+  const envelope = createWeFlowEnvelope(messages, new Date().toISOString(), {
     requestedFrom: from,
     requestedTo: to,
     requestedLimit: limit,
-  }), null, 2)
+  })
+  return JSON.stringify({
+    ...envelope,
+    meta,
+    ...(failure ? { failure } : {}),
+  }, null, 2)
 }
 
 function parseFrontmatter(text: string): Record<string, any> {
@@ -448,7 +477,17 @@ export function buildServer(): Server {
           const date = safeDate(args.date) || dates.find(d => /^\d{4}-\d{2}-\d{2}$/.test(d)) || ''
           const readme = safeChildPath(BIZ_DAILY, join(date, 'README.md'))
           if (!readme || !existsSync(readme)) return { content: [{ type: 'text', text: `未找到 ${date} 的日报` }] }
-          return { content: [{ type: 'text', text: readFileSync(readme, 'utf-8') }] }
+          let text = readFileSync(readme, 'utf-8')
+          // B3：旧日报的 README 里没有来源状态时，从结构化文件补一句「失败/未更新」缺口；
+          // 新日报已由 README 自带来源状态，不重复贴。
+          const articlesPath = safeChildPath(BIZ_DAILY, join(date, '.articles.json'))
+          if (articlesPath && existsSync(articlesPath) && !text.includes('来源状态')) {
+            try {
+              const gap = dailySourceGapNote(JSON.parse(readFileSync(articlesPath, 'utf-8')))
+              if (gap) text += `\n\n[来源缺口] ${gap}`
+            } catch { /* 结构化文件坏了：正文照旧返回，不编造来源状态 */ }
+          }
+          return { content: [{ type: 'text', text }] }
         }
 
 

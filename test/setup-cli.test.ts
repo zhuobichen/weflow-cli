@@ -1,11 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { parseRequirements, planSetup, resolvePackages, runSetup } from '../src/services/setupVenv.js'
-import { orderCandidates } from '../src/utils/python.js'
+import {
+  clearPythonCommandCache, getPythonCommand, managedVenvPython, orderCandidates,
+  pythonEnvFingerprint, reprobePythonCommand, resolvePythonCommand,
+} from '../src/utils/python.js'
 
 /** Runs the real CLI with HOME redirected, so nothing touches the user's state. */
 function runCli(home: string, args: string[]) {
@@ -167,5 +170,221 @@ test('venv 目录在但解释器不在 → VENV_INCOMPLETE，而不是一串 ENO
     assert.ok(result.steps.every(s => !/ENOENT/.test(s.detail || '')), '不该让 ENOENT 泄漏成主要错误')
   } finally {
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+// ── B1：Python 解释器缓存 / 旧解释器 / setup 清缓存 ───────────────────────────
+//
+// 旧实现只按“路径 + 时间”缓存，读回只确认路径可执行：环境切换（PATH / 自管 venv）或
+// 旧解释器还能跑但缺 sqlcipher3/zstandard 时，会一直钉在旧解释器上。这里用注入 probe
+// 钉住：指纹一致时零探测（不增加启动开销）、切换/依赖失败时最多重探测一次、setup 清缓存生效。
+
+function fakePythonDir(base: string, name: string): { dir: string; exe: string } {
+  const dir = join(base, name)
+  mkdirSync(dir, { recursive: true })
+  const exe = join(dir, process.platform === 'win32' ? 'python.exe' : 'python3')
+  writeFileSync(exe, '')
+  try { chmodSync(exe, 0o755) } catch { /* Windows 不需要执行位 */ }
+  return { dir, exe }
+}
+
+test('pythonEnvFingerprint：PATH 变化 / 自管 venv 出现都会改变指纹，其余保持稳定', () => {
+  const base = mkdtempSync(join(tmpdir(), 'wf-pyfp-'))
+  try {
+    const home = join(base, 'home')
+    mkdirSync(home, { recursive: true })
+    const dirA = join(base, 'a')
+    const dirB = join(base, 'b')
+    mkdirSync(dirA, { recursive: true })
+    mkdirSync(dirB, { recursive: true })
+    const envA: NodeJS.ProcessEnv = { ...process.env, HOME: home, USERPROFILE: home, PATH: dirA }
+    const envB: NodeJS.ProcessEnv = { ...process.env, HOME: home, USERPROFILE: home, PATH: dirB }
+    const fpA = pythonEnvFingerprint(envA, home)
+    const fpA2 = pythonEnvFingerprint(envA, home)
+    assert.equal(fpA, fpA2, '同一环境指纹应稳定')
+    assert.notEqual(pythonEnvFingerprint(envB, home), fpA, 'PATH 变化必须改变指纹')
+
+    // 自管 venv 出现后（即使 PATH 没变）也要被视为环境切换
+    const venvExe = process.platform === 'win32'
+      ? join(home, '.weflow-cli', 'venv', 'Scripts', 'python.exe')
+      : join(home, '.weflow-cli', 'venv', 'bin', 'python')
+    mkdirSync(join(venvExe, '..'), { recursive: true })
+    writeFileSync(venvExe, '')
+    assert.notEqual(pythonEnvFingerprint(envA, home), fpA, '自管 venv 出现应改变指纹')
+    assert.equal(managedVenvPython(home), venvExe)
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test('python 缓存：指纹一致时不重探测；环境切换 / 旧格式缓存各只重探测一次', () => {
+  const base = mkdtempSync(join(tmpdir(), 'wf-pycache-'))
+  try {
+    const home = join(base, 'home')
+    const old = fakePythonDir(base, 'old')
+    const good = fakePythonDir(base, 'good')
+    const envA: NodeJS.ProcessEnv = { ...process.env, HOME: home, USERPROFILE: home, PATH: old.dir }
+    const envB: NodeJS.ProcessEnv = { ...process.env, HOME: home, USERPROFILE: home, PATH: good.dir + delimiter + old.dir }
+    const calls: Array<{ cmd: string; args: string[] }> = []
+    const probe = (cmd: string, args: string[]): boolean => {
+      calls.push({ cmd, args })
+      if (cmd === old.exe) return args[0] === '--version' // 可执行，但缺 sqlcipher3
+      if (cmd === good.exe) return true
+      return false // 裸命令名候选不进这一轮的判定
+    }
+    const cacheFile = join(home, '.weflow-cli', 'python-cmd.json')
+
+    // 1) 首次探测 → 选旧解释器（当前 PATH 上只有它），并写带指纹的缓存
+    calls.length = 0
+    const r1 = resolvePythonCommand({ env: envA, home, probe })
+    assert.equal(r1.command, old.exe)
+    assert.equal(r1.source, 'detected')
+    assert.ok(calls.length > 0, '首次必须探测')
+    const rec1 = JSON.parse(readFileSync(cacheFile, 'utf8'))
+    assert.equal(rec1.cmd, old.exe)
+    assert.equal(rec1.env, pythonEnvFingerprint(envA, home), '缓存应带环境指纹')
+
+    // 2) 同一环境再次调用 → 命中缓存，零 spawn（不给所有命令增加启动开销）
+    calls.length = 0
+    const r2 = resolvePythonCommand({ env: envA, home, probe })
+    assert.equal(r2.command, old.exe)
+    assert.notEqual(r2.source, 'fallback')
+    assert.equal(calls.length, 0, `缓存命中时不应再探测，实际探测了 ${calls.length} 次`)
+
+    // 3) 环境切换（PATH 前多了装好依赖的解释器）→ 重探测一次并改选新解释器
+    calls.length = 0
+    const r3 = resolvePythonCommand({ env: envB, home, probe })
+    assert.equal(r3.command, good.exe, '环境切换后应改用能 import sqlcipher3 的解释器')
+    assert.equal(r3.source, 'detected')
+    assert.ok(calls.length > 0, '环境切换必须重新探测一次')
+    assert.equal(JSON.parse(readFileSync(cacheFile, 'utf8')).cmd, good.exe, '新选择应写回缓存')
+
+    // 4) 新环境再次调用 → 零探测
+    calls.length = 0
+    resolvePythonCommand({ env: envB, home, probe })
+    assert.equal(calls.length, 0)
+
+    // 5) 旧格式缓存（没有 env 指纹）→ 不直接信任，重探测一次并补齐指纹
+    const homeLegacy = join(base, 'home-legacy')
+    mkdirSync(join(homeLegacy, '.weflow-cli'), { recursive: true })
+    const legacyCache = join(homeLegacy, '.weflow-cli', 'python-cmd.json')
+    writeFileSync(legacyCache, JSON.stringify({ cmd: old.exe, at: new Date().toISOString() }))
+    calls.length = 0
+    const r4 = resolvePythonCommand({ env: envB, home: homeLegacy, probe })
+    assert.equal(r4.command, good.exe)
+    assert.ok(calls.length > 0, '旧格式缓存应触发一次重探测')
+    assert.equal(JSON.parse(readFileSync(legacyCache, 'utf8')).env, pythonEnvFingerprint(envB, homeLegacy))
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test('依赖失败强制重探测：同一环境最多一次；换了解释器就更新缓存；clear 清掉缓存并允许再探测', () => {
+  const base = mkdtempSync(join(tmpdir(), 'wf-pyreprobe-'))
+  try {
+    const home = join(base, 'home')
+    const old = fakePythonDir(base, 'old')
+    const good = fakePythonDir(base, 'good')
+    const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, USERPROFILE: home, PATH: good.dir + delimiter + old.dir }
+    const calls: Array<{ cmd: string; args: string[] }> = []
+    const probe = (cmd: string, args: string[]): boolean => {
+      calls.push({ cmd, args })
+      if (cmd === old.exe) return args[0] === '--version'
+      if (cmd === good.exe) return true
+      return false
+    }
+    const cacheFile = join(home, '.weflow-cli', 'python-cmd.json')
+    mkdirSync(join(home, '.weflow-cli'), { recursive: true })
+    // 模拟“环境指纹已匹配、但缓存仍指向旧解释器”（例如旧解释器后来被卸了包）
+    writeFileSync(cacheFile, JSON.stringify({ cmd: old.exe, at: new Date().toISOString(), env: pythonEnvFingerprint(env, home) }))
+
+    calls.length = 0
+    assert.equal(resolvePythonCommand({ env, home, probe }).command, old.exe)
+    assert.equal(calls.length, 0, '指纹匹配时应先直接信任缓存（探测前不知道缺依赖）')
+
+    // 依赖失败 → 强制重探测一次，换成好解释器
+    calls.length = 0
+    const reprobe1 = reprobePythonCommand({ env, home, probe })
+    assert.equal(reprobe1.skipped, false)
+    assert.equal(reprobe1.changed, true)
+    assert.equal(reprobe1.previous, old.exe)
+    assert.equal(reprobe1.command, good.exe)
+    assert.ok(calls.length > 0)
+    assert.equal(JSON.parse(readFileSync(cacheFile, 'utf8')).cmd, good.exe)
+
+    // 同一环境第二次强制重探测 → 直接跳过，不再 spawn
+    calls.length = 0
+    const reprobe2 = reprobePythonCommand({ env, home, probe })
+    assert.equal(reprobe2.skipped, true, '同一环境状态最多强制重探测一次')
+    assert.equal(reprobe2.changed, false)
+    assert.equal(reprobe2.command, good.exe)
+    assert.equal(calls.length, 0, '第二次不应再触发探测')
+
+    // clear：删掉磁盘缓存与进程内记忆，下一次 get/resolve 会重新探测并写回
+    clearPythonCommandCache({ env, home })
+    assert.equal(existsSync(cacheFile), false, 'clearPythonCommandCache 应删除缓存文件')
+    calls.length = 0
+    const afterClear = getPythonCommand({ env, home, probe })
+    assert.equal(afterClear, good.exe)
+    assert.ok(calls.length > 0, '清缓存后下一次调用必须重新探测')
+    assert.equal(existsSync(cacheFile), true, '重新探测后应写回缓存')
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test('setup 的 runSetup 会清掉旧解释器缓存，让后续 getPythonCommand 重新探测（已有机制回归）', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'wf-setup-clear-'))
+  const oldHome = process.env.HOME
+  const oldProfile = process.env.USERPROFILE
+  try {
+    const home = join(base, 'home')
+    const old = fakePythonDir(base, 'old')
+    const cacheFile = join(home, '.weflow-cli', 'python-cmd.json')
+    mkdirSync(join(home, '.weflow-cli'), { recursive: true })
+    // 先让进程按临时 HOME 解析；缓存写一个当前 PATH 上并不存在的旧解释器，
+    // 这样只有 runSetup 里的 clearPythonCommandCache 会把它换掉。
+    process.env.HOME = home
+    process.env.USERPROFILE = home
+    // 缓存带**匹配的环境指纹**，这样只有 clearPythonCommandCache 会让旧选择失效；
+    // 若只写无指纹的旧格式缓存，loadFromDisk 自己就会重探测，测不出 setup 的清缓存。
+    writeFileSync(cacheFile, JSON.stringify({
+      cmd: old.exe, at: new Date().toISOString(), env: pythonEnvFingerprint(process.env, home),
+    }))
+
+    const dir = join(base, 'venv')
+    const venvPython = process.platform === 'win32'
+      ? join(dir, 'Scripts', 'python.exe')
+      : join(dir, 'bin', 'python')
+    mkdirSync(join(venvPython, '..'), { recursive: true })
+    writeFileSync(venvPython, '') // 只验清缓存路径；不真的执行 venv 里的 pip
+    const plan: any = {
+      venvDir: dir,
+      venvPython,
+      creator: 'python',
+      recreate: false,
+      requirementFiles: [],
+      packages: [],
+      substitutions: [],
+      warnings: [],
+      createsUnder: '~/.weflow-cli/venv',
+      network: true,
+    }
+    const result = await runSetup(plan)
+    // 没清缓存的话 effectivePython 会等于 old.exe；清了才会重新探测到真正的解释器
+    assert.notEqual(result.effectivePython, old.exe, 'setup 结束后不应再命中旧解释器缓存')
+    const after = existsSync(cacheFile) ? JSON.parse(readFileSync(cacheFile, 'utf8')) : null
+    assert.notEqual(after?.cmd, old.exe, `旧解释器仍在缓存里：${JSON.stringify(after)}`)
+    // 清缓存发生在“确认运行时真的会选它”那一步之前（静态兜底：删了调用上面的行为断言会红）
+    const src = readFileSync(join(process.cwd(), 'src', 'services', 'setupVenv.ts'), 'utf8')
+    assert.ok(src.indexOf('clearPythonCommandCache()') >= 0 && src.indexOf('clearPythonCommandCache()') < src.indexOf('const effective = getPythonCommand()'))
+  } finally {
+    // 先按临时 HOME 清缓存（否则清的是真实用户 HOME 的缓存），再还原环境。
+    clearPythonCommandCache()
+    if (oldHome === undefined) delete process.env.HOME
+    else process.env.HOME = oldHome
+    if (oldProfile === undefined) delete process.env.USERPROFILE
+    else process.env.USERPROFILE = oldProfile
+    rmSync(base, { recursive: true, force: true })
   }
 })

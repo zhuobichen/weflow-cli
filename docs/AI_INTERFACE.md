@@ -4,7 +4,7 @@ weflow-cli 的 AI 接入分为三层：
 
 1. **能力探测**：先运行 `weflow-cli capabilities --json`，确认当前版本支持的读取、导出和分析入口。
 2. **结构化 CLI**：读取型命令优先使用 `--json`，避免解析表格、颜色和自然语言日志。
-3. **MCP**：本地 Agent 可使用 stdio MCP；消息数据优先使用 `wechat.export_messages`，返回 `weflow-message/v1`。
+3. **MCP**：本地 Agent 可使用 stdio MCP；消息数据优先使用 `wechat.export_messages`，返回 `weflow-message/v1`，外层另带可选 `meta`（`coverage/shards/warnings`，分片覆盖回执）与脱敏 `failure`（读失败时不当作空消息）。
 
 默认 MCP 仅提供有界读取和本地转换能力，不提供消息发送、公众号发布、长期记忆写入、待办修改、配置变更或删除。需要副作用的自动化必须改用具备项目自身预览和确认协议的显式 CLI 工作流。
 Agent 可先调用 `capabilities --json`，并检查 `safety.mcpDefaultReadOnly`，再决定是否使用 MCP。
@@ -30,6 +30,8 @@ weflow-cli evidence "<session-id>" --json --non-interactive --limit 100
 weflow-cli evidence-review "<session-id>" --dry-run --json --limit 100
 weflow-cli export "<session-id>" json --contract weflow-v1 --output "<local-output>"
 ```
+
+`check --json` keeps top-level `success` meaning "the diagnostic ran"; read `readiness.tasks` (`messages` / `searchIndex` / `export`) for per-task readiness and `nextSteps`. A task without an executed probe (`check --deep` for message shards, `index status` for the supplemental search index) is `unverified`, not `ready`; missing optional dependencies only appear in `limitations`.
 
 Add `--json` to an export command when the caller needs a machine-readable operation result. This changes only stdout status reporting, not the selected export file format. The result contains `success`, `format`, `contract`, `path`, and `count` (plus optional `meta` with read coverage: `coverage`, aggregate `shards`, category `warnings`, `next`, `pagination`; no shard names/paths/identities). A failed shard no longer turns into a silent short export: readable rows are still written and `meta.coverage` is `unverified`/`partial`; `--incremental`/`--resume` refuse before writing with `EXPORT_COVERAGE_INCOMPLETE` when coverage is incomplete. The `weflow-v1` file additionally includes conservative `coverage` metadata (`requestedFrom`, `requestedTo`, `requestedLimit`, `returned`, `mayHaveMore`, and returned time bounds); it does not expose a stable incremental cursor yet. `--date` applies to every export format using the machine's local calendar day; `--date` cannot be combined with `--from` or `--to`.
 

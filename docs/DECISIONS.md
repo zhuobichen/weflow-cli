@@ -6943,6 +6943,48 @@ ad-hoc 重签；只在 4.2.1 + Ventura(x86_64) 验证过。
 **理由**：覆盖信息必须来自同一次读取，不能事后 `check --deep` 推测；缺口只能由覆盖它的完整重读清除，不能因本次窗口干净就消失；增量文件不能把缺口编码成已覆盖。
 
 **后果**：`messages`/导出 JSON 增加 `meta`（纯增量字段）；`sync` 状态文件增加 `pendingCoverage`（旧 reader 可忽略未知字段；新 reader 不把旧文件当完整历史）；新增 `test/read-coverage.test.ts` 与 A2/A3 回归用例。未做：可见性隐藏与不存在会话的字节级完全一致（已做到同形 meta/空结果/同 note）、非 NT 后端的窗口准确覆盖（仍 unverified）、跨进程并发写同一检查点（原有原子整文件写入不变）。D-027 的稳定游标结论不变。
+## D-257 启动开销：版本快路径 + 延迟加载 inquirer / MCP SDK，帮助首屏三组入口（B2，2026-12-26）
+
+**背景**：本机（Windows 10/11 x64、Node 24.11.1、1.38.0）实测 `node cli.cjs --version` p50 398.2ms、`--help` 398.0ms、空配置 `sessions --json` 405.3ms，而 `node -e 0` 为 35.1ms。加载剖析（临时 ESM loader hook 计数）显示 `--help` 要加载 **652 个模块**：inquirer 链（rxjs 等约 260 个）和 `bin/commands/scene.ts` → `pluginService` → `@modelcontextprotocol/sdk` 链（zod/ajv 等约 200 个）；版本、帮助、空配置会话都不需要它们。参考基线（Linux x86_64、Node 24.22.3）四组 p50 为 22.6 / 228.1 / 236.0 / 237.5 ms。
+
+**决定**：
+- `cli.cjs` 精确匹配**单独**的 `-V` / `--version`：只读同目录 `package.json` 的 `version` 并打印，不加载 `dist/bin/weflow-cli.js`；版本与开发入口 `bin/weflow-cli.ts::resolveCliVersion()` 同源。带其它参数（如 `--version --json`、`sessions --version`）、`--version=true`、或非法 `WEFLOW_OUTPUT_FORMAT` 仍走完整入口，原有输出与退出码不变。**不**为 `--help` 做静态快路径——帮助必须来自真实命令注册表。
+- 新增 `src/utils/interactivePrompt.ts`（`loadInquirer()` / `prompt()`，按需 `import('inquirer')`）；所有命令域、`src/utils/talkerUtils.ts`、`bin/weflow-cli.ts` 的命令与交互菜单改走它（菜单取一次 `loadInquirer()` 供 `Separator` 用；`pdf-notes` 保留局部 `inquirer.prompt` 以维持既有源码断言）。
+- `bin/commands/scene.ts` 的 `plugin` 子命令改为按需 `import('pluginService')`；`bin/weflow-cli.ts` 移除未使用的 pluginService 静态 import。
+- 顶层帮助用 `program.addHelpText('before', ...)` 在首屏按「首次连接 → 查询与导出 → 知识与问答」给入口；`Usage:` 与 `Commands:` 段原样保留（84 个顶层命令与全部子命令路径仍可发现）。插入段刻意不出现行首 `Usage: weflow-cli` / `Commands:` 锚点，避免 `scripts/check_readme_commands.py`、`scripts/json_surface_probe.mjs`、`test/cli-menu.test.ts` 误解析。
+- 中英文 README 增加同一套三步示例：`check --json` 明确就绪 → `messages "联系人A" -n 5 --json` 最小读取 → 完整/缺片两种 `meta` 回执（按 A1/A2 的读取覆盖语义：`coverage`=complete/unverified/partial、`warnings` 类别码、`--incremental` 拒绝写盘并返回 `EXPORT_COVERAGE_INCOMPLETE`、旧检查点在新目录重建）。
+
+**实测**（【实测】同机、同 Node v24.11.1、无并行测试；`bench-startup.py`，n=30 排除预热；基线用改动前 `dist` 快照在 `wt-b2` 原位重放，修改后用新 `dist`，两者都在 `wt-b2` 同一路径下测）：
+
+| 项 | 改动前 p50 / p95 (ms) | 改动后 p50 / p95 (ms) | p50 变化 |
+|---|---|---|---|
+| `node -e 0` | 35.1 / 47.1 | 32.8 / 37.4 | 对照 |
+| `--version` | 398.2 / 499.7 | 36.0 / 40.9 | **-91.0%**（目标减少一半） |
+| `--help` | 398.0 / 582.5 | 146.7 / 174.6 | **-63.1%**（目标 -25%） |
+| 空配置 `sessions --json` | 405.3 / 525.4 | 141.3 / 163.2 | -65.1%（未变慢） |
+
+`--help` 加载模块数 652 → 127；`--version` 仅 2 个模块（只读 `package.json` 的快路径）。另两次噪声/路径对照：【实测】带其它任务的早期基线为 443.6 / 460.6 / 455.3 ms（只作参考）；用独立快照目录测的安静基线为 525.0 / 504.3 / 517.2 ms → 35.3 / 142.8 / 143.9 ms，方向和幅度一致。
+
+**正确性**（【实测】）：`--version`/`-V` 输出 `1.38.0`，与 `package.json`、开发入口 `node --import tsx bin/weflow-cli.ts --version`、`capabilities --json` 的 `version` 一致；`--help` 与改动前逐字节 diff 只多出首屏 20 行，`Usage:`/`Commands:` 段相同；向 CLI 问 `--help` 得到的命令路径集合 204 → 204（新增 / 缺失 / 改名三组均为空）；空 HOME 下 `sessions --json` 退出 1 且 stdout 恰为一份 `{"success":false,"code":"NOT_INITIALIZED",...}`；无 `--yes` 的 `config clear` 仍进交互确认、Ctrl+C/关闭 stdin 由取消兜底输出「已取消」并退出 130；`plugin list --json` 与 `plugin --help` 正常；无参数交互菜单在非 TTY 下与基线同形（欢迎语 + 提示 + `错误: User force closed the prompt with 0 null`，退出 1）。`test/cli-menu.test.ts`、`test/json-surface.test.ts`、`test/prompt-cancel.test.ts`、`test/output-format.test.ts`、`test/plugin.test.ts`、`test/skill-scene-cli.test.ts` 及 README 检查（`--self-test` 15/15 + 正式 0 处对不上）通过。
+
+**代价 / 边界**：首次真正进入交互确认或 `plugin` 命令时多付一次动态 import（约 150–250ms，本来就在等用户输入或起插件，感知很小）；`--version` 只加速单独形式，混用参数仍走慢路径（输出不变）；**不在 CI 硬编码绝对耗时**——机器/杀软差异大，这里只记录方法与一次配对实测；未继续拆分 `exportService` 等剩余启动模块（当前 `--help` 已是 127 模块 / 约 147ms，收益递减）。同批 B1/B3 的改动不在此条目范围。
+
+## D-258 B1：解析错误可解析、体检按任务给就绪结论、旧解释器缓存重探测（2026-12-26）
+
+**背景**：空 HOME 下 `node cli.cjs messages --json`（缺必需参数）与 `node cli.cjs sessions --badoption --json`（未知选项）的 stdout 是 0 字节，只有 stderr 一行 Commander 散文；`check --json` 顶层 `success` 只表示诊断执行成功，Agent 无法区分“配置齐了但未实读”“分片部分坏”“检索索引没建”“缺可选媒体依赖”；Python 解释器缓存只校验路径可执行，旧解释器缺 `sqlcipher3/zstandard` 或环境切换后不会重选；daemon 预热遇到 `export_chat_html.py` 模块级 `sys.exit(1)` 还会把 daemon 进程带崩（客户端只看到“daemon 连接已关闭”）。
+
+**决定**：
+- **解析错误统一 JSON**：`bin/cliHelpers.ts` 的 `wantsMachineJson` / `installJsonParseSurface` / `parseCommander` / `buildCommanderErrorEnvelope`，在整棵 Commander 命令树装 `exitOverride` 并静音 `writeErr`（子命令在创建时只复制配置引用，必须逐棵安装）。`--json`、`--format json`、`WEFLOW_OUTPUT_FORMAT=json`（以及 `--json-result`）触发时，缺必需参数/未知选项/未知命令/选项缺值/多余参数/冲突/非法取值在 stdout 输出恰好一份 `{success:false, code:'INVALID_ARGUMENT', reason:'MISSING_ARGUMENT|UNKNOWN_OPTION|...', field?, error, hint?}` 并退出 1；**不把 Commander 原始 message 写进输出**（未知选项会回显用户敲的整个 token，例如 `--token=...`），只回显经白名单/脱敏校验的静态参数名或选项名。帮助/版本仍为纯文本且退出 0；`mcp` 不注入 `--json`，保持 stdio；普通文本模式仍走原 stderr 散文；JSONL 流模式成功输出路径未改。校验 helper（`parseCliInteger` / `requireCliChoice` / `requireCliDate`）在 `opts.json` 为 false 但 argv 含 `--json` 时（如 `sessions -n --json`，`--json` 被当成取值）也输出 JSON。
+- **`check --json` 增量 `readiness`（`weflow-check-readiness/v1`）**：顶层 `success` 继续只表示诊断执行成功；`readiness.probes` 记录 `messageRead`（是否执行 `--deep` 实读、coverage、opened/failed）与 `searchIndex`（是否执行 `index status` 探测、built/stale/skippedShards）；`readiness.tasks` 分别给 `messages` / `searchIndex` / `export` 的 `status: ready|partial|unverified|not_ready`、`ready`、`usable`、`reason`、`nextSteps`、`limitations`。未执行实读/索引探测只能是 `unverified`；`check --deep` 的分片结果喂给 `messageRead`；检索索引由只读 `search_index.py --status --json` 探测（`readiness` 不带 path）；可选依赖（PIL/pyzipper）与 `html2text`/`cryptography` 只进 `export.limitations`，不阻塞任务；任务核心依赖为 `sqlcipher3` + `zstandard`。`--report` 与人读输出、顶层既有字段保持兼容。
+- **Python 解释器缓存**：`src/utils/python.ts` 缓存记录加环境指纹（平台 + home + PATH + 自管 venv 是否存在）；指纹一致时零 spawn（不增加常规命令启动开销）；环境切换或旧格式缓存（无指纹）只重探测一次；`reprobePythonCommand()` 在同一环境状态最多强制重探测一次（`skipped` 标记），供依赖失败时调用。`check --json` 依赖探测失败时调用一次；`localDaemon` 的 daemon 状态/ping 记录环境指纹：`ensureDaemon` 发现指纹变化则停旧 daemon 并只重启一次，`tryDaemonRun` 对指纹不一致的旧 daemon 回退 spawn；`warmupForMcp` 预热失败时最多强制重探测一次，换了解释器才停旧/重启/再预热一次，返回 `{ok:false, code, error, hint, reprobed?}`。
+- **预热与 daemon 诊断**：`scripts/daemon_server.py` 的 `_load_module` 捕获 `SystemExit`（含模块级 import 失败）并转成诊断；`warmup()` 返回 `ok:false` + `code`（`PYTHON_DEPENDENCIES_MISSING` / `DAEMON_WARMUP_FAILED`）+ `missingDependencies` + 脱敏 error；只有 `sqlcipher3` 缺失或模块加载失败使预热失败（`zstandard` 缺失仍列在 `missingDependencies`，但读图 daemon 不因此判失败，兼容 CI node job 只装 `sqlcipher3` 的环境）。`daemon start --json` 预热失败返回非零失败信封，而不是“能 ping 就成功”。`setup` 既有 `clearPythonCommandCache()` 在 `getPythonCommand()` 之前调用，补回归测试。
+
+**证据**（本机 Windows / Node 24.11.1 / Python 3.11.9，合成 NT 夹具；不访问真实微信数据、不联网）：
+- 基线复现：`node cli.cjs messages --json` 与 `node cli.cjs sessions --badoption --json` 的 stdout 均为 0 字节（exit 1）；正对照 `node cli.cjs sessions -n 0 --json` 输出 `INVALID_ARGUMENT/limit` 的 JSON。修复后三入口（`--json` / `--format json` / `WEFLOW_OUTPUT_FORMAT=json`，含 `--format=json`）与编译入口 `cli.cjs` 均 stdout 恰一份 JSON。
+- `check --json`：空 HOME → 三任务 `not_ready`；合成 2 分片仅配置未实读 → 查询/导出 `unverified`、检索索引 `not_ready`；`--deep` 全可读 → 查询/导出 `ready`；原位写坏 1 个分片（文件仍存在）→ `databaseStatus.coverage=partial`、查询/导出 `partial`（可读 1 / 失败 1）；纯函数用例覆盖缺依赖、已实读、部分不可读、可选依赖缺失（仍 `ready`，只列 limitations）与索引五种状态。
+- 旧解释器：`python -m venv --without-pip` 造旧解释器；预热返回 `ok:false, code=PYTHON_DEPENDENCIES_MISSING`、daemon 仍存活；`daemon start --json` 退出 1 + 同 code；环境切换后 daemon pid 变化、预热成功；缓存指纹匹配但指向旧解释器时强制重探测一次、重启后成功，第二次 `reprobePythonCommand` 返回 `skipped:true`；`setup` 清缓存后旧解释器选择失效。
+
+**没做的**：不改任何命令默认输出（仍人类文本）；不把 `check` 默认升级为 `--deep`（慢）；`readiness.searchIndex` 只指补充 FTS 索引（`index status`），不承诺语义 embedding 索引就绪；不新增业务命令/导出格式/模型；未在真实微信数据上验证；macOS/Linux 实机未在本轮复测（按跨平台测试路径实现，本机仅 Windows）。
 
 ## D-255 关键词回退扫描：只读前 5000 字符 + lower 一次（2026-12-26）
 
@@ -7169,3 +7211,32 @@ ad-hoc 重签；只在 4.2.1 + Ventura(x86_64) 验证过。
 
 **没做的**（有意留到下一阶段）：进展/决策的语义摘要（需要 AI 归纳）；定时自动扫描（交给 cron 即可）；
 人工标注的关联准确率/召回评测。建议里的 90%/85%/−50% 是目标不是实测，当前实测只有增量重复 0 与 ref/why 覆盖 100%。
+
+## D-260 B 组收尾：A 组验收补测、promises/leads 覆盖边界、日报来源失败与 rss-feeds 默认路径（2026-12-27）
+
+**背景**：A 组复审与行动单逐条对照后，仍有几处只在手工脚本/间接路径验证：`messages` 范围/分页/零命中/隐藏同形、导出各格式与批量警告、同步的显式更晚 `--since`/limit/同秒跨片/dry-run；B3 残留 `promises`/`leads` 无覆盖边界、`biz_daily --rss-feeds-file` 默认锚仓库 `output/`、浏览记录/信息流内部吞异常显示 `empty`。
+
+**决定**：
+- 新增 `test/read-coverage-cli.test.ts`（合成 NT 全链路）：messages 无时间/`--start/--end`/`-n 1`/`-o 1`/零命中、单分片坏与全坏、隐藏 vs 不存在同形且不泄露哨兵；补 `test/read-coverage.test.ts` 六种情况表驱动与跨页中途失败 `partial`；补 A2 全格式（json/jsonl/html/md/txt/csv/excel）与 `export-batch` 的 `meta`/警告保留、基础 HTML 回退、TXT/CSV/Excel 空结果拒绝、无分片后端增量不拒绝；Python `test/export_shard_report_test.py` 钉住 `fetch_messages_from_shards` 的结构化 `opened/READ_FAILED/OPEN_FAILED` 报告。A3 补显式更晚 `--since`、仅 limit 产生 pending、同秒跨片身份、`write:false` 不落状态用例。
+- `promises.py`/`leads.py`：改用 `connect_message_shards_detailed`，把 `visibility_state`/`report` 传入 `load_messages`（隐藏会话源头不读表）；JSON/人读新增 `coverage {coverage, shards, warnings}` 与边界 `note`（完整范围零条也只说「规则清单未命中，不能证明没有」；`unverified`/`partial` 明确保留判断）。手写 MCP `wechat.promises`/`wechat.leads` 原样返回该 JSON，因而自动带覆盖/边界；`promises.classify` 接 `promise_text` 后用 `ask_judge.same_matter` 判同一事项（另一件事的「已发」只作歧义说明，不销账；不传 `promise_text` 时保持旧行为），与 ask 共用同一判据。
+- 日报：`resolve_rss_feeds_file()` 默认 `output_root()/rss-feeds.json`（自定义 `WEFLOW_OUTPUT_DIR` 不再误读仓库 output；显式相对路径仍锚仓库根、绝对路径原样）；`browser_history_articles`/`feed_memory_articles` 真正读取失败时抛给 `biz_daily`，来源记 `failed`（`BROWSER_HISTORY_READ_FAILED`/`FEED_MEMORY_READ_FAILED`），目录不存在/无数据仍为 `empty`；浏览历史库异常时确保关闭连接。
+- 文档：A 组验收补测与 D-260；`ASK_EVIDENCE_MAP`/D-259 的「未做」清单同步（promises/leads 边界、browser/feed 失败、rss-feeds 默认已修）；ARCHITECTURE 测试计数 350（190 TS/160 Python）。
+
+**理由**：行动单的价值在可回归的断言与明确边界，不在一次性手工通过；零条/未读数据不能支撑否定结论，这是 B3 的验收核心；默认路径应跟随用户配置的输出根。
+
+**后果**：新增 5 个测试文件与 1 个 TS CLI 回归；promises/leads JSON 增加 `coverage`/`note`（旧字段不变，旧读者可忽略）；`--rss-feeds-file` 默认解析变化只影响自定义 `WEFLOW_OUTPUT_DIR` 且未显式传参的用户（现在读自己的输出根；旧位置仍可用显式相对路径复现）；日报来源失败状态更准确（不再把读失败算未更新）。未做：真实微信/真实旧归档/真实 RSS/真实模型；`browser-history`/`feed-memory` 仅单元验证失败传播，未跑真实客户端；`promises` 的旧 `classify` 在不传 `promise_text` 的调用方（兼容路径）仍按旧口径。
+
+## D-259 问答与日报在缺数据时说清边界（B3，2026-12-26）
+
+**Decision.** 覆盖信息从**同一次读取**带出，并区分「索引覆盖率」与「分片覆盖率」；缺数据时把「没找到」与「没发生」分开。
+- `scripts/answer_boundary.py`（纯函数，与 A1 `src/services/readCoverage.ts` 同口径）：`complete|unverified|partial` + `SHARD_UNREADABLE` 等警告；`asserted_negative()` 拦「没找到→没做/没发生」的越界断言（有「不能/无法/不排除/可能」等限定词的合规边界句不误伤）。
+- `scripts/ask.py`：用 `connect_message_shards_detailed` 取分片报告；多分片消息按时间合并、同秒按 rowid 稳定；隐藏会话在 `promises.load_messages` 源头跳过（问答也遵守 `readVisibility`）；点名到「可读分片里没有消息」的联系人时范围收到该会话（空结果 + 未读提示），不退化成扫全部；交付/催问/另一事项原话都作为可回查引用（`talkerId+秒+原文` 身份），模板与模型组句都遵守边界；重名会话分别标注 `会话：<id>` 并写明「没有合并」。
+- `scripts/ask_judge.py`：`classify_promise` 要求交付证据与本承诺说的是同一事项（两边事项内容 2-gram 无交集 → 判另一事项，只作歧义提示、不算交付；已匹配到本事项交付时不再展示另一事项噪声）；弱交付证据在判断层不可用时保留判断。
+- 助手/MCP：`get_messages` 走 A1 详细读并附覆盖回执（拿不到分片报告 = `unverified`，零消息时只有覆盖完整才说「确实没有」）；`searchCoverageNote` 把索引覆盖率与分片覆盖率分开说（索引 100% 不替失败分片背书）；`search_chats`（`message_fts` 字面匹配）在零命中/命中结果尾附边界说明（不是全库/全分片覆盖，零命中不能证明没聊过）；B3 的渲染/适配代码拆到 `assistantToolBoundary.ts`，`assistantTools.ts` 只留调用点与再导出（god-file 只许变小）；MCP `wechat.export_messages` 信封外层加可选 `meta`（+ 脱敏 `failure`，不带 `detail`）；`get_daily_report` 与 MCP `wechat.get_daily` 附来源缺口。
+- 日报：`scripts/daily_sources.py` + `rss_feed.rss_feed_articles_detailed` + `biz_daily` 逐来源状态（`ok|empty|failed|skipped`，失败只记聚合错误码，不记 URL/路径/异常原文），写入 `.articles.json` 的 `sourceStatus` 与 README「来源状态」；同日重跑按来源名合并（本次没尝试的旧来源保留上一条，避免第二次运行抹掉上午缺口）；「一个来源失败 + 一个来源未更新」分别计数、保留成功来源文章并报告缺口；有外部源时本地库打不开不再整体退出（记为 `LOCAL_BIZ_DB_UNREADABLE`）。
+
+**Reason.** 缺分片/缺来源时最危险的错误不是读不到，而是把「没读到」说成「没有/没做」：行动单 B3 明确要求局部数据可用于引用已有事实、不能支持对整个时间范围的否定判断；索引覆盖率与分片覆盖率是两个维度，混写会让「索引 100%」替打不开的分片背书；日报「失败」与「没有更新」在产物里长得一样时，用户读到的是一份无提示的「完整日报」。把这些判定收进纯函数与确定性守卫，才能离线复现、可回归。
+
+**Alternatives.** ① 只在提示词里叮嘱模型「没找到别说没有」——模型组句路径仍可能越界，且无法离线断言；现改为 compose/verify 两层确定性守卫 + 越界断言检测。② 把 `no evidence` 一律降级成 `answered=false`——会让「已兑现」「被催过」这类有原话的事实被整段弃答（B3 明确要防止全部弃答）；现按「正向事实可引用、否定判断须有完整覆盖」区分。③ 日报只在 stderr 打一行警告——产物（README/JSON/助手/MCP）看不到，用户仍会当成完整日报；现进入结构化 `sourceStatus` 与正文。④ 删除/隐藏打不开的分片或失败来源——会改变分片数与「已验证」语义；现原位保留并报告缺口。
+
+**Consequences.** `ask` 返回新增 `coverage/shards/warnings/withheld/ambiguous`，引用新增 `talkerId/ts/identity` 及 `E{n}f`（后续原话）/`E{n}b`（另一事项原话）；`ask` 的否定句模板统一为「在完整读取的范围内没有找到…／未读部分…不能据此断言未完成或未兑现」；`get_messages`/`search_messages` 输出附覆盖说明；`sourceStatus`/README「来源状态」为新增字段，旧数据无此字段时下游静默不显示（不推断为完整）。评测集 `test/fixtures/ask_boundary/`（固定 12 例 + 长期 50 例）与 `test/ask_boundary_eval_test.py`、`test/ask-boundary.test.ts` 留存为回归门。未做：真实微信数据与真实模型组句路径未跑（仅本地假 composer/守卫回退）；日报 `browser-history`/`feed-memory` 内部吞异常时显示 `empty` 而非 `failed` 的问题已由 D-260 修复；`promises.classify` 的同一事项判据已由 D-260 统一（不传 `promise_text` 的兼容路径仍按旧行为）；A1 `chatService` 隐藏会话哨兵名在 `failure.detail` 的泄露由主线在 A 文件修复（本分支只钉住隐藏名字/正文不泄露 + `success/code` 同错），D-260 的 CLI 回归已钉住哨兵不泄露。D-250 的可见性口径不变，问答补上了隐藏会话源头过滤。

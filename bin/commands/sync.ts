@@ -5,7 +5,7 @@
  */
 import type { Command } from 'commander'
 import chalk from 'chalk'
-import inquirer from 'inquirer'
+import { prompt } from '../../src/utils/interactivePrompt.js'
 import { chatService } from '../../src/services/chatService.js'
 import { effectiveCoverage } from '../../src/services/readCoverage.js'
 import { configService } from '../../src/services/configService.js'
@@ -99,7 +99,7 @@ export function registerSyncCommands(program: Command): void {
           console.error(chalk.red('✗ 非交互模式需要 --yes'))
           process.exit(1)
         }
-        const { confirmed } = await inquirer.prompt([{
+        const { confirmed } = await prompt([{
           type: 'confirm',
           name: 'confirmed',
           message: opts.full

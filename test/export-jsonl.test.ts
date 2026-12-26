@@ -295,3 +295,23 @@ test('A2/M1: an explicit read failure never writes JSONL and keeps READ_FAILED +
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('A2/M3: a backend without shard reports is not disabled for incremental export; meta stays unverified', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'weflow-jsonl-noreport-'))
+  const original = (chatService as any).getMessagesInRangeDetailed
+  try {
+    ;(chatService as any).getMessagesInRangeDetailed = async () => ({
+      messages: [msg(1, 100)], shards: undefined,
+      pagination: { limit: 0, offset: 0, returned: 1, mayHaveMore: false },
+    })
+    const first = await exportService.exportJsonl(TALKER, dir, { incremental: true })
+    assert.equal(first.success, true, `no-report backend keeps old incremental behavior: ${first.error}`)
+    assert.equal(first.meta?.coverage, 'unverified')
+    assert.ok(first.meta?.warnings.includes('SHARD_REPORT_UNAVAILABLE'))
+    assert.equal(existsSync(join(dir, `${TALKER}_messages.jsonl`)), true)
+    assert.equal(existsSync(jsonlCheckpointPath(dir, TALKER)), true)
+  } finally {
+    ;(chatService as any).getMessagesInRangeDetailed = original
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

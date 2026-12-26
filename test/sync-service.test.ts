@@ -545,3 +545,104 @@ test('A3: a backend without shard reporting stays unknown without an unclearable
     assert.equal(second.cumulativeCoverage, 'unverified')
   })
 })
+
+test('A3: an explicitly later --since is clean for its own window but cannot clear the older gap', async () => {
+  await withStore(async (store) => {
+    const failed = report({
+      scanned: 3, opened: 2, failed: 1,
+      items: [
+        { name: 'message_0.db', opened: true, hasTalkerTable: true, rowsForTalker: 2, reason: null },
+        { name: 'message_1.db', opened: false, hasTalkerTable: null, rowsForTalker: null, reason: 'OPEN_FAILED' },
+        { name: 'message_2.db', opened: true, hasTalkerTable: true, rowsForTalker: 2, reason: null },
+      ],
+    })
+    const first = await runSync(TALKER, {
+      store, since: 1_700_000_000, now: 1_700_001_000,
+      read: async () => ({ messages: [message(1, 1_700_000_100, 's1')], shards: failed }),
+    })
+    assert.equal(first.pendingCoverage?.from, 1_700_000_000)
+
+    // Deliberately start later than the pending lower bound: the run is
+    // complete for [1700000500, now], but [1700000000, 1700000500) stays unknown.
+    const later = await runSync(TALKER, {
+      store, since: 1_700_000_500, now: 1_700_002_000,
+      read: async () => ({ messages: [message(2, 1_700_000_600, 's2')], shards: report() }),
+    })
+    assert.equal(later.coverage, 'complete')
+    assert.equal(later.cumulativeCoverage, 'unverified')
+    assert.equal(later.pendingCoverage?.from, 1_700_000_000)
+    assert.equal(later.pendingCoverage?.to, 1_700_001_000)
+
+    // Replaying the original range clears it.
+    const replay = await runSync(TALKER, {
+      store, since: 1_700_000_000, now: 1_700_003_000,
+      read: async () => ({ messages: [message(1, 1_700_000_100, 's1'), message(2, 1_700_000_600, 's2')], shards: report() }),
+    })
+    assert.equal(replay.cumulativeCoverage, 'complete')
+    assert.equal(replay.pendingCoverage, null)
+  })
+})
+
+test('A3: a limit-only partial run records a pending gap until the full range is replayed', async () => {
+  await withStore(async (store) => {
+    const limited = await runSync(TALKER, {
+      store, since: 1_700_000_000, now: 1_700_001_000, limit: 1,
+      read: async () => ({
+        messages: [message(2, 1_700_000_900, 's2'), message(1, 1_700_000_100, 's1')],
+        shards: report(),
+      }),
+    })
+    assert.equal(limited.coverage, 'partial')
+    assert.equal(limited.partial, true)
+    assert.equal(limited.mayHaveMore, true)
+    assert.equal(limited.pendingCoverage?.from, 1_700_000_000)
+    assert.equal(limited.pendingCoverage?.to, 1_700_001_000)
+    assert.equal(limited.pendingCoverage?.coverage, 'partial')
+    assert.ok(limited.pendingCoverage?.reasons.includes('limit-reached'))
+    assert.equal(limited.cumulativeCoverage, 'partial')
+
+    const replay = await runSync(TALKER, {
+      store, since: 1_700_000_000, now: 1_700_002_000,
+      read: async () => ({
+        messages: [message(2, 1_700_000_900, 's2'), message(1, 1_700_000_100, 's1')],
+        shards: report(),
+      }),
+    })
+    assert.equal(replay.coverage, 'complete')
+    assert.equal(replay.cumulativeCoverage, 'complete')
+    assert.equal(replay.pendingCoverage, null)
+  })
+})
+
+test('A3: same-second messages across shards stay distinct by serverId (or localId+time when serverId is 0)', () => {
+  const sameSecondDifferentServer = [message(1, 1_700_000_000, 's1'), message(1, 1_700_000_000, 's2')]
+  assert.equal(dedupeMessages(sameSecondDifferentServer, SOURCE, TALKER).unique.length, 2)
+  // Identical identity (same serverId) is still deduped.
+  assert.equal(dedupeMessages([message(1, 1_700_000_000, 's1'), message(9, 1_700_000_000, 's1')], SOURCE, TALKER).unique.length, 1)
+  // No serverId: localId + createTime is the identity; same localId+same second collapses,
+  // a different localId in the same second stays.
+  const zeroA = message(1, 1_700_000_000, '0')
+  const zeroB = message(2, 1_700_000_000, '0')
+  assert.equal(dedupeMessages([zeroA, { ...zeroA }], SOURCE, TALKER).unique.length, 1)
+  assert.equal(dedupeMessages([zeroA, zeroB], SOURCE, TALKER).unique.length, 2)
+})
+
+test('A3: dry-run (write:false) with a failed shard reports pending but writes no state', async () => {
+  await withStore(async (store) => {
+    const failed = report({
+      scanned: 2, opened: 1, failed: 1,
+      items: [
+        { name: 'message_0.db', opened: true, hasTalkerTable: true, rowsForTalker: 1, reason: null },
+        { name: 'message_1.db', opened: false, hasTalkerTable: null, rowsForTalker: null, reason: 'OPEN_FAILED' },
+      ],
+    })
+    const result = await runSync(TALKER, {
+      store, since: 1_700_000_000, now: 1_700_001_000, write: false,
+      read: async () => ({ messages: [message(1, 1_700_000_100, 's1')], shards: failed }),
+    })
+    assert.equal(result.pendingCoverage?.from, 1_700_000_000)
+    assert.equal(result.cumulativeCoverage, 'unverified')
+    assert.equal(result.jobId, null)
+    assert.equal(store.read(SOURCE, TALKER), null, 'dry run must not write state or jobs')
+  })
+})

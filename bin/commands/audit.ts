@@ -5,7 +5,7 @@
  */
 import type { Command } from 'commander'
 import chalk from 'chalk'
-import inquirer from 'inquirer'
+import { prompt } from '../../src/utils/interactivePrompt.js'
 import { whitelistService } from '../../src/services/whitelistService.js'
 import { parseCliInteger } from '../cliHelpers.js'
 import { writeFileSync } from 'fs'
@@ -121,7 +121,7 @@ export function registerAuditCommands(program: Command): void {
           console.log(JSON.stringify({ success: false, code: 'CONFIRMATION_REQUIRED', error: '使用 --yes 确认清空审计日志' }))
           process.exit(1)
         }
-        const { confirm } = await inquirer.prompt([{
+        const { confirm } = await prompt([{
           type: 'confirm',
           name: 'confirm',
           message: '确定要清空所有审计记录吗？',

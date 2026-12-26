@@ -51,6 +51,7 @@ scripts/regen_wsl_keys.mjs
 !docs/TESTING.md
 !docs/AGENT.md
 !docs/AGENT_ITERATIONS.md
+!docs/ASK_EVIDENCE_MAP.md
 !docs/AGENT_EXPERIMENTS.md
 !docs/AGENT_TUNING.md
 !docs/AGENT_TUNING.en.md

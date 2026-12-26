@@ -58,6 +58,7 @@ weflow-cli sync status --json      # weflow-sync/v1
 | 能力清单 | `weflow-capabilities/v1` | `capabilities --json` |
 | 消息导出 | `weflow-message/v1` | `export <talker> json --contract weflow-v1` |
 | 体检 | `weflow-check/v1` | `check --json` |
+| 体检就绪 | `weflow-check-readiness/v1` | `check --json` → `readiness` |
 | 同步状态 | `weflow-sync/v1` | `sync status --json` |
 | 任务结果 | `weflow-job/v1` | `sync run --json` / `evidence --json` |
 | 游标探针 | `weflow-cursor-probe/v1` | `sync cursor-probe --json` |
@@ -92,6 +93,10 @@ exit 1 / 其它 → 失败；读信封的 code 决定重试、换参数、还是
 每个失败字面量都带 `code`，两条测试盯着（`test/downstream-contract.test.ts`、
 `test/cli_envelope_test.py`）；脚本若走 `_cli.fail()` 且没传具体值，默认是 `FAILED`。
 所以你可以放心按 `code` 分支；真遇到没有 `code` 的输出，那是缺陷，值得报 issue。
+
+**参数解析层失败也是 JSON**：`--json`、`--format json` 或 `WEFLOW_OUTPUT_FORMAT=json` 下，缺必需参数、未知选项、未知命令、选项缺值、多余参数、选项冲突等 Commander 解析错误会输出一份失败信封 `{"success":false,"code":"INVALID_ARGUMENT","reason":"MISSING_ARGUMENT|UNKNOWN_OPTION|...","field":"…","error":"…","hint":"…"}` 并退出 1；不会回显原始参数值。`--help` / `--version` 始终是纯文本（退出 0），`mcp` 保持 stdio 不被注入 `--json`。
+
+**`check --json` 的 `success` 与任务就绪分开**：顶层 `success` 仍只表示诊断本身执行成功；按任务是否可用看增量 `readiness`（`weflow-check-readiness/v1`）：`probes` 说明是否真正执行了 `--deep` 实读 / `index status` 探测，`tasks.messages` / `tasks.searchIndex` / `tasks.export` 给出 `status`（`ready | partial | unverified | not_ready`）、`ready`、`usable`、`reason`、`nextSteps`、`limitations`。未执行探测时不会判 `ready`；可选依赖缺失只进 `limitations`。
 
 本表与 `src/services/cliContract.ts` 同源；`weflow-cli capabilities --json` 的
 `compatibility.exitCodes` 是同一份数据。

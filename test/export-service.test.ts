@@ -190,3 +190,55 @@ test('A2/M1: JSON export with an explicit read failure returns READ_FAILED and p
     rmSync(output, { recursive: true, force: true })
   }
 })
+
+test('A2: TXT/CSV/Excel/basic-HTML all return meta and keep readable rows on a degraded read', async () => {
+  const out = mkdtempSync(join(tmpdir(), 'weflow-export-formats-'))
+  const original = (chatService as any).getMessagesInRangeDetailed
+  const messages: Message[] = [
+    { localId: 1, serverId: 's1', localType: 1, createTime: 1_700_000_000, isSend: 1,
+      senderUsername: 'synthetic-sender', content: '合成内容', rawContent: '合成内容', parsedContent: '合成内容' },
+  ]
+  const failed = {
+    scanned: 2, opened: 1, failed: 1,
+    items: [
+      { name: 'message_0.db', opened: true, hasTalkerTable: true, rowsForTalker: 1, reason: null },
+      { name: 'message_1.db', opened: false, hasTalkerTable: null, rowsForTalker: null, reason: 'OPEN_FAILED' },
+    ],
+  }
+  try {
+    ;(chatService as any).getMessagesInRangeDetailed = async () => ({
+      messages, shards: failed,
+      pagination: { limit: 100, offset: 0, returned: 1, mayHaveMore: false },
+    })
+    for (const [name, call] of [
+      ['txt', () => exportService.exportTxt('synthetic-session', out, 100)],
+      ['csv', () => exportService.exportCsv('synthetic-session', out, 100)],
+      ['excel', () => exportService.exportExcel('synthetic-session', out, 100)],
+      ['basic-html', () => (exportService as any).exportHtmlBasic('synthetic-session', out, 100)],
+    ] as Array<[string, () => Promise<any>]>) {
+      const r = await call()
+      assert.equal(r.success, true, `${name}: ${r.error}`)
+      assert.equal(r.count, 1, name)
+      assert.equal(r.meta?.coverage, 'unverified', name)
+      assert.ok(r.meta?.warnings.includes('SHARD_UNREADABLE'), name)
+      assert.ok(readFileSync(r.path!, 'utf8').length > 0 || r.path!.endsWith('.xlsx'), name)
+    }
+
+    ;(chatService as any).getMessagesInRangeDetailed = async () => ({
+      messages: [], shards: failed,
+      pagination: { limit: 100, offset: 0, returned: 0, mayHaveMore: false },
+    })
+    for (const [name, call] of [
+      ['txt', () => exportService.exportTxt('synthetic-session', out, 100)],
+      ['csv', () => exportService.exportCsv('synthetic-session', out, 100)],
+    ] as Array<[string, () => Promise<any>]>) {
+      const r = await call()
+      assert.equal(r.success, false, name)
+      assert.equal(r.code, 'EXPORT_COVERAGE_INCOMPLETE', name)
+      assert.equal(r.meta?.coverage, 'unverified', name)
+    }
+  } finally {
+    ;(chatService as any).getMessagesInRangeDetailed = original
+    rmSync(out, { recursive: true, force: true })
+  }
+})

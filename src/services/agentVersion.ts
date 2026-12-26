@@ -14,9 +14,9 @@
  * 单一真相源：`capabilities --json` 从这里读，用户与脚本都能查询当前安装的版本。
  */
 export const AGENT_VERSION = {
-  version: '1.2.0',
+  version: '1.3.0',
   released: '2026-12-26',
-  note: '读取侧会话可见性（issue #31）：readVisibility=off|blacklist|whitelist 时，'
-    + '助手/MCP 读工具（会话/消息/搜索/专题/统计/语义检索等）源头排除隐藏会话；'
-    + '默认 off，发送权限语义不变。',
+  note: '缺数据时说清边界（B3）：get_messages/search_messages 附分片覆盖与「未命中≠不存在」'
+    + '（索引覆盖率不冒充分片覆盖率）；ask 覆盖不全/另一事项「已发」/重名/同秒时不越界断言；'
+    + 'search_chats 字面检索也附边界说明；get_daily_report 与 MCP wechat.get_daily 分开报告来源失败与未更新并保留成功来源。',
 } as const

@@ -49,6 +49,7 @@ export const CONTRACTS = {
     note: '不传 --contract 时仍是旧的裸数组/对象，老下游不受影响',
   },
   check: { schema: 'weflow-check/v1', path: 'check --json' },
+  readiness: { schema: 'weflow-check-readiness/v1', path: 'check --json → readiness' },
   syncState: { schema: 'weflow-sync/v1', path: 'sync status --json' },
   job: { schema: 'weflow-job/v1', path: 'sync run --json / evidence --json' },
   cursorProbe: { schema: 'weflow-cursor-probe/v1', path: 'sync cursor-probe --json' },

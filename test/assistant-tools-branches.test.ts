@@ -106,6 +106,15 @@ function resetStubs(): void {
   svc.connect = async () => {}
   svc.listSessions = async () => []
   svc.getMessages = async () => []
+  // B3：`get_messages` 现在优先走 A1 的详细读（带分片覆盖）；这里的桩把它转回旧的
+  // `getMessages`/`getMessagesInRange` 桩，既有用例只换读路径、不改断言。
+  // 详细读拿不到 `shards` → 覆盖 unverified，工具会附一句「未确认」边界说明。
+  svc.getMessagesDetailed = async (talker: string, limit = 0, offset = 0) => ({
+    messages: await svc.getMessages(talker, limit, offset),
+  })
+  svc.getMessagesInRangeDetailed = async (talker: string, limit = 0, from?: number, to?: number) => ({
+    messages: await svc.getMessagesInRange(talker, limit, from, to),
+  })
   svc.listContacts = async () => []
   svc.getFavorites = async () => ({ success: true, favorites: [], total: 0 })
   svc.getSnsTimeline = async () => ({ success: true, timeline: [] })

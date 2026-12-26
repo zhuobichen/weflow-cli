@@ -27,7 +27,7 @@ sys.path.insert(0, str(SCRIPT_DIR))
 
 from _utils import load_config, decrypt_lock  # noqa: E402
 import visibility as visibility_mod
-from promises import load_messages, same_account  # noqa: E402
+from promises import load_messages, same_account, read_coverage  # noqa: E402
 import nt_decrypt as nd  # noqa: E402
 from _cli import emit  # 方向 4：统一信封
 
@@ -97,12 +97,15 @@ def main():
     key = decrypt_lock(cfg.get('ntKey', '') or '')
     salt = decrypt_lock(cfg.get('ntSalt', '') or '')
     pw = decrypt_lock(cfg.get('favPassphrase', '') or cfg.get('decryptKey', '') or '')
-    conns = nd.connect_message_shards(db, key, salt, pw)
+    pairs, failures = nd.connect_message_shards_detailed(db, key, salt, pw)
+    conns = [conn for _path, conn in pairs]
     if not conns:
         raise SystemExit('打不开消息分片')
 
+    report = {}
     try:
-        by_talker = load_messages(conns, args.days, my_wxid)
+        by_talker = load_messages(conns, args.days, my_wxid,
+                                  visibility_state=vis_state, report=report)
         name_map = {}
         try:
             from network import load_graph
@@ -164,20 +167,27 @@ def main():
 
     leads.sort(key=lambda x: (-x['score'], x['time']), reverse=False)
     leads = leads[:args.limit]
+    coverage, boundary_note = read_coverage(len(pairs), failures, report, leads, subject='线索')
 
     if args.json:
-        emit({'success': True, 'days': args.days, 'leads': leads},
-                         ensure_ascii=False, indent=2)
+        payload = {'success': True, 'days': args.days, 'leads': leads, 'coverage': coverage}
+        if boundary_note:
+            payload['note'] = boundary_note
+        emit(payload, ensure_ascii=False, indent=2)
         return
 
     if not leads:
         print(f'最近 {args.days} 天里没有达到分数 {args.min_score} 的线索信号')
+        if boundary_note:
+            print(boundary_note)
         return
     print(f'最近 {args.days} 天的线索信号 {len(leads)} 条（分数越高越像生意）：\n')
     for it in leads:
         print(f"[{it['score']}分 · {'/'.join(it['kinds'])} · {it['state']}] {it['time']}  {it['talker']}")
         print(f"    {it['said']}")
         print()
+    if boundary_note:
+        print(boundary_note)
 
 
 if __name__ == '__main__':

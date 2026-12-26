@@ -4,12 +4,17 @@
  */
 import { chatService } from './chatService.js'
 import { isTalkerVisible } from './visibilityService.js'
+import {
+  appendLine, bizDailyDir, dailyCrossDateGapSuffix, lastDailyNote, readMessagesView,
+  readSourceGap, searchChatsCoverageNote, searchCoverageNote,
+} from './assistantToolBoundary.js'
+export { dailySourceGapNote, renderMessageReadNote, searchCoverageNote } from './assistantToolBoundary.js'
 import { handleSnsTool } from './assistantToolSns.js'
 import { resolveOutputRoot } from '../utils/outputRoot.js'
 import { configService } from './configService.js'
 import type {
   DailyStatsResult, DraftReplyPreview, DraftReplyResult, ReadDocumentResult, ReadImageResult,
-  ReplyDebtPreview, ReplyDebtResult, RouteCardsResult, SearchMessagesCoverage, SearchMessagesResult,
+  ReplyDebtPreview, ReplyDebtResult, RouteCardsResult, SearchMessagesResult,
   SemanticSearchResult, TodoListMeta, TodoMutationResult, WikiLintResult,
 } from '../types/pythonOutputs.js'
 import { runPythonJson } from './pythonBridge.js'
@@ -53,18 +58,6 @@ export {
 } from './assistantToolWiki.js'
 
 const PKG_ROOT = resolvePackageRoot(import.meta.url)
-/**
- * 日报目录。**可以用 `WEFLOW_ASSISTANT_BIZ_DAILY_DIR` 指到别处**。
- *
- * 为什么加这个注入点：`get_daily_report` 一直是本文件里**唯一从没被执行过的工具分支**，
- * 原因写在测试文件头上——它读的是模块级常量路径，没有注入点，断言只能写成"没数据/有数据皆可"，
- * 那种测试看着像覆盖、其实什么也没钉住。同 `WEFLOW_ASSISTANT_EXPORT_ROOT` 的先例（见 `export_chat`）。
- */
-// 做成函数而不是模块常量：环境变量在**每次调用**时读，测试才能在同一进程里换夹具
-// （同 `export_chat` 的 `WEFLOW_ASSISTANT_EXPORT_ROOT` 做法）。常量只在 import 时求值，
-// 那会让「目录不存在」这类分支永远测不到——写出来的断言就只能是摆设。
-const bizDailyDir = (): string =>
-  process.env.WEFLOW_ASSISTANT_BIZ_DAILY_DIR || join(resolveOutputRoot(), 'biz-daily')
 /** 学习回顾目录。同样可注入：否则 `get_review` 的断言只能依赖这台机器上有没有跑过 `review`。 */
 const reviewsDir = (): string =>
   process.env.WEFLOW_ASSISTANT_REVIEWS_DIR || join(resolveOutputRoot(), 'reviews', 'Daily')
@@ -237,24 +230,6 @@ async function ensureDb(): Promise<void> {
   await chatService.connect()
 }
 
-/** 最近一份**有内容**的日报是哪天，以及那是几天前。算不出来就回空串——不猜。 */
-function lastDailyNote(): string {
-  try {
-    const days = readdirSync(bizDailyDir())
-      .filter(name => /^\d{4}-\d{2}-\d{2}$/.test(name)).sort().reverse().slice(0, 30)
-    for (const day of days) {
-      const file = join(bizDailyDir(), day, '.articles.json')
-      if (!existsSync(file)) continue
-      const payload = JSON.parse(readFileSync(file, 'utf8'))
-      if ((payload?.articles ?? []).length) {
-        const ago = Math.round((Date.now() - new Date(`${day}T00:00:00`).getTime()) / 86_400_000)
-        return `；最近一次有内容的日报是 ${day}（${ago} 天前）`
-      }
-    }
-  } catch { /* 扫不出来就什么都不说，而不是猜一个日期 */ }
-  return ''
-}
-
 interface TalkerCandidate {
   username: string
   displayName?: string | null
@@ -269,39 +244,6 @@ function idTag(t: any): string {
   return t?.id ? ` [id: ${t.id}]` : ''
 }
 
-
-/**
- * 把 search_messages 的 coverage 渲染成一行可信度说明，附在**每一次**返回结果后面。
- *
- * 为什么必须渲染：底层（`scripts/search_messages.py`）早就算好了"微信自带全文索引覆盖了
- * 多少条消息"，但这里组装返回文本时曾把 `coverage` 整个丢掉——零命中只回一句「没有命中」，
- * 读的人（以及模型）很容易把它当成「这件事没发生过」。这是"没查到"与"不存在"的混淆。
- *
- * 三件事必须同时说清：
- *   1. 覆盖率是**全库索引**的比例，不是本次查询的召回率；
- *   2. 纯媒体消息（图片/语音/视频/文件内容）不在微信全文索引里；
- *   3. 拿不到覆盖数据时是「覆盖未知」，同样不能下否定结论。
- * **永远不宣称「已完整检索」**：percent=100% 也仅说明"消息行都有索引文本"。
- */
-export function searchCoverageNote(cov: SearchMessagesCoverage | undefined): string {
-  if (!cov || typeof cov !== 'object' || cov.percent == null || cov.total == null) {
-    return '覆盖未知：本次没有拿到全库索引覆盖率，未命中不能证明这件事没有发生。'
-  }
-  // 启用本地补充索引时，纯媒体/文件正是被它覆盖的（note 里写着「已启用补充索引」）。
-  // 这句判断与 Python 的 `_coverage_caveat()` 对齐——否则同一份 coverage 两边说法相反。
-  const media = String(cov.note || '').includes('补充索引')
-    ? ''
-    : '：纯媒体消息（图片/语音/视频/文件）不在微信全文索引里'
-  const base = `索引覆盖 ${cov.indexed ?? 0}/${cov.total} 条消息（${cov.percent}%）${media}；`
-    + '这是全库索引覆盖率，不是本次查询的召回率——未命中不能证明这件事没有发生。'
-  const idx = cov.index
-  if (!idx) return base
-  const skipped = Array.isArray(idx.skippedShards) ? idx.skippedShards.length : 0
-  const state = idx.built && !idx.stale ? '生效' : (idx.built ? '已过期' : '未建立')
-  return `${base} 本地补充索引（${idx.mode || 'fts5'}）：${state}，${idx.rows ?? 0} 条`
-    + (idx.updatedAt ? `，更新于 ${idx.updatedAt}` : '')
-    + (skipped ? `，跳过 ${skipped} 个分片` : '') + '。'
-}
 
 export function resolveUniqueTalker(name: string, sessions: TalkerCandidate[]): string {
   const query = name.trim()
@@ -648,14 +590,11 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
             + ` 至 ${to ? new Date(to * 1000).toLocaleDateString('zh-CN') : '现在'}`
           : ''
         const talker = await resolveTalker(contact)
-        const msgs = windowed
-          ? await chatService.getMessagesInRange(talker, limit, from, to)
-          : await chatService.getMessages(talker, limit)
-        if (!msgs.length) {
-          return windowed
-            ? `(${windowLabel} 这段时间里没有「${contact}」的消息)`
-            : `(没找到「${contact}」的消息)`
-        }
+        // B3：走带覆盖回执的读取（细节在 assistantToolBoundary）；失败/零消息/覆盖附注都在那里算好。
+        const read = await readMessagesView(contact, talker, limit, windowed, from, to, windowLabel)
+        if (read.error) return read.error
+        const msgs = read.messages!
+        const coverageNote = read.coverageNote || ''
         // 图片消息带一个句柄：`[图片 #1234]` 里的 1234 就是 `look_at_image` 的 `image` 参数。
         // strict 模式下图片不允许出境，那时不带句柄——不摆出一个工具必定会拒绝的东西。
         const canLook = privacyGate.mode() !== 'strict'
@@ -684,7 +623,8 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
         }).join('\n')
         // 有时间窗时先说清窗口：模型据此判断"这些是不是那天的"，也免得它把窗口内的最后
         // 一条当成"最新的"。
-        return windowed ? `（${windowLabel}，共 ${msgs.length} 条）\n${rendered}` : rendered
+        const bodyText = windowed ? `（${windowLabel}，共 ${msgs.length} 条）\n${rendered}` : rendered
+        return appendLine(bodyText, coverageNote)
       }
       case 'look_at_image': {
         HANDLED_TOOL_NAMES.add('look_at_image')
@@ -850,24 +790,29 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
               hits.push({ ...a, date: d })
             }
           }
+          // B3：来源缺口跟着日报一起交出去（失败 / 未更新分开，细节在 assistantToolBoundary）。
+          const gapSuffix = dailyCrossDateGapSuffix(bizDailyDir(), window)
           if (!hits.length) {
             return `(最近 ${window.length} 天的日报里（共 ${scanned} 篇）没有匹配`
-              + `${args.keyword ? `「${args.keyword}」` : `主题 ${args.topic}`} 的文章)`
+              + `${args.keyword ? `「${args.keyword}」` : `主题 ${args.topic}`} 的文章)` + gapSuffix
           }
           return `最近 ${window.length} 天里匹配 ${hits.length} 篇（共扫 ${scanned} 篇）:\n`
-            + hits.slice(0, limit).map(fmt).join('\n')
+            + hits.slice(0, limit).map(fmt).join('\n') + gapSuffix
         }
 
         const date = wantDate || dates[0]
         const all = readArticles(date)
+        const gapNote = readSourceGap(bizDailyDir(), date)
         if (!all) return `(${date} 没有日报。可用日期: ${dates.slice(0, 5).join(', ')})`
         // `full`：给的是当天那份人读的日报正文（README.md），不是条目清单。
         // 不加这个参数，模型想"把那天的日报念一段"就只能拿到标题列表。
         if (args.full) {
           const readme = join(bizDailyDir(), date, 'README.md')
-          if (!existsSync(readme)) return `(${date} 没有日报正文文件，只有条目)`
-          const maxChars = boundedToolInteger(args.max_chars, 3000, 6000, 'max_chars')
-          return `${date} 日报正文（${all.length} 篇）:\n${readFileSync(readme, 'utf8').slice(0, maxChars)}`
+          if (!existsSync(readme)) return appendLine(`(${date} 没有日报正文文件，只有条目)`, gapNote)
+          const readmeText = readFileSync(readme, 'utf8')
+            .slice(0, boundedToolInteger(args.max_chars, 3000, 6000, 'max_chars'))
+          const suffix = gapNote && !readmeText.includes('来源状态') ? `\n\n${gapNote}` : ''
+          return `${date} 日报正文（${all.length} 篇）:\n${readmeText}${suffix}`
         }
         let list = all
         if (args.topic) list = list.filter(a => a.topic === args.topic)
@@ -876,7 +821,7 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
           list = list.filter(a =>
             (a.title || '').toLowerCase().includes(kw) || (a.summary || '').toLowerCase().includes(kw))
         }
-        if (!list.length) return `(${date} 日报共 ${all.length} 篇, 过滤后无匹配)`
+        if (!list.length) return `(${date} 日报共 ${all.length} 篇, 过滤后无匹配)` + (gapNote ? `\n${gapNote}` : '')
         const byTopic: Record<string, number> = {}
         for (const a of all) byTopic[a.topic] = (byTopic[a.topic] || 0) + 1
         const topicStat = Object.entries(byTopic).map(([t, n]) => `${t}${n}篇`).join(' ')
@@ -889,6 +834,7 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
         return `${date} 日报共 ${all.length} 篇 (${topicStat}), 匹配 ${list.length} 篇。`
           + `**本次只覆盖 ${date} 这一天**（要看多天：带 days + keyword/topic 查，或分别用不同 date；重复调用同一期不会累加天数）:\n`
           + list.slice(0, limit).map(fmt).join('\n')
+          + (gapNote ? `\n${gapNote}` : '')
       }
       case 'read_article': {
         HANDLED_TOOL_NAMES.add('read_article')
@@ -1147,7 +1093,8 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
         const data = result.data
         const ranked = Array.isArray(data?.ranked) ? data.ranked : []
         if (!ranked.length) {
-          return `(没有会话字面命中「${question}」——检索只匹配字面词，换几个词再试)`
+          return appendLine(`(没有会话字面命中「${question}」——检索只匹配字面词，换几个词再试)`,
+            searchChatsCoverageNote())
         }
         const lines = [`命中 ${ranked.length} 个会话（查询词：${(data?.terms || []).join('、')}）：`]
         for (const card of ranked.slice(0, 6)) {
@@ -1159,7 +1106,7 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
             lines.push(`    ${body}`)
           }
         }
-        return lines.join('\n')
+        return appendLine(lines.join('\n'), searchChatsCoverageNote())
       }
       case 'who_owes_reply': {
         HANDLED_TOOL_NAMES.add('who_owes_reply')

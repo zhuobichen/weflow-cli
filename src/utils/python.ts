@@ -1,13 +1,87 @@
 import { execFileSync } from 'child_process'
+import { createHash } from 'crypto'
 import { delimiter, join } from 'path'
 import { accessSync, constants, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'fs'
 import { homedir } from 'os'
 
-let cached: string | null = null
+/**
+ * Python 解释器探测与缓存（B1 旧解释器/缓存场景）。
+ *
+ * 原来的缓存只记 “路径 + 时间”，读回时只确认路径还可执行：
+ *  - 环境切换（PATH 变了、`setup` 建的 venv 出现了）后，旧解释器只要还在磁盘上就被永远钉住；
+ *  - 旧解释器还能跑 `--version` 但缺 `sqlcipher3/zstandard` 时，check/daemon 只看到“缺依赖”，
+ *    即使 PATH 上已有装好依赖的新解释器也不会改用。
+ *
+ * 现在的规则：
+ *  1. 缓存记录里带一个**环境指纹**（平台 + home + PATH + 自管 venv 是否存在）。指纹一致时直接用
+ *     缓存，不 spawn 任何进程 —— 不给所有命令增加启动开销；指纹变了或旧格式缓存（无指纹）
+ *     才重新探测一次。
+ *  2. 依赖失败时由调用方显式调用 `reprobePythonCommand()`：同一环境状态最多强制重探测一次，
+ *     第二次直接返回 `skipped: true`，避免每个失败命令都重新扫一遍 PATH。
+ *  3. 进程内按环境状态记住结果，长驻进程（MCP/daemon 客户端）里 PATH 变了也能发现并只重探一次。
+ */
 
-const EXE_NAMES = process.platform === 'win32'
-  ? ['python.exe', 'python3.exe', 'py.exe']
-  : ['python3', 'python']
+export interface PythonCommandOptions {
+  env?: NodeJS.ProcessEnv
+  /** 测试/隔离用；缺省按 env 解析（Windows: USERPROFILE，POSIX: HOME） */
+  home?: string
+  platform?: NodeJS.Platform
+  /** 测试注入：判断解释器能否运行 / 能否 import sqlcipher3；省略时真实 spawn */
+  probe?: (cmd: string, args: string[]) => boolean
+}
+
+interface ResolvedOptions {
+  env: NodeJS.ProcessEnv
+  home: string
+  platform: NodeJS.Platform
+  probe: (cmd: string, args: string[]) => boolean
+}
+
+function envValue(env: NodeJS.ProcessEnv, name: string): string | undefined {
+  if (env[name] !== undefined) return env[name]
+  const lower = name.toLowerCase()
+  for (const key of Object.keys(env)) {
+    if (key.toLowerCase() === lower) return env[key]
+  }
+  return undefined
+}
+
+function homeFromEnv(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string {
+  const home = platform === 'win32'
+    ? (envValue(env, 'USERPROFILE') || envValue(env, 'HOME'))
+    : (envValue(env, 'HOME') || envValue(env, 'USERPROFILE'))
+  return home || homedir()
+}
+
+function defaultProbe(cmd: string, args: string[], env: NodeJS.ProcessEnv): boolean {
+  try {
+    execFileSync(cmd, args, {
+      windowsHide: true,
+      stdio: 'ignore',
+      timeout: args[0] === '--version' ? 5000 : 10000,
+      env,
+    })
+    return true
+  } catch {
+    return false
+  }
+}
+
+function resolveOptions(options: PythonCommandOptions): ResolvedOptions {
+  const env = options.env ?? process.env
+  const platform = options.platform ?? process.platform
+  const home = options.home ?? homeFromEnv(env, platform)
+  // 显式传进来的 env（daemon/测试里可能改过 PATH）必须也用于探测子进程；
+  // 否则“给了一份受限 PATH”的调用仍会按当前进程 PATH 找到别的解释器。
+  const probe = options.probe ?? ((cmd: string, args: string[]) => defaultProbe(cmd, args, env))
+  return { env, home, platform, probe }
+}
+
+function exeNames(platform: NodeJS.Platform): string[] {
+  return platform === 'win32'
+    ? ['python.exe', 'python3.exe', 'py.exe']
+    : ['python3', 'python']
+}
 
 function isExecutable(path: string): boolean {
   try {
@@ -19,10 +93,10 @@ function isExecutable(path: string): boolean {
 }
 
 /** `weflow-cli setup` 建的自管 venv 的解释器路径；没建过就是 null。 */
-export function managedVenvPython(): string | null {
-  const exe = process.platform === 'win32'
-    ? join(homedir(), '.weflow-cli', 'venv', 'Scripts', 'python.exe')
-    : join(homedir(), '.weflow-cli', 'venv', 'bin', 'python')
+export function managedVenvPython(home: string = homedir(), platform: NodeJS.Platform = process.platform): string | null {
+  const exe = platform === 'win32'
+    ? join(home, '.weflow-cli', 'venv', 'Scripts', 'python.exe')
+    : join(home, '.weflow-cli', 'venv', 'bin', 'python')
   return existsSync(exe) ? exe : null
 }
 
@@ -39,11 +113,11 @@ export function orderCandidates(
 }
 
 /** 按顺序返回 PATH 中所有可用的 Python 解释器（含命令名候选） */
-function candidates(): string[] {
+function candidates(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string[] {
   const found: string[] = []
-  const dirs = (process.env.PATH || '').split(delimiter).filter(Boolean)
+  const dirs = (envValue(env, 'PATH') || '').split(delimiter).filter(Boolean)
   for (const dir of dirs) {
-    for (const name of EXE_NAMES) {
+    for (const name of exeNames(platform)) {
       const full = join(dir, name)
       if (isExecutable(full) && !found.includes(full)) {
         found.push(full)
@@ -51,95 +125,217 @@ function candidates(): string[] {
     }
   }
   // 兜底：直接用命令名（依赖 PATH 解析，可能命中与上面相同的解释器）
-  for (const name of process.platform === 'win32' ? ['python', 'python3', 'py'] : ['python3', 'python']) {
+  for (const name of platform === 'win32' ? ['python', 'python3', 'py'] : ['python3', 'python']) {
     if (!found.includes(name)) found.push(name)
   }
   return found
 }
 
-function canRun(cmd: string): boolean {
-  try {
-    execFileSync(cmd, ['--version'], { windowsHide: true, stdio: 'ignore', timeout: 5000 })
-    return true
-  } catch {
-    return false
-  }
+function canRun(cmd: string, probe: (cmd: string, args: string[]) => boolean): boolean {
+  return probe(cmd, ['--version'])
 }
 
-function hasSqlcipher(cmd: string): boolean {
-  try {
-    execFileSync(cmd, ['-c', 'import sqlcipher3'], { windowsHide: true, stdio: 'ignore', timeout: 10000 })
-    return true
-  } catch {
-    return false
-  }
+function hasSqlcipher(cmd: string, probe: (cmd: string, args: string[]) => boolean): boolean {
+  return probe(cmd, ['-c', 'import sqlcipher3'])
 }
 
-function detect(): string {
+function detect(options: ResolvedOptions): { command: string; hasDeps: boolean } {
   // 自管 venv（`weflow-cli setup`）优先：它就是为了"这台机器有一个能
   // import sqlcipher3 的 Python"而存在的。venv 坏了（装完又被卸了包）会
   // 自然落到下面的 PATH 候选——行为退回 setup 之前，而不是更糟。
-  const ordered = orderCandidates(managedVenvPython(), candidates())
+  const ordered = orderCandidates(
+    managedVenvPython(options.home, options.platform),
+    candidates(options.env, options.platform),
+  )
   // 优先选择能 import sqlcipher3 的解释器（NT 解密核心依赖），
   // 避免命中 PATH 中仅有基础库的裸 Python 环境（如被 IDE 注入的 VM Python 抢占）。
+  let firstRunnable: string | null = null
   for (const cmd of ordered) {
-    if (canRun(cmd) && hasSqlcipher(cmd)) return cmd
+    if (!canRun(cmd, options.probe)) continue
+    if (firstRunnable === null) firstRunnable = cmd
+    if (hasSqlcipher(cmd, options.probe)) return { command: cmd, hasDeps: true }
   }
-  for (const cmd of ordered) {
-    if (canRun(cmd)) return cmd
-  }
-  return 'python'
+  if (firstRunnable) return { command: firstRunnable, hasDeps: false }
+  return { command: 'python', hasDeps: false }
 }
 
 /**
  * 探测结果落盘：PATH 上常有多个 python，逐候选 spawn 两次（--version + import sqlcipher3）
  * 在慢机器上要一两秒，而 CLI 每次调用都是新进程——只在内存里缓存等于没缓存。
  *
- * 缓存只存"路径 + 时间"，读回时仍要过 `isExecutable`：解释器被卸载/移动后
- * 第一次调用就会发现并重新探测，不会把坏路径钉死。
+ * 缓存只存"路径 + 时间 + 环境指纹"，读回时仍要过 `isExecutable` 且指纹一致。
+ * 解释器被卸载/移动、PATH 变化或自管 venv 出现时，第一次调用就会重新探测一次，
+ * 不会把旧选择钉死；指纹一致时零 spawn，不增加常规命令的启动开销。
  */
 /** 带分隔符才说明是具体路径（裸命令名交给 detect 重新确认）。 */
 function isPathLike(cmd: string): boolean {
   return cmd.includes('/') || cmd.includes(String.fromCharCode(92))
 }
 
-function cacheFile(): string {
-  return join(homedir(), '.weflow-cli', 'python-cmd.json')
+function cacheFileFor(home: string): string {
+  return join(home, '.weflow-cli', 'python-cmd.json')
 }
 
-function loadFromDisk(): string | null {
+interface CacheRecord {
+  cmd?: string
+  at?: string
+  env?: string
+}
+
+function readCacheRecord(home: string): CacheRecord | null {
   try {
-    const raw = JSON.parse(readFileSync(cacheFile(), 'utf8')) as { cmd?: string }
-    const cmd = String(raw.cmd || '')
-    if (!cmd) return null
-    // 命令名（不带分隔符）没法直接判存在性，交给 detect 重新确认
-    if (!isPathLike(cmd)) return null
-    return isExecutable(cmd) ? cmd : null
+    const raw = JSON.parse(readFileSync(cacheFileFor(home), 'utf8')) as CacheRecord
+    return raw && typeof raw === 'object' ? raw : null
   } catch {
     return null
   }
 }
 
-function saveToDisk(cmd: string): void {
+/** 缓存键：平台 + home + PATH + 自管 venv 的状态。 */
+export function pythonEnvFingerprint(
+  env: NodeJS.ProcessEnv = process.env,
+  home?: string,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  const resolvedHome = home ?? homeFromEnv(env, platform)
+  const managed = managedVenvPython(resolvedHome, platform) || ''
+  return createHash('sha256')
+    .update(JSON.stringify([platform, resolvedHome, envValue(env, 'PATH') || '', managed]))
+    .digest('hex')
+    .slice(0, 16)
+}
+
+function loadFromDisk(home: string, expectedFingerprint: string): string | null {
+  const raw = readCacheRecord(home)
+  const cmd = String(raw?.cmd || '')
+  if (!cmd) return null
+  // 命令名（不带分隔符）没法直接判存在性，交给 detect 重新确认
+  if (!isPathLike(cmd)) return null
+  if (!isExecutable(cmd)) return null
+  // 旧格式缓存（无指纹）或环境已切换：不在读回时直接信任，重探一次并把新指纹写回去。
+  if (!raw?.env || raw.env !== expectedFingerprint) return null
+  return cmd
+}
+
+function saveToDisk(cmd: string, fingerprint: string, home: string): void {
   try {
-    const dir = join(homedir(), '.weflow-cli')
+    const dir = join(home, '.weflow-cli')
     mkdirSync(dir, { recursive: true })
-    writeFileSync(cacheFile(), JSON.stringify({ cmd, at: new Date().toISOString() }), 'utf8')
+    writeFileSync(cacheFileFor(home), JSON.stringify({ cmd, at: new Date().toISOString(), env: fingerprint }), 'utf8')
   } catch { /* 缓存写不进去不影响功能（只读沙箱里就是这样） */ }
 }
 
-export function getPythonCommand(): string {
+export interface PythonResolution {
+  command: string
+  /** cache：命中磁盘缓存；detected：本次重新探测；fallback：探测不到只能退回裸名 */
+  source: 'cache' | 'detected' | 'fallback'
+  envFingerprint: string
+  reprobed: boolean
+}
+
+interface MemoEntry {
+  command: string
+  fingerprint: string
+  source: 'cache' | 'detected' | 'fallback'
+}
+
+/** 进程内按 (home, platform) 记住结果；环境指纹变了才重探。 */
+const memo = new Map<string, MemoEntry>()
+/** 上次“依赖失败强制重探测”时的环境状态：同一状态最多一次。 */
+let lastForcedReprobe: { key: string; fingerprint: string } | null = null
+
+function memoKey(home: string, platform: NodeJS.Platform): string {
+  return `${platform}\0${home}`
+}
+
+function toResolution(entry: MemoEntry, fingerprint: string, reprobed: boolean): PythonResolution {
+  return { command: entry.command, source: entry.source, envFingerprint: fingerprint, reprobed }
+}
+
+export function resolvePythonCommand(options: PythonCommandOptions = {}): PythonResolution {
+  const resolved = resolveOptions(options)
+  const fingerprint = pythonEnvFingerprint(resolved.env, resolved.home, resolved.platform)
+  const key = memoKey(resolved.home, resolved.platform)
+  const cached = memo.get(key)
+  if (cached && cached.fingerprint === fingerprint) {
+    return toResolution(cached, fingerprint, false)
+  }
   // 先看磁盘缓存：CLI 每次调用都是新进程，只靠模块级变量等于没缓存。
-  // 缓存里只有路径，读回时仍要过 isExecutable —— 解释器被卸载/移动后会重新探测。
-  cached ??= loadFromDisk() ?? detect()
-  if (isPathLike(cached)) saveToDisk(cached)
-  return cached
+  const fromDisk = loadFromDisk(resolved.home, fingerprint)
+  if (fromDisk) {
+    const entry: MemoEntry = { command: fromDisk, fingerprint, source: 'cache' }
+    memo.set(key, entry)
+    return toResolution(entry, fingerprint, false)
+  }
+  const detected = detect(resolved)
+  const source = detected.hasDeps ? 'detected' : (detected.command === 'python' ? 'fallback' : 'detected')
+  const entry: MemoEntry = { command: detected.command, fingerprint, source }
+  memo.set(key, entry)
+  if (isPathLike(detected.command)) saveToDisk(detected.command, fingerprint, resolved.home)
+  return toResolution(entry, fingerprint, false)
+}
+
+export function getPythonCommand(options: PythonCommandOptions = {}): string {
+  return resolvePythonCommand(options).command
+}
+
+export interface PythonReprobeResult {
+  command: string
+  previous: string | null
+  changed: boolean
+  /** 同一环境状态已经强制重探过一次：本次没有重新探测 */
+  skipped: boolean
+  envFingerprint: string
+}
+
+/**
+ * 依赖失败时强制重探测一次（不信任缓存里的旧解释器）。
+ *
+ * 同一环境指纹下最多执行一次：第二次返回 `skipped: true`，直接给当前命令。
+ * 环境切换（PATH/自管 venv 变了）会形成新的指纹，允许对新环境再探测一次。
+ */
+export function reprobePythonCommand(options: PythonCommandOptions = {}): PythonReprobeResult {
+  const resolved = resolveOptions(options)
+  const fingerprint = pythonEnvFingerprint(resolved.env, resolved.home, resolved.platform)
+  const key = memoKey(resolved.home, resolved.platform)
+  const memoEntry = memo.get(key)
+  const current = memoEntry && memoEntry.fingerprint === fingerprint
+    ? memoEntry.command
+    : loadFromDisk(resolved.home, fingerprint)
+  if (lastForcedReprobe && lastForcedReprobe.key === key && lastForcedReprobe.fingerprint === fingerprint) {
+    return {
+      command: current ?? getPythonCommand(options),
+      previous: current,
+      changed: false,
+      skipped: true,
+      envFingerprint: fingerprint,
+    }
+  }
+  lastForcedReprobe = { key, fingerprint }
+  const detected = detect(resolved)
+  const entry: MemoEntry = {
+    command: detected.command,
+    fingerprint,
+    source: detected.hasDeps ? 'detected' : (detected.command === 'python' ? 'fallback' : 'detected'),
+  }
+  memo.set(key, entry)
+  if (isPathLike(detected.command)) saveToDisk(detected.command, fingerprint, resolved.home)
+  return {
+    command: detected.command,
+    previous: current,
+    changed: current !== detected.command,
+    skipped: false,
+    envFingerprint: fingerprint,
+  }
 }
 
 /** setup 装完后清缓存，让同一进程里后续的 getPythonCommand 看见新 venv。 */
-export function clearPythonCommandCache(): void {
-  cached = null
+export function clearPythonCommandCache(options: PythonCommandOptions = {}): void {
+  const resolved = resolveOptions(options)
+  // 内存里记住的旧选择与环境指纹一起清掉；否则同一进程内还会命中 memo。
+  memo.clear()
+  lastForcedReprobe = null
   // 文件也删掉：setup 建好 venv 后必须让下一次调用重新探测，
   // 否则磁盘缓存会把建 venv 之前的选择一直钉住。
-  try { unlinkSync(cacheFile()) } catch { /* 没有缓存文件是正常情况 */ }
+  try { unlinkSync(cacheFileFor(resolved.home)) } catch { /* 没有缓存文件是正常情况 */ }
 }

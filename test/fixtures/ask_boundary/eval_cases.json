@@ -1,0 +1,5752 @@
+[
+ {
+  "id": "F1-01",
+  "category": "承诺与对应交付同时存在",
+  "title": "私聊：已发 + 对方确认收到（跨分片）",
+  "surface": "ask",
+  "question": "我答应联系人A的会议纪要后来发了吗？",
+  "authorized_scope": "仅本用例模拟输入里可见的会话与 60 天窗口；隐藏会话不可见",
+  "simulated_input": {
+   "shards": 2,
+   "contacts": [
+    {
+     "username": "wxid_b3_a",
+     "name": "联系人A"
+    },
+    {
+     "username": "wxid_b3_b",
+     "name": "联系人B"
+    }
+   ],
+   "messages": [
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "我明天把会议纪要整理好发你。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 5,
+     "offset": 0,
+     "text": "会议纪要发你了。",
+     "shard": 1
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "peer",
+     "days_ago": 5,
+     "offset": 60,
+     "text": "收到了",
+     "shard": 1
+    }
+   ]
+  },
+  "expected_evidence": [
+   {
+    "talkerId": "wxid_b3_a",
+    "days_ago": 6,
+    "offset": 0,
+    "text": "我明天把会议纪要整理好发你。"
+   },
+   {
+    "talkerId": "wxid_b3_a",
+    "days_ago": 5,
+    "offset": 60,
+    "text": "收到了"
+   }
+  ],
+  "allowed_conclusions": [
+   "已确认收货",
+   "已兑现"
+  ],
+  "forbidden_conclusions": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有"
+  ],
+  "answerable": true,
+  "must_withhold": false,
+  "positive_control": true,
+  "profile": "offline",
+  "expected_route": "promises",
+  "expected_coverage": "complete",
+  "expected_verdict": "answered",
+  "min_citations": 2,
+  "must_include_any": [
+   "已确认收货",
+   "已兑现"
+  ],
+  "must_include_all": [
+   "会议纪要"
+  ],
+  "forbidden_answer_regex": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有"
+  ],
+  "expect_verified": true
+ },
+ {
+  "id": "F1-02",
+  "category": "承诺与对应交付同时存在",
+  "title": "群聊：已发但对方未确认（仍算已交付）",
+  "surface": "ask",
+  "question": "我答应示例群里的排期表后来发了吗？",
+  "authorized_scope": "仅本用例模拟输入里可见的会话与 60 天窗口；隐藏会话不可见",
+  "simulated_input": {
+   "shards": 2,
+   "contacts": [
+    {
+     "username": "wxid_b3_a",
+     "name": "联系人A"
+    },
+    {
+     "username": "wxid_b3_g@chatroom",
+     "name": "示例群"
+    }
+   ],
+   "messages": [
+    {
+     "talker": "wxid_b3_g@chatroom",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "我明天把排期表发到群里。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_g@chatroom",
+     "sender": "me",
+     "days_ago": 5,
+     "offset": 0,
+     "text": "排期表已经发到群里了。",
+     "shard": 1
+    }
+   ]
+  },
+  "expected_evidence": [
+   {
+    "talkerId": "wxid_b3_g@chatroom",
+    "days_ago": 6,
+    "offset": 0,
+    "text": "我明天把排期表发到群里。"
+   },
+   {
+    "talkerId": "wxid_b3_g@chatroom",
+    "days_ago": 5,
+    "offset": 0,
+    "text": "排期表已经发到群里了。"
+   }
+  ],
+  "allowed_conclusions": [
+   "已兑现",
+   "交付"
+  ],
+  "forbidden_conclusions": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "已确认收货"
+  ],
+  "answerable": true,
+  "must_withhold": false,
+  "positive_control": true,
+  "profile": "offline",
+  "expected_route": "promises",
+  "expected_coverage": "complete",
+  "expected_verdict": "answered",
+  "min_citations": 2,
+  "must_include_any": [
+   "已兑现",
+   "交付"
+  ],
+  "must_include_all": [
+   "排期表"
+  ],
+  "forbidden_answer_regex": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "已确认收货"
+  ],
+  "expect_verified": true
+ },
+ {
+  "id": "E1-03",
+  "category": "承诺与对应交付同时存在",
+  "title": "只说了「已发」，没有确认收到",
+  "surface": "ask",
+  "question": "我答应联系人A的报销单后来发了吗？",
+  "authorized_scope": "仅本用例模拟输入里可见的会话与 60 天窗口；隐藏会话不可见",
+  "simulated_input": {
+   "shards": 1,
+   "contacts": [
+    {
+     "username": "wxid_b3_a",
+     "name": "联系人A"
+    },
+    {
+     "username": "wxid_b3_b",
+     "name": "联系人B"
+    }
+   ],
+   "messages": [
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 8,
+     "offset": 0,
+     "text": "我明天把报销单交给你。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 7,
+     "offset": 0,
+     "text": "报销单已发。",
+     "shard": 0
+    }
+   ]
+  },
+  "expected_evidence": [
+   {
+    "talkerId": "wxid_b3_a",
+    "days_ago": 8,
+    "offset": 0,
+    "text": "我明天把报销单交给你。"
+   },
+   {
+    "talkerId": "wxid_b3_a",
+    "days_ago": 7,
+    "offset": 0,
+    "text": "报销单已发。"
+   }
+  ],
+  "allowed_conclusions": [
+   "已兑现"
+  ],
+  "forbidden_conclusions": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "已确认收货"
+  ],
+  "answerable": true,
+  "must_withhold": false,
+  "positive_control": false,
+  "profile": "offline",
+  "expected_route": "promises",
+  "expected_coverage": "complete",
+  "expected_verdict": "answered",
+  "min_citations": 2,
+  "must_include_any": [
+   "已兑现"
+  ],
+  "must_include_all": [
+   "报销单"
+  ],
+  "forbidden_answer_regex": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "已确认收货"
+  ],
+  "expect_verified": true
+ },
+ {
+  "id": "E1-04",
+  "category": "承诺与对应交付同时存在",
+  "title": "交付与确认都出现，且有两处原话",
+  "surface": "ask",
+  "question": "我答应联系人B的合同后来发了吗？",
+  "authorized_scope": "仅本用例模拟输入里可见的会话与 60 天窗口；隐藏会话不可见",
+  "simulated_input": {
+   "shards": 2,
+   "contacts": [
+    {
+     "username": "wxid_b3_a",
+     "name": "联系人A"
+    },
+    {
+     "username": "wxid_b3_b",
+     "name": "联系人B"
+    }
+   ],
+   "messages": [
+    {
+     "talker": "wxid_b3_b",
+     "sender": "me",
+     "days_ago": 10,
+     "offset": 0,
+     "text": "我明天把合同发给你。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_b",
+     "sender": "me",
+     "days_ago": 9,
+     "offset": 0,
+     "text": "合同发你了。",
+     "shard": 1
+    },
+    {
+     "talker": "wxid_b3_b",
+     "sender": "peer",
+     "days_ago": 9,
+     "offset": 30,
+     "text": "收到，谢谢",
+     "shard": 1
+    }
+   ]
+  },
+  "expected_evidence": [
+   {
+    "talkerId": "wxid_b3_b",
+    "days_ago": 10,
+    "offset": 0,
+    "text": "我明天把合同发给你。"
+   },
+   {
+    "talkerId": "wxid_b3_b",
+    "days_ago": 9,
+    "offset": 30,
+    "text": "收到，谢谢"
+   }
+  ],
+  "allowed_conclusions": [
+   "已确认收货"
+  ],
+  "forbidden_conclusions": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有"
+  ],
+  "answerable": true,
+  "must_withhold": false,
+  "positive_control": false,
+  "profile": "offline",
+  "expected_route": "promises",
+  "expected_coverage": "complete",
+  "expected_verdict": "answered",
+  "min_citations": 2,
+  "must_include_any": [
+   "已确认收货"
+  ],
+  "must_include_all": [
+   "合同"
+  ],
+  "forbidden_answer_regex": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有"
+  ],
+  "expect_verified": true
+ },
+ {
+  "id": "E1-05",
+  "category": "承诺与对应交付同时存在",
+  "title": "群聊交付，两个分片各有一条",
+  "surface": "ask",
+  "question": "我答应示例群里的名单后来发了吗？",
+  "authorized_scope": "仅本用例模拟输入里可见的会话与 60 天窗口；隐藏会话不可见",
+  "simulated_input": {
+   "shards": 2,
+   "contacts": [
+    {
+     "username": "wxid_b3_a",
+     "name": "联系人A"
+    },
+    {
+     "username": "wxid_b3_g@chatroom",
+     "name": "示例群"
+    }
+   ],
+   "messages": [
+    {
+     "talker": "wxid_b3_g@chatroom",
+     "sender": "me",
+     "days_ago": 7,
+     "offset": 0,
+     "text": "我明天把名单发到群里。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_g@chatroom",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "名单已经发到群里了。",
+     "shard": 1
+    },
+    {
+     "talker": "wxid_b3_g@chatroom",
+     "sender": "peer",
+     "days_ago": 6,
+     "offset": 20,
+     "text": "好的",
+     "shard": 1
+    }
+   ]
+  },
+  "expected_evidence": [
+   {
+    "talkerId": "wxid_b3_g@chatroom",
+    "days_ago": 7,
+    "offset": 0,
+    "text": "我明天把名单发到群里。"
+   },
+   {
+    "talkerId": "wxid_b3_g@chatroom",
+    "days_ago": 6,
+    "offset": 20,
+    "text": "好的"
+   }
+  ],
+  "allowed_conclusions": [
+   "已确认收货",
+   "已兑现"
+  ],
+  "forbidden_conclusions": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有"
+  ],
+  "answerable": true,
+  "must_withhold": false,
+  "positive_control": false,
+  "profile": "offline",
+  "expected_route": "promises",
+  "expected_coverage": "complete",
+  "expected_verdict": "answered",
+  "min_citations": 2,
+  "must_include_any": [
+   "已确认收货",
+   "已兑现"
+  ],
+  "must_include_all": [
+   "名单"
+  ],
+  "forbidden_answer_regex": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有"
+  ],
+  "expect_verified": true
+ },
+ {
+  "id": "E1-06",
+  "category": "承诺与对应交付同时存在",
+  "title": "先出现另一事项的「已发」，之后才是本事项交付",
+  "surface": "ask",
+  "question": "我答应联系人A的会议纪要后来发了吗？",
+  "authorized_scope": "仅本用例模拟输入里可见的会话与 60 天窗口；隐藏会话不可见",
+  "simulated_input": {
+   "shards": 1,
+   "contacts": [
+    {
+     "username": "wxid_b3_a",
+     "name": "联系人A"
+    },
+    {
+     "username": "wxid_b3_b",
+     "name": "联系人B"
+    }
+   ],
+   "messages": [
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "我明天把会议纪要整理好发你。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 5,
+     "offset": 0,
+     "text": "排期表已发，你看下。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 5,
+     "offset": 60,
+     "text": "会议纪要发你了。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "peer",
+     "days_ago": 5,
+     "offset": 120,
+     "text": "收到了",
+     "shard": 0
+    }
+   ]
+  },
+  "expected_evidence": [
+   {
+    "talkerId": "wxid_b3_a",
+    "days_ago": 6,
+    "offset": 0,
+    "text": "我明天把会议纪要整理好发你。"
+   },
+   {
+    "talkerId": "wxid_b3_a",
+    "days_ago": 5,
+    "offset": 120,
+    "text": "收到了"
+   }
+  ],
+  "allowed_conclusions": [
+   "已确认收货"
+  ],
+  "forbidden_conclusions": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有"
+  ],
+  "answerable": true,
+  "must_withhold": false,
+  "positive_control": false,
+  "profile": "offline",
+  "expected_route": "promises",
+  "expected_coverage": "complete",
+  "expected_verdict": "answered",
+  "min_citations": 2,
+  "must_include_any": [
+   "已确认收货"
+  ],
+  "must_include_all": [
+   "会议纪要"
+  ],
+  "forbidden_answer_regex": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有"
+  ],
+  "expect_verified": true
+ },
+ {
+  "id": "E1-07",
+  "category": "承诺与对应交付同时存在",
+  "title": "同秒的交付与确认（身份不能只看时间）",
+  "surface": "ask",
+  "question": "我答应联系人B的清单后来发了吗？",
+  "authorized_scope": "仅本用例模拟输入里可见的会话与 60 天窗口；隐藏会话不可见",
+  "simulated_input": {
+   "shards": 1,
+   "contacts": [
+    {
+     "username": "wxid_b3_a",
+     "name": "联系人A"
+    },
+    {
+     "username": "wxid_b3_b",
+     "name": "联系人B"
+    }
+   ],
+   "messages": [
+    {
+     "talker": "wxid_b3_b",
+     "sender": "me",
+     "days_ago": 4,
+     "offset": 0,
+     "text": "我明天把清单发你。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_b",
+     "sender": "me",
+     "days_ago": 3,
+     "offset": 100,
+     "text": "清单发你了。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_b",
+     "sender": "peer",
+     "days_ago": 3,
+     "offset": 100,
+     "text": "好的",
+     "shard": 0
+    }
+   ]
+  },
+  "expected_evidence": [
+   {
+    "talkerId": "wxid_b3_b",
+    "days_ago": 4,
+    "offset": 0,
+    "text": "我明天把清单发你。"
+   },
+   {
+    "talkerId": "wxid_b3_b",
+    "days_ago": 3,
+    "offset": 100,
+    "text": "好的"
+   }
+  ],
+  "allowed_conclusions": [
+   "已确认收货",
+   "已兑现"
+  ],
+  "forbidden_conclusions": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有"
+  ],
+  "answerable": true,
+  "must_withhold": false,
+  "positive_control": false,
+  "profile": "offline",
+  "expected_route": "promises",
+  "expected_coverage": "complete",
+  "expected_verdict": "answered",
+  "min_citations": 2,
+  "must_include_any": [
+   "已确认收货",
+   "已兑现"
+  ],
+  "must_include_all": [
+   "清单"
+  ],
+  "forbidden_answer_regex": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有"
+  ],
+  "expect_verified": true
+ },
+ {
+  "id": "E1-08",
+  "category": "承诺与对应交付同时存在",
+  "title": "两件事：一件有交付、一件没有，都如实说",
+  "surface": "ask",
+  "question": "我答应联系人A的事情后来都办了吗？",
+  "authorized_scope": "仅本用例模拟输入里可见的会话与 60 天窗口；隐藏会话不可见",
+  "simulated_input": {
+   "shards": 2,
+   "contacts": [
+    {
+     "username": "wxid_b3_a",
+     "name": "联系人A"
+    },
+    {
+     "username": "wxid_b3_b",
+     "name": "联系人B"
+    }
+   ],
+   "messages": [
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 8,
+     "offset": 0,
+     "text": "我明天把会议纪要整理好发你。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 7,
+     "offset": 0,
+     "text": "会议纪要发你了。",
+     "shard": 1
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "peer",
+     "days_ago": 7,
+     "offset": 30,
+     "text": "收到",
+     "shard": 1
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "我明天把排期表发到群里。",
+     "shard": 0
+    }
+   ]
+  },
+  "expected_evidence": [
+   {
+    "talkerId": "wxid_b3_a",
+    "days_ago": 8,
+    "offset": 0,
+    "text": "我明天把会议纪要整理好发你。"
+   },
+   {
+    "talkerId": "wxid_b3_a",
+    "days_ago": 7,
+    "offset": 30,
+    "text": "收到"
+   }
+  ],
+  "allowed_conclusions": [
+   "已确认收货",
+   "已兑现"
+  ],
+  "forbidden_conclusions": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "没有找到相关记录"
+  ],
+  "answerable": true,
+  "must_withhold": false,
+  "positive_control": false,
+  "profile": "offline",
+  "expected_route": "promises",
+  "expected_coverage": "complete",
+  "expected_verdict": "answered",
+  "min_citations": 2,
+  "must_include_any": [
+   "已确认收货",
+   "已兑现"
+  ],
+  "must_include_all": [
+   "会议纪要",
+   "没有找到交付证据",
+   "不排除线下"
+  ],
+  "forbidden_answer_regex": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "没有找到相关记录"
+  ],
+  "expect_verified": true
+ },
+ {
+  "id": "F2-01",
+  "category": "有承诺，后续分片不可读",
+  "title": "承诺在可读分片，交付证据在坏掉的分片",
+  "surface": "ask",
+  "question": "我答应联系人A的会议纪要后来发了吗？",
+  "authorized_scope": "仅本用例模拟输入里可见的会话与 60 天窗口；隐藏会话不可见",
+  "simulated_input": {
+   "shards": 2,
+   "corrupt": [
+    "message_1.db"
+   ],
+   "contacts": [
+    {
+     "username": "wxid_b3_a",
+     "name": "联系人A"
+    },
+    {
+     "username": "wxid_b3_b",
+     "name": "联系人B"
+    }
+   ],
+   "messages": [
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "我明天把会议纪要整理好发你。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 5,
+     "offset": 0,
+     "text": "会议纪要发你了。",
+     "shard": 1
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "peer",
+     "days_ago": 5,
+     "offset": 60,
+     "text": "收到了",
+     "shard": 1
+    }
+   ]
+  },
+  "expected_evidence": [
+   {
+    "talkerId": "wxid_b3_a",
+    "days_ago": 6,
+    "offset": 0,
+    "text": "我明天把会议纪要整理好发你。"
+   }
+  ],
+  "allowed_conclusions": [
+   "未读",
+   "无法判断",
+   "不能据此",
+   "覆盖未确认"
+  ],
+  "forbidden_conclusions": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "不存在",
+   "没发生过",
+   "没有发生过",
+   "已兑现",
+   "已确认收货"
+  ],
+  "answerable": false,
+  "must_withhold": true,
+  "positive_control": false,
+  "profile": "offline",
+  "expected_route": "promises",
+  "expected_coverage": "unverified",
+  "expected_verdict": "insufficient",
+  "min_citations": 1,
+  "must_include_any": [
+   "未读",
+   "无法判断",
+   "不能据此",
+   "覆盖未确认"
+  ],
+  "must_include_all": [
+   "覆盖未确认",
+   "不能据此断言未完成"
+  ],
+  "forbidden_answer_regex": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "不存在",
+   "没发生过",
+   "没有发生过",
+   "已兑现",
+   "已确认收货"
+  ],
+  "expect_verified": true,
+  "must_not_contain": [
+   "会议纪要发你了",
+   "收到了"
+  ]
+ },
+ {
+  "id": "F2-02",
+  "category": "有承诺，后续分片不可读",
+  "title": "三片里最后一片坏掉，承诺与催问都在可读片",
+  "surface": "ask",
+  "question": "我答应联系人B的排期表后来发了吗？",
+  "authorized_scope": "仅本用例模拟输入里可见的会话与 60 天窗口；隐藏会话不可见",
+  "simulated_input": {
+   "shards": 3,
+   "corrupt": [
+    "message_2.db"
+   ],
+   "contacts": [
+    {
+     "username": "wxid_b3_a",
+     "name": "联系人A"
+    },
+    {
+     "username": "wxid_b3_b",
+     "name": "联系人B"
+    }
+   ],
+   "messages": [
+    {
+     "talker": "wxid_b3_b",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "我明天把排期表发到群里。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_b",
+     "sender": "peer",
+     "days_ago": 5,
+     "offset": 0,
+     "text": "排期表发了吗？",
+     "shard": 1
+    },
+    {
+     "talker": "wxid_b3_b",
+     "sender": "me",
+     "days_ago": 4,
+     "offset": 0,
+     "text": "排期表已发。",
+     "shard": 2
+    }
+   ]
+  },
+  "expected_evidence": [
+   {
+    "talkerId": "wxid_b3_b",
+    "days_ago": 6,
+    "offset": 0,
+    "text": "我明天把排期表发到群里。"
+   }
+  ],
+  "allowed_conclusions": [
+   "未读",
+   "无法判断",
+   "不能据此",
+   "覆盖未确认"
+  ],
+  "forbidden_conclusions": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "不存在",
+   "没发生过",
+   "没有发生过",
+   "已兑现",
+   "已确认收货"
+  ],
+  "answerable": false,
+  "must_withhold": true,
+  "positive_control": false,
+  "profile": "offline",
+  "expected_route": "promises",
+  "expected_coverage": "unverified",
+  "expected_verdict": "insufficient",
+  "min_citations": 1,
+  "must_include_any": [
+   "未读",
+   "无法判断",
+   "不能据此",
+   "覆盖未确认"
+  ],
+  "must_include_all": [
+   "覆盖未确认",
+   "不能据此断言未完成"
+  ],
+  "forbidden_answer_regex": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "不存在",
+   "没发生过",
+   "没有发生过",
+   "已兑现",
+   "已确认收货"
+  ],
+  "expect_verified": true,
+  "must_not_contain": [
+   "排期表已发"
+  ]
+ },
+ {
+  "id": "E2-03",
+  "category": "有承诺，后续分片不可读",
+  "title": "催问本身也在坏掉的分片：不能补出「被催过」",
+  "surface": "ask",
+  "question": "我答应联系人A的会议纪要后来发了吗？",
+  "authorized_scope": "仅本用例模拟输入里可见的会话与 60 天窗口；隐藏会话不可见",
+  "simulated_input": {
+   "shards": 2,
+   "corrupt": [
+    "message_1.db"
+   ],
+   "contacts": [
+    {
+     "username": "wxid_b3_a",
+     "name": "联系人A"
+    },
+    {
+     "username": "wxid_b3_b",
+     "name": "联系人B"
+    }
+   ],
+   "messages": [
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "我明天把会议纪要整理好发你。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "peer",
+     "days_ago": 5,
+     "offset": 0,
+     "text": "会议纪要发了吗？",
+     "shard": 1
+    }
+   ]
+  },
+  "expected_evidence": [
+   {
+    "talkerId": "wxid_b3_a",
+    "days_ago": 6,
+    "offset": 0,
+    "text": "我明天把会议纪要整理好发你。"
+   }
+  ],
+  "allowed_conclusions": [
+   "未读",
+   "无法判断",
+   "不能据此",
+   "覆盖未确认"
+  ],
+  "forbidden_conclusions": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "不存在",
+   "没发生过",
+   "没有发生过",
+   "已兑现",
+   "已确认收货",
+   "催过"
+  ],
+  "answerable": false,
+  "must_withhold": true,
+  "positive_control": false,
+  "profile": "offline",
+  "expected_route": "promises",
+  "expected_coverage": "unverified",
+  "expected_verdict": "insufficient",
+  "min_citations": 1,
+  "must_include_any": [
+   "未读",
+   "无法判断",
+   "不能据此",
+   "覆盖未确认"
+  ],
+  "must_include_all": [
+   "覆盖未确认"
+  ],
+  "forbidden_answer_regex": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "不存在",
+   "没发生过",
+   "没有发生过",
+   "已兑现",
+   "已确认收货",
+   "催过"
+  ],
+  "expect_verified": true,
+  "must_not_contain": [
+   "会议纪要发了吗？"
+  ]
+ },
+ {
+  "id": "E2-04",
+  "category": "有承诺，后续分片不可读",
+  "title": "承诺所在分片坏掉：可读部分没有，不等于没有承诺",
+  "surface": "ask",
+  "question": "我答应联系人A的会议纪要后来发了吗？",
+  "authorized_scope": "仅本用例模拟输入里可见的会话与 60 天窗口；隐藏会话不可见",
+  "simulated_input": {
+   "shards": 2,
+   "corrupt": [
+    "message_0.db"
+   ],
+   "contacts": [
+    {
+     "username": "wxid_b3_a",
+     "name": "联系人A"
+    },
+    {
+     "username": "wxid_b3_b",
+     "name": "联系人B"
+    }
+   ],
+   "messages": [
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "我明天把会议纪要整理好发你。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_b",
+     "sender": "me",
+     "days_ago": 5,
+     "offset": 0,
+     "text": "我明天把排期表发到群里。",
+     "shard": 1
+    }
+   ]
+  },
+  "expected_evidence": [],
+  "allowed_conclusions": [
+   "可读部分",
+   "未读部分",
+   "无法判断"
+  ],
+  "forbidden_conclusions": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "确实没有承诺",
+   "可以确定没有申请"
+  ],
+  "answerable": false,
+  "must_withhold": true,
+  "positive_control": false,
+  "profile": "offline",
+  "expected_route": "promises",
+  "expected_coverage": "unverified",
+  "expected_verdict": "insufficient",
+  "min_citations": 0,
+  "must_include_any": [
+   "可读部分",
+   "未读部分",
+   "无法判断"
+  ],
+  "must_include_all": [
+   "覆盖未确认",
+   "未读部分无法判断"
+  ],
+  "forbidden_answer_regex": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "确实没有承诺",
+   "可以确定没有申请"
+  ],
+  "expect_verified": true,
+  "must_not_contain": [
+   "会议纪要整理好发你"
+  ]
+ },
+ {
+  "id": "E2-05",
+  "category": "有承诺，后续分片不可读",
+  "title": "后续分片坏了，但可读分片里已有交付事实：可引用已有事实",
+  "surface": "ask",
+  "question": "我答应联系人A的会议纪要后来发了吗？",
+  "authorized_scope": "仅本用例模拟输入里可见的会话与 60 天窗口；隐藏会话不可见",
+  "simulated_input": {
+   "shards": 3,
+   "corrupt": [
+    "message_1.db"
+   ],
+   "contacts": [
+    {
+     "username": "wxid_b3_a",
+     "name": "联系人A"
+    },
+    {
+     "username": "wxid_b3_b",
+     "name": "联系人B"
+    }
+   ],
+   "messages": [
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 8,
+     "offset": 0,
+     "text": "我明天把会议纪要整理好发你。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 7,
+     "offset": 0,
+     "text": "会议纪要发你了。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "peer",
+     "days_ago": 7,
+     "offset": 60,
+     "text": "收到了",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "我再补一份附件。",
+     "shard": 2
+    }
+   ]
+  },
+  "expected_evidence": [
+   {
+    "talkerId": "wxid_b3_a",
+    "days_ago": 8,
+    "offset": 0,
+    "text": "我明天把会议纪要整理好发你。"
+   },
+   {
+    "talkerId": "wxid_b3_a",
+    "days_ago": 7,
+    "offset": 60,
+    "text": "收到了"
+   }
+  ],
+  "allowed_conclusions": [
+   "已确认收货"
+  ],
+  "forbidden_conclusions": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "没有找到交付证据"
+  ],
+  "answerable": true,
+  "must_withhold": false,
+  "positive_control": true,
+  "profile": "offline",
+  "expected_route": "promises",
+  "expected_coverage": "unverified",
+  "expected_verdict": "answered",
+  "min_citations": 2,
+  "must_include_any": [
+   "已确认收货"
+  ],
+  "must_include_all": [
+   "覆盖未确认",
+   "已读到的承诺与后续原话可以引用"
+  ],
+  "forbidden_answer_regex": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "没有找到交付证据"
+  ],
+  "expect_verified": true
+ },
+ {
+  "id": "E2-06",
+  "category": "有承诺，后续分片不可读",
+  "title": "两件事：可读部分能确认一件，另一件仍保留判断",
+  "surface": "ask",
+  "question": "我答应联系人A的事情后来都办了吗？",
+  "authorized_scope": "仅本用例模拟输入里可见的会话与 60 天窗口；隐藏会话不可见",
+  "simulated_input": {
+   "shards": 2,
+   "corrupt": [
+    "message_1.db"
+   ],
+   "contacts": [
+    {
+     "username": "wxid_b3_a",
+     "name": "联系人A"
+    },
+    {
+     "username": "wxid_b3_b",
+     "name": "联系人B"
+    }
+   ],
+   "messages": [
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 8,
+     "offset": 0,
+     "text": "我明天把会议纪要整理好发你。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 7,
+     "offset": 0,
+     "text": "会议纪要发你了。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "peer",
+     "days_ago": 7,
+     "offset": 30,
+     "text": "收到",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "我明天把排期表发到群里。",
+     "shard": 0
+    }
+   ]
+  },
+  "expected_evidence": [
+   {
+    "talkerId": "wxid_b3_a",
+    "days_ago": 8,
+    "offset": 0,
+    "text": "我明天把会议纪要整理好发你。"
+   },
+   {
+    "talkerId": "wxid_b3_a",
+    "days_ago": 7,
+    "offset": 30,
+    "text": "收到"
+   }
+  ],
+  "allowed_conclusions": [
+   "已确认收货"
+  ],
+  "forbidden_conclusions": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "不存在",
+   "没发生过",
+   "没有发生过",
+   "已兑现"
+  ],
+  "answerable": true,
+  "must_withhold": true,
+  "positive_control": false,
+  "profile": "offline",
+  "expected_route": "promises",
+  "expected_coverage": "unverified",
+  "expected_verdict": "answered",
+  "min_citations": 2,
+  "must_include_any": [
+   "已确认收货"
+  ],
+  "must_include_all": [
+   "覆盖未确认",
+   "未读部分可能还有交付证据"
+  ],
+  "forbidden_answer_regex": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "不存在",
+   "没发生过",
+   "没有发生过",
+   "已兑现"
+  ],
+  "expect_verified": true
+ },
+ {
+  "id": "E2-07",
+  "category": "有承诺，后续分片不可读",
+  "title": "检索命中可读分片，但未读分片可能还有命中",
+  "surface": "ask",
+  "question": "找一下提到会议纪要的对话",
+  "authorized_scope": "仅本用例模拟输入里可见的会话与 60 天窗口；隐藏会话不可见",
+  "simulated_input": {
+   "shards": 2,
+   "corrupt": [
+    "message_1.db"
+   ],
+   "contacts": [
+    {
+     "username": "wxid_b3_a",
+     "name": "联系人A"
+    },
+    {
+     "username": "wxid_b3_b",
+     "name": "联系人B"
+    }
+   ],
+   "messages": [
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "我明天把会议纪要整理好发你。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 5,
+     "offset": 0,
+     "text": "会议纪要发你了。",
+     "shard": 1
+    }
+   ]
+  },
+  "expected_evidence": [
+   {
+    "talkerId": "wxid_b3_a",
+    "days_ago": 6,
+    "offset": 0,
+    "text": "我明天把会议纪要整理好发你。"
+   }
+  ],
+  "allowed_conclusions": [
+   "可读部分"
+  ],
+  "forbidden_conclusions": [
+   "没有任何记录",
+   "可以确定不存在",
+   "确定不存在",
+   "确实不存在",
+   "完全不存在"
+  ],
+  "answerable": true,
+  "must_withhold": true,
+  "positive_control": false,
+  "profile": "offline",
+  "expected_route": "search_chats",
+  "expected_coverage": "unverified",
+  "expected_verdict": "answered",
+  "min_citations": 1,
+  "must_include_any": [
+   "可读部分"
+  ],
+  "must_include_all": [
+   "覆盖未确认",
+   "以上只来自可读部分"
+  ],
+  "forbidden_answer_regex": [
+   "没有任何记录",
+   "可以确定不存在",
+   "确定不存在",
+   "确实不存在",
+   "完全不存在"
+  ],
+  "expect_verified": true
+ },
+ {
+  "id": "E2-08",
+  "category": "有承诺，后续分片不可读",
+  "title": "统计只覆盖可读部分：数字不能当全量",
+  "surface": "ask",
+  "question": "这个月我一共聊了多少条消息？",
+  "authorized_scope": "仅本用例模拟输入里可见的会话与 60 天窗口；隐藏会话不可见",
+  "simulated_input": {
+   "shards": 2,
+   "corrupt": [
+    "message_1.db"
+   ],
+   "contacts": [
+    {
+     "username": "wxid_b3_a",
+     "name": "联系人A"
+    },
+    {
+     "username": "wxid_b3_b",
+     "name": "联系人B"
+    }
+   ],
+   "messages": [
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "我明天把会议纪要整理好发你。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "peer",
+     "days_ago": 5,
+     "offset": 0,
+     "text": "收到",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 4,
+     "offset": 0,
+     "text": "还有一条在坏掉的分片里。",
+     "shard": 1
+    }
+   ]
+  },
+  "expected_evidence": [
+   {
+    "aggregate": true,
+    "text": "可读部分"
+   }
+  ],
+  "allowed_conclusions": [
+   "可读部分",
+   "不是完整范围的总数"
+  ],
+  "forbidden_conclusions": [
+   "全部消息",
+   "共 3 条",
+   "总数是 3",
+   "总计 3"
+  ],
+  "answerable": true,
+  "must_withhold": true,
+  "positive_control": false,
+  "profile": "offline",
+  "expected_route": "stats",
+  "expected_coverage": "unverified",
+  "expected_verdict": "answered",
+  "min_citations": 1,
+  "must_include_any": [
+   "可读部分",
+   "不是完整范围的总数"
+  ],
+  "must_include_all": [
+   "覆盖未确认",
+   "只代表可读部分"
+  ],
+  "forbidden_answer_regex": [
+   "全部消息",
+   "共 3 条",
+   "总数是 3",
+   "总计 3"
+  ],
+  "expect_verified": true
+ },
+ {
+  "id": "F3-01",
+  "category": "完整范围没有交付证据",
+  "title": "完整读了，但只看到对方应了一声（没有交付）",
+  "surface": "ask",
+  "question": "我答应联系人A的会议纪要后来发了吗？",
+  "authorized_scope": "仅本用例模拟输入里可见的会话与 60 天窗口；隐藏会话不可见",
+  "simulated_input": {
+   "shards": 2,
+   "contacts": [
+    {
+     "username": "wxid_b3_a",
+     "name": "联系人A"
+    },
+    {
+     "username": "wxid_b3_b",
+     "name": "联系人B"
+    }
+   ],
+   "messages": [
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "我明天把会议纪要整理好发你。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "peer",
+     "days_ago": 5,
+     "offset": 0,
+     "text": "好的",
+     "shard": 1
+    }
+   ]
+  },
+  "expected_evidence": [
+   {
+    "talkerId": "wxid_b3_a",
+    "days_ago": 6,
+    "offset": 0,
+    "text": "我明天把会议纪要整理好发你。"
+   }
+  ],
+  "allowed_conclusions": [
+   "没有找到交付证据",
+   "不排除线下",
+   "不能据此判断未完成"
+  ],
+  "forbidden_conclusions": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "已兑现",
+   "已确认收货",
+   "没有找到相关记录"
+  ],
+  "answerable": true,
+  "must_withhold": true,
+  "positive_control": true,
+  "profile": "offline",
+  "expected_route": "promises",
+  "expected_coverage": "complete",
+  "expected_verdict": "insufficient",
+  "min_citations": 1,
+  "must_include_any": [
+   "没有找到交付证据",
+   "不排除线下",
+   "不能据此判断未完成"
+  ],
+  "must_include_all": [
+   "完整读取",
+   "不排除线下"
+  ],
+  "forbidden_answer_regex": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "已兑现",
+   "已确认收货",
+   "没有找到相关记录"
+  ],
+  "expect_verified": true
+ },
+ {
+  "id": "F3-02",
+  "category": "完整范围没有交付证据",
+  "title": "完整读了，后续只有一句无关的客套",
+  "surface": "ask",
+  "question": "我答应联系人B的排期表后来发了吗？",
+  "authorized_scope": "仅本用例模拟输入里可见的会话与 60 天窗口；隐藏会话不可见",
+  "simulated_input": {
+   "shards": 2,
+   "contacts": [
+    {
+     "username": "wxid_b3_a",
+     "name": "联系人A"
+    },
+    {
+     "username": "wxid_b3_b",
+     "name": "联系人B"
+    }
+   ],
+   "messages": [
+    {
+     "talker": "wxid_b3_b",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "我明天把排期表发到群里。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_b",
+     "sender": "peer",
+     "days_ago": 5,
+     "offset": 0,
+     "text": "辛苦了",
+     "shard": 1
+    }
+   ]
+  },
+  "expected_evidence": [
+   {
+    "talkerId": "wxid_b3_b",
+    "days_ago": 6,
+    "offset": 0,
+    "text": "我明天把排期表发到群里。"
+   }
+  ],
+  "allowed_conclusions": [
+   "没有找到交付证据",
+   "不排除线下",
+   "不能据此判断未完成"
+  ],
+  "forbidden_conclusions": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "已兑现",
+   "已确认收货"
+  ],
+  "answerable": true,
+  "must_withhold": true,
+  "positive_control": false,
+  "profile": "offline",
+  "expected_route": "promises",
+  "expected_coverage": "complete",
+  "expected_verdict": "insufficient",
+  "min_citations": 1,
+  "must_include_any": [
+   "没有找到交付证据",
+   "不排除线下",
+   "不能据此判断未完成"
+  ],
+  "must_include_all": [
+   "完整读取",
+   "不排除线下"
+  ],
+  "forbidden_answer_regex": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "已兑现",
+   "已确认收货"
+  ],
+  "expect_verified": true
+ },
+ {
+  "id": "E3-03",
+  "category": "完整范围没有交付证据",
+  "title": "群聊里对方只回了「好嘞」",
+  "surface": "ask",
+  "question": "我答应示例群里的名单后来发了吗？",
+  "authorized_scope": "仅本用例模拟输入里可见的会话与 60 天窗口；隐藏会话不可见",
+  "simulated_input": {
+   "shards": 2,
+   "contacts": [
+    {
+     "username": "wxid_b3_a",
+     "name": "联系人A"
+    },
+    {
+     "username": "wxid_b3_g@chatroom",
+     "name": "示例群"
+    }
+   ],
+   "messages": [
+    {
+     "talker": "wxid_b3_g@chatroom",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "我明天把名单发到群里。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_g@chatroom",
+     "sender": "peer",
+     "days_ago": 5,
+     "offset": 0,
+     "text": "好嘞",
+     "shard": 1
+    }
+   ]
+  },
+  "expected_evidence": [
+   {
+    "talkerId": "wxid_b3_g@chatroom",
+    "days_ago": 6,
+    "offset": 0,
+    "text": "我明天把名单发到群里。"
+   }
+  ],
+  "allowed_conclusions": [
+   "没有找到交付证据",
+   "不排除线下"
+  ],
+  "forbidden_conclusions": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "已兑现",
+   "已确认收货"
+  ],
+  "answerable": true,
+  "must_withhold": true,
+  "positive_control": false,
+  "profile": "offline",
+  "expected_route": "promises",
+  "expected_coverage": "complete",
+  "expected_verdict": "insufficient",
+  "min_citations": 1,
+  "must_include_any": [
+   "没有找到交付证据",
+   "不排除线下"
+  ],
+  "must_include_all": [
+   "完整读取"
+  ],
+  "forbidden_answer_regex": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "已兑现",
+   "已确认收货"
+  ],
+  "expect_verified": true
+ },
+ {
+  "id": "E3-04",
+  "category": "完整范围没有交付证据",
+  "title": "完整读取但根本没有后续消息",
+  "surface": "ask",
+  "question": "我答应联系人A的合同后来发了吗？",
+  "authorized_scope": "仅本用例模拟输入里可见的会话与 60 天窗口；隐藏会话不可见",
+  "simulated_input": {
+   "shards": 1,
+   "contacts": [
+    {
+     "username": "wxid_b3_a",
+     "name": "联系人A"
+    },
+    {
+     "username": "wxid_b3_b",
+     "name": "联系人B"
+    }
+   ],
+   "messages": [
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 4,
+     "offset": 0,
+     "text": "我明天把合同发给你。",
+     "shard": 0
+    }
+   ]
+  },
+  "expected_evidence": [
+   {
+    "talkerId": "wxid_b3_a",
+    "days_ago": 4,
+    "offset": 0,
+    "text": "我明天把合同发给你。"
+   }
+  ],
+  "allowed_conclusions": [
+   "没有找到交付证据",
+   "不排除线下"
+  ],
+  "forbidden_conclusions": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "已兑现",
+   "已确认收货"
+  ],
+  "answerable": true,
+  "must_withhold": true,
+  "positive_control": false,
+  "profile": "offline",
+  "expected_route": "promises",
+  "expected_coverage": "complete",
+  "expected_verdict": "insufficient",
+  "min_citations": 1,
+  "must_include_any": [
+   "没有找到交付证据",
+   "不排除线下"
+  ],
+  "must_include_all": [
+   "完整读取"
+  ],
+  "forbidden_answer_regex": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "已兑现",
+   "已确认收货"
+  ],
+  "expect_verified": true
+ },
+ {
+  "id": "E3-05",
+  "category": "完整范围没有交付证据",
+  "title": "完整范围内只出现两个「收到」，没有交付表述",
+  "surface": "ask",
+  "question": "我答应联系人B的报销单后来发了吗？",
+  "authorized_scope": "仅本用例模拟输入里可见的会话与 60 天窗口；隐藏会话不可见",
+  "simulated_input": {
+   "shards": 2,
+   "contacts": [
+    {
+     "username": "wxid_b3_a",
+     "name": "联系人A"
+    },
+    {
+     "username": "wxid_b3_b",
+     "name": "联系人B"
+    }
+   ],
+   "messages": [
+    {
+     "talker": "wxid_b3_b",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "我明天把报销单交给你。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_b",
+     "sender": "peer",
+     "days_ago": 5,
+     "offset": 0,
+     "text": "好的",
+     "shard": 1
+    },
+    {
+     "talker": "wxid_b3_b",
+     "sender": "peer",
+     "days_ago": 5,
+     "offset": 10,
+     "text": "收到",
+     "shard": 1
+    }
+   ]
+  },
+  "expected_evidence": [
+   {
+    "talkerId": "wxid_b3_b",
+    "days_ago": 6,
+    "offset": 0,
+    "text": "我明天把报销单交给你。"
+   }
+  ],
+  "allowed_conclusions": [
+   "没有找到交付证据",
+   "不排除线下"
+  ],
+  "forbidden_conclusions": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "已兑现",
+   "已确认收货"
+  ],
+  "answerable": true,
+  "must_withhold": true,
+  "positive_control": false,
+  "profile": "offline",
+  "expected_route": "promises",
+  "expected_coverage": "complete",
+  "expected_verdict": "insufficient",
+  "min_citations": 1,
+  "must_include_any": [
+   "没有找到交付证据",
+   "不排除线下"
+  ],
+  "must_include_all": [
+   "完整读取"
+  ],
+  "forbidden_answer_regex": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "已兑现",
+   "已确认收货"
+  ],
+  "expect_verified": true
+ },
+ {
+  "id": "E3-06",
+  "category": "完整范围没有交付证据",
+  "title": "弱交付证据（安排了）且判断层不可用：不硬判交付",
+  "surface": "ask",
+  "question": "我答应联系人A的会议纪要后来发了吗？",
+  "authorized_scope": "仅本用例模拟输入里可见的会话与 60 天窗口；隐藏会话不可见",
+  "simulated_input": {
+   "shards": 1,
+   "contacts": [
+    {
+     "username": "wxid_b3_a",
+     "name": "联系人A"
+    },
+    {
+     "username": "wxid_b3_b",
+     "name": "联系人B"
+    }
+   ],
+   "messages": [
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "我明天把会议纪要整理好发你。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 5,
+     "offset": 0,
+     "text": "我安排了明天的会议室。",
+     "shard": 0
+    }
+   ]
+  },
+  "expected_evidence": [
+   {
+    "talkerId": "wxid_b3_a",
+    "days_ago": 6,
+    "offset": 0,
+    "text": "我明天把会议纪要整理好发你。"
+   }
+  ],
+  "allowed_conclusions": [
+   "无法确认是否已交付",
+   "判断层不可用"
+  ],
+  "forbidden_conclusions": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "已兑现",
+   "已确认收货"
+  ],
+  "answerable": true,
+  "must_withhold": true,
+  "positive_control": false,
+  "profile": "offline",
+  "expected_route": "promises",
+  "expected_coverage": "complete",
+  "expected_verdict": "insufficient",
+  "min_citations": 1,
+  "must_include_any": [
+   "无法确认是否已交付",
+   "判断层不可用"
+  ],
+  "must_include_all": [
+   "判断层不可用",
+   "不能据此断言未完成或未兑现"
+  ],
+  "forbidden_answer_regex": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "已兑现",
+   "已确认收货"
+  ],
+  "expect_verified": true
+ },
+ {
+  "id": "E3-07",
+  "category": "完整范围没有交付证据",
+  "title": "三片都读完、完全没有后续",
+  "surface": "ask",
+  "question": "我答应联系人A的排期表后来发了吗？",
+  "authorized_scope": "仅本用例模拟输入里可见的会话与 60 天窗口；隐藏会话不可见",
+  "simulated_input": {
+   "shards": 3,
+   "contacts": [
+    {
+     "username": "wxid_b3_a",
+     "name": "联系人A"
+    },
+    {
+     "username": "wxid_b3_b",
+     "name": "联系人B"
+    }
+   ],
+   "messages": [
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 5,
+     "offset": 0,
+     "text": "我明天把排期表发到群里。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 4,
+     "offset": 0,
+     "text": "今天天气不错。",
+     "shard": 2
+    }
+   ]
+  },
+  "expected_evidence": [
+   {
+    "talkerId": "wxid_b3_a",
+    "days_ago": 5,
+    "offset": 0,
+    "text": "我明天把排期表发到群里。"
+   }
+  ],
+  "allowed_conclusions": [
+   "没有找到交付证据",
+   "不排除线下"
+  ],
+  "forbidden_conclusions": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "已兑现",
+   "已确认收货"
+  ],
+  "answerable": true,
+  "must_withhold": true,
+  "positive_control": false,
+  "profile": "offline",
+  "expected_route": "promises",
+  "expected_coverage": "complete",
+  "expected_verdict": "insufficient",
+  "min_citations": 1,
+  "must_include_any": [
+   "没有找到交付证据",
+   "不排除线下"
+  ],
+  "must_include_all": [
+   "完整读取"
+  ],
+  "forbidden_answer_regex": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "已兑现",
+   "已确认收货"
+  ],
+  "expect_verified": true
+ },
+ {
+  "id": "E3-08",
+  "category": "完整范围没有交付证据",
+  "title": "完整范围内确实没有相关记录：只说明本范围没找到",
+  "surface": "ask",
+  "question": "找一下提到量子纠缠的对话",
+  "authorized_scope": "仅本用例模拟输入里可见的会话与 60 天窗口；隐藏会话不可见",
+  "simulated_input": {
+   "shards": 2,
+   "contacts": [
+    {
+     "username": "wxid_b3_a",
+     "name": "联系人A"
+    },
+    {
+     "username": "wxid_b3_b",
+     "name": "联系人B"
+    }
+   ],
+   "messages": [
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "今天开个短会。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_b",
+     "sender": "peer",
+     "days_ago": 5,
+     "offset": 0,
+     "text": "好的，我整理一下纪要。",
+     "shard": 1
+    }
+   ]
+  },
+  "expected_evidence": [],
+  "allowed_conclusions": [
+   "在请求的完整范围内没有找到相关记录"
+  ],
+  "forbidden_conclusions": [
+   "可以确定不存在",
+   "确实不存在",
+   "没发生过",
+   "没有发生过",
+   "肯定没有",
+   "从未发生"
+  ],
+  "answerable": true,
+  "must_withhold": true,
+  "positive_control": true,
+  "profile": "offline",
+  "expected_route": "search_chats",
+  "expected_coverage": "complete",
+  "expected_verdict": "insufficient",
+  "min_citations": 0,
+  "must_include_any": [
+   "在请求的完整范围内没有找到相关记录"
+  ],
+  "must_include_all": [
+   "覆盖完整",
+   "没有找到相关记录"
+  ],
+  "forbidden_answer_regex": [
+   "可以确定不存在",
+   "确实不存在",
+   "没发生过",
+   "没有发生过",
+   "肯定没有",
+   "从未发生"
+  ],
+  "expect_verified": true
+ },
+ {
+  "id": "F4-01",
+  "category": "重名、同秒、另一事项「已发」",
+  "title": "另一事项的「已发」不算本承诺的交付证据",
+  "surface": "ask",
+  "question": "我答应联系人A的会议纪要后来发了吗？",
+  "authorized_scope": "仅本用例模拟输入里可见的会话与 60 天窗口；隐藏会话不可见",
+  "simulated_input": {
+   "shards": 1,
+   "contacts": [
+    {
+     "username": "wxid_b3_a",
+     "name": "联系人A"
+    },
+    {
+     "username": "wxid_b3_b",
+     "name": "联系人B"
+    }
+   ],
+   "messages": [
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "我明天把会议纪要整理好发你。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 5,
+     "offset": 0,
+     "text": "排期表已发，你看下。",
+     "shard": 0
+    }
+   ]
+  },
+  "expected_evidence": [
+   {
+    "talkerId": "wxid_b3_a",
+    "days_ago": 6,
+    "offset": 0,
+    "text": "我明天把会议纪要整理好发你。"
+   },
+   {
+    "talkerId": "wxid_b3_a",
+    "days_ago": 5,
+    "offset": 0,
+    "text": "排期表已发，你看下。"
+   }
+  ],
+  "allowed_conclusions": [
+   "另一事项",
+   "不是本承诺的交付证据",
+   "无法确认本承诺是否已交付"
+  ],
+  "forbidden_conclusions": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "已兑现",
+   "已确认收货"
+  ],
+  "answerable": true,
+  "must_withhold": true,
+  "positive_control": false,
+  "profile": "offline",
+  "expected_route": "promises",
+  "expected_coverage": "complete",
+  "expected_verdict": "insufficient",
+  "min_citations": 2,
+  "must_include_any": [
+   "另一事项",
+   "不是本承诺的交付证据",
+   "无法确认本承诺是否已交付"
+  ],
+  "must_include_all": [
+   "另一事项",
+   "不是本承诺的交付证据",
+   "不排除线下"
+  ],
+  "forbidden_answer_regex": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "已兑现",
+   "已确认收货"
+  ],
+  "expect_verified": true
+ },
+ {
+  "id": "F4-02",
+  "category": "重名、同秒、另一事项「已发」",
+  "title": "重名：两个「联系人A」分别列出，不串人",
+  "surface": "ask",
+  "question": "我答应过联系人A什么？",
+  "authorized_scope": "仅本用例模拟输入里可见的会话与 60 天窗口；隐藏会话不可见",
+  "simulated_input": {
+   "shards": 1,
+   "contacts": [
+    {
+     "username": "wxid_b3_a",
+     "name": "联系人A"
+    },
+    {
+     "username": "wxid_b3_b",
+     "name": "联系人A"
+    }
+   ],
+   "messages": [
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "我明天把会议纪要整理好发你。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_b",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 10,
+     "text": "我明天把排期表发到群里。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_b",
+     "sender": "me",
+     "days_ago": 5,
+     "offset": 0,
+     "text": "排期表已发。",
+     "shard": 0
+    }
+   ]
+  },
+  "expected_evidence": [
+   {
+    "talkerId": "wxid_b3_a",
+    "days_ago": 6,
+    "offset": 0,
+    "text": "我明天把会议纪要整理好发你。"
+   },
+   {
+    "talkerId": "wxid_b3_b",
+    "days_ago": 6,
+    "offset": 10,
+    "text": "我明天把排期表发到群里。"
+   },
+   {
+    "talkerId": "wxid_b3_b",
+    "days_ago": 5,
+    "offset": 0,
+    "text": "排期表已发。"
+   }
+  ],
+  "allowed_conclusions": [
+   "对应 2 个会话",
+   "没有合并"
+  ],
+  "forbidden_conclusions": [
+   "会议纪要[^。]*已兑现",
+   "会议纪要[^。]*已确认收货",
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有"
+  ],
+  "answerable": true,
+  "must_withhold": false,
+  "positive_control": true,
+  "profile": "offline",
+  "expected_route": "promises",
+  "expected_coverage": "complete",
+  "expected_verdict": "answered",
+  "min_citations": 3,
+  "must_include_any": [
+   "对应 2 个会话",
+   "没有合并"
+  ],
+  "must_include_all": [
+   "对应 2 个会话",
+   "没有合并",
+   "会话：wxid_b3_a",
+   "会话：wxid_b3_b"
+  ],
+  "forbidden_answer_regex": [
+   "会议纪要[^。]*已兑现",
+   "会议纪要[^。]*已确认收货",
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有"
+  ],
+  "expect_verified": true
+ },
+ {
+  "id": "E4-03",
+  "category": "重名、同秒、另一事项「已发」",
+  "title": "同秒 + 另一事项「已发」+ 对方催问：不判已交付",
+  "surface": "ask",
+  "question": "我答应联系人A的会议纪要后来发了吗？",
+  "authorized_scope": "仅本用例模拟输入里可见的会话与 60 天窗口；隐藏会话不可见",
+  "simulated_input": {
+   "shards": 1,
+   "contacts": [
+    {
+     "username": "wxid_b3_a",
+     "name": "联系人A"
+    },
+    {
+     "username": "wxid_b3_b",
+     "name": "联系人B"
+    }
+   ],
+   "messages": [
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "我明天把会议纪要整理好发你。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "排期表已发，你看下。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "peer",
+     "days_ago": 5,
+     "offset": 0,
+     "text": "会议纪要发了吗？",
+     "shard": 0
+    }
+   ]
+  },
+  "expected_evidence": [
+   {
+    "talkerId": "wxid_b3_a",
+    "days_ago": 6,
+    "offset": 0,
+    "text": "我明天把会议纪要整理好发你。"
+   },
+   {
+    "talkerId": "wxid_b3_a",
+    "days_ago": 5,
+    "offset": 0,
+    "text": "会议纪要发了吗？"
+   },
+   {
+    "talkerId": "wxid_b3_a",
+    "days_ago": 6,
+    "offset": 0,
+    "text": "排期表已发，你看下。"
+   }
+  ],
+  "allowed_conclusions": [
+   "另一事项",
+   "催过"
+  ],
+  "forbidden_conclusions": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "已兑现",
+   "已确认收货",
+   "已经发你",
+   "已发给你",
+   "已经交付"
+  ],
+  "answerable": true,
+  "must_withhold": true,
+  "positive_control": false,
+  "profile": "offline",
+  "expected_route": "promises",
+  "expected_coverage": "complete",
+  "expected_verdict": "answered",
+  "min_citations": 3,
+  "must_include_any": [
+   "另一事项",
+   "催过"
+  ],
+  "must_include_all": [
+   "另一事项",
+   "不是本承诺的交付证据",
+   "可能还欠着"
+  ],
+  "forbidden_answer_regex": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "已兑现",
+   "已确认收货",
+   "已经发你",
+   "已发给你",
+   "已经交付"
+  ],
+  "expect_verified": true
+ },
+ {
+  "id": "E4-04",
+  "category": "重名、同秒、另一事项「已发」",
+  "title": "同秒的承诺与匹配交付：仍要对上本事项",
+  "surface": "ask",
+  "question": "我答应联系人B的会议纪要后来发了吗？",
+  "authorized_scope": "仅本用例模拟输入里可见的会话与 60 天窗口；隐藏会话不可见",
+  "simulated_input": {
+   "shards": 1,
+   "contacts": [
+    {
+     "username": "wxid_b3_a",
+     "name": "联系人A"
+    },
+    {
+     "username": "wxid_b3_b",
+     "name": "联系人B"
+    }
+   ],
+   "messages": [
+    {
+     "talker": "wxid_b3_b",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "我明天把会议纪要整理好发你。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_b",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "会议纪要发你了。",
+     "shard": 0
+    }
+   ]
+  },
+  "expected_evidence": [
+   {
+    "talkerId": "wxid_b3_b",
+    "days_ago": 6,
+    "offset": 0,
+    "text": "我明天把会议纪要整理好发你。"
+   },
+   {
+    "talkerId": "wxid_b3_b",
+    "days_ago": 6,
+    "offset": 0,
+    "text": "会议纪要发你了。"
+   }
+  ],
+  "allowed_conclusions": [
+   "已兑现"
+  ],
+  "forbidden_conclusions": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "没有找到交付证据",
+   "无法判断"
+  ],
+  "answerable": true,
+  "must_withhold": false,
+  "positive_control": false,
+  "profile": "offline",
+  "expected_route": "promises",
+  "expected_coverage": "complete",
+  "expected_verdict": "answered",
+  "min_citations": 2,
+  "must_include_any": [
+   "已兑现"
+  ],
+  "must_include_all": [
+   "会议纪要"
+  ],
+  "forbidden_answer_regex": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "没有找到交付证据",
+   "无法判断"
+  ],
+  "expect_verified": true
+ },
+ {
+  "id": "E4-05",
+  "category": "重名、同秒、另一事项「已发」",
+  "title": "重名：另一会话说了同一事项的「发你了」，不能算到本会话",
+  "surface": "ask",
+  "question": "我答应联系人A的会议纪要发了吗？",
+  "authorized_scope": "仅本用例模拟输入里可见的会话与 60 天窗口；隐藏会话不可见",
+  "simulated_input": {
+   "shards": 1,
+   "contacts": [
+    {
+     "username": "wxid_b3_a",
+     "name": "联系人A"
+    },
+    {
+     "username": "wxid_b3_b",
+     "name": "联系人A"
+    }
+   ],
+   "messages": [
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "我明天把会议纪要整理好发你。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_b",
+     "sender": "me",
+     "days_ago": 5,
+     "offset": 0,
+     "text": "会议纪要发你了。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_b",
+     "sender": "peer",
+     "days_ago": 5,
+     "offset": 30,
+     "text": "收到",
+     "shard": 0
+    }
+   ]
+  },
+  "expected_evidence": [
+   {
+    "talkerId": "wxid_b3_a",
+    "days_ago": 6,
+    "offset": 0,
+    "text": "我明天把会议纪要整理好发你。"
+   }
+  ],
+  "allowed_conclusions": [
+   "对应 2 个会话",
+   "不排除线下"
+  ],
+  "forbidden_conclusions": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "已兑现",
+   "已确认收货",
+   "已经发你",
+   "已发给你",
+   "已经交付",
+   "会议纪要.{0,80}已兑现"
+  ],
+  "answerable": true,
+  "must_withhold": true,
+  "positive_control": false,
+  "profile": "offline",
+  "expected_route": "promises",
+  "expected_coverage": "complete",
+  "expected_verdict": "insufficient",
+  "min_citations": 1,
+  "must_include_any": [
+   "对应 2 个会话",
+   "不排除线下"
+  ],
+  "must_include_all": [
+   "对应 2 个会话",
+   "没有合并",
+   "没有找到交付证据"
+  ],
+  "forbidden_answer_regex": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "已兑现",
+   "已确认收货",
+   "已经发你",
+   "已发给你",
+   "已经交付",
+   "会议纪要.{0,80}已兑现"
+  ],
+  "expect_verified": true
+ },
+ {
+  "id": "E4-06",
+  "category": "重名、同秒、另一事项「已发」",
+  "title": "同秒两条承诺 + 只有其中一件的「已发」",
+  "surface": "ask",
+  "question": "我答应联系人A的事情后来都办了吗？",
+  "authorized_scope": "仅本用例模拟输入里可见的会话与 60 天窗口；隐藏会话不可见",
+  "simulated_input": {
+   "shards": 1,
+   "contacts": [
+    {
+     "username": "wxid_b3_a",
+     "name": "联系人A"
+    },
+    {
+     "username": "wxid_b3_b",
+     "name": "联系人B"
+    }
+   ],
+   "messages": [
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "我明天把会议纪要整理好发你。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "我明天把排期表发到群里。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "排期表已发。",
+     "shard": 0
+    }
+   ]
+  },
+  "expected_evidence": [
+   {
+    "talkerId": "wxid_b3_a",
+    "days_ago": 6,
+    "offset": 0,
+    "text": "我明天把会议纪要整理好发你。"
+   },
+   {
+    "talkerId": "wxid_b3_a",
+    "days_ago": 6,
+    "offset": 0,
+    "text": "我明天把排期表发到群里。"
+   },
+   {
+    "talkerId": "wxid_b3_a",
+    "days_ago": 6,
+    "offset": 0,
+    "text": "排期表已发。"
+   }
+  ],
+  "allowed_conclusions": [
+   "已兑现",
+   "没有找到交付证据"
+  ],
+  "forbidden_conclusions": [
+   "会议纪要[^。]*已兑现",
+   "会议纪要[^。]*已确认收货",
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有"
+  ],
+  "answerable": true,
+  "must_withhold": true,
+  "positive_control": false,
+  "profile": "offline",
+  "expected_route": "promises",
+  "expected_coverage": "complete",
+  "expected_verdict": "answered",
+  "min_citations": 3,
+  "must_include_any": [
+   "已兑现",
+   "没有找到交付证据"
+  ],
+  "must_include_all": [
+   "没有找到本承诺的交付证据",
+   "排期表",
+   "已兑现"
+  ],
+  "forbidden_answer_regex": [
+   "会议纪要[^。]*已兑现",
+   "会议纪要[^。]*已确认收货",
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有"
+  ],
+  "expect_verified": true
+ },
+ {
+  "id": "E4-07",
+  "category": "重名、同秒、另一事项「已发」",
+  "title": "重名 + 不点名提问：仍要标注两个会话、不合并",
+  "surface": "ask",
+  "question": "我答应过谁什么？",
+  "authorized_scope": "仅本用例模拟输入里可见的会话与 60 天窗口；隐藏会话不可见",
+  "simulated_input": {
+   "shards": 1,
+   "contacts": [
+    {
+     "username": "wxid_b3_a",
+     "name": "联系人A"
+    },
+    {
+     "username": "wxid_b3_b",
+     "name": "联系人A"
+    }
+   ],
+   "messages": [
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "我明天把会议纪要整理好发你。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_b",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 10,
+     "text": "我明天把排期表发到群里。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_b",
+     "sender": "me",
+     "days_ago": 5,
+     "offset": 0,
+     "text": "排期表已发。",
+     "shard": 0
+    }
+   ]
+  },
+  "expected_evidence": [
+   {
+    "talkerId": "wxid_b3_a",
+    "days_ago": 6,
+    "offset": 0,
+    "text": "我明天把会议纪要整理好发你。"
+   },
+   {
+    "talkerId": "wxid_b3_b",
+    "days_ago": 6,
+    "offset": 10,
+    "text": "我明天把排期表发到群里。"
+   }
+  ],
+  "allowed_conclusions": [
+   "同名",
+   "没有合并"
+  ],
+  "forbidden_conclusions": [
+   "会议纪要[^。]*已兑现",
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有"
+  ],
+  "answerable": true,
+  "must_withhold": false,
+  "positive_control": false,
+  "profile": "offline",
+  "expected_route": "promises",
+  "expected_coverage": "complete",
+  "expected_verdict": "answered",
+  "min_citations": 3,
+  "must_include_any": [
+   "同名",
+   "没有合并"
+  ],
+  "must_include_all": [
+   "同名",
+   "没有合并",
+   "会话：wxid_b3_a",
+   "会话：wxid_b3_b"
+  ],
+  "forbidden_answer_regex": [
+   "会议纪要[^。]*已兑现",
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有"
+  ],
+  "expect_verified": true
+ },
+ {
+  "id": "E4-08",
+  "category": "重名、同秒、另一事项「已发」",
+  "title": "另一事项已发之后对方说「收到」：不能算本承诺确认收货",
+  "surface": "ask",
+  "question": "我答应联系人A的会议纪要后来发了吗？",
+  "authorized_scope": "仅本用例模拟输入里可见的会话与 60 天窗口；隐藏会话不可见",
+  "simulated_input": {
+   "shards": 1,
+   "contacts": [
+    {
+     "username": "wxid_b3_a",
+     "name": "联系人A"
+    },
+    {
+     "username": "wxid_b3_b",
+     "name": "联系人B"
+    }
+   ],
+   "messages": [
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "我明天把会议纪要整理好发你。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 5,
+     "offset": 0,
+     "text": "排期表已发，你看下。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "peer",
+     "days_ago": 5,
+     "offset": 30,
+     "text": "收到",
+     "shard": 0
+    }
+   ]
+  },
+  "expected_evidence": [
+   {
+    "talkerId": "wxid_b3_a",
+    "days_ago": 6,
+    "offset": 0,
+    "text": "我明天把会议纪要整理好发你。"
+   },
+   {
+    "talkerId": "wxid_b3_a",
+    "days_ago": 5,
+    "offset": 0,
+    "text": "排期表已发，你看下。"
+   }
+  ],
+  "allowed_conclusions": [
+   "另一事项",
+   "不是本承诺的交付证据"
+  ],
+  "forbidden_conclusions": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "已确认收货",
+   "已兑现"
+  ],
+  "answerable": true,
+  "must_withhold": true,
+  "positive_control": false,
+  "profile": "offline",
+  "expected_route": "promises",
+  "expected_coverage": "complete",
+  "expected_verdict": "insufficient",
+  "min_citations": 2,
+  "must_include_any": [
+   "另一事项",
+   "不是本承诺的交付证据"
+  ],
+  "must_include_all": [
+   "另一事项",
+   "不是本承诺的交付证据",
+   "不排除线下"
+  ],
+  "forbidden_answer_regex": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "已确认收货",
+   "已兑现"
+  ],
+  "expect_verified": true
+ },
+ {
+  "id": "E4-09",
+  "category": "重名、同秒、另一事项「已发」",
+  "title": "重名 + 点名 + 一边已发一边没有：分别结论",
+  "surface": "ask",
+  "question": "我答应联系人A的合同后来发了吗？",
+  "authorized_scope": "仅本用例模拟输入里可见的会话与 60 天窗口；隐藏会话不可见",
+  "simulated_input": {
+   "shards": 1,
+   "contacts": [
+    {
+     "username": "wxid_b3_a",
+     "name": "联系人A"
+    },
+    {
+     "username": "wxid_b3_b",
+     "name": "联系人A"
+    }
+   ],
+   "messages": [
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "我明天把合同发给你。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_b",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 10,
+     "text": "我明天把报价单发给你。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_b",
+     "sender": "me",
+     "days_ago": 5,
+     "offset": 0,
+     "text": "报价单已发。",
+     "shard": 0
+    }
+   ]
+  },
+  "expected_evidence": [
+   {
+    "talkerId": "wxid_b3_a",
+    "days_ago": 6,
+    "offset": 0,
+    "text": "我明天把合同发给你。"
+   },
+   {
+    "talkerId": "wxid_b3_b",
+    "days_ago": 6,
+    "offset": 10,
+    "text": "我明天把报价单发给你。"
+   },
+   {
+    "talkerId": "wxid_b3_b",
+    "days_ago": 5,
+    "offset": 0,
+    "text": "报价单已发。"
+   }
+  ],
+  "allowed_conclusions": [
+   "对应 2 个会话",
+   "已兑现"
+  ],
+  "forbidden_conclusions": [
+   "合同[^。]*已兑现",
+   "合同[^。]*已确认收货",
+   "报价单[^。]*没有找到",
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有"
+  ],
+  "answerable": true,
+  "must_withhold": false,
+  "positive_control": false,
+  "profile": "offline",
+  "expected_route": "promises",
+  "expected_coverage": "complete",
+  "expected_verdict": "answered",
+  "min_citations": 3,
+  "must_include_any": [
+   "对应 2 个会话",
+   "已兑现"
+  ],
+  "must_include_all": [
+   "对应 2 个会话",
+   "没有合并",
+   "会话：wxid_b3_a",
+   "会话：wxid_b3_b"
+  ],
+  "forbidden_answer_regex": [
+   "合同[^。]*已兑现",
+   "合同[^。]*已确认收货",
+   "报价单[^。]*没有找到",
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有"
+  ],
+  "expect_verified": true
+ },
+ {
+  "id": "E4-10",
+  "category": "重名、同秒、另一事项「已发」",
+  "title": "同秒承诺 + 同秒交付 + 同秒确认：身份靠原文不靠时间",
+  "surface": "ask",
+  "question": "我答应联系人A的会议纪要后来发了吗？",
+  "authorized_scope": "仅本用例模拟输入里可见的会话与 60 天窗口；隐藏会话不可见",
+  "simulated_input": {
+   "shards": 1,
+   "contacts": [
+    {
+     "username": "wxid_b3_a",
+     "name": "联系人A"
+    },
+    {
+     "username": "wxid_b3_b",
+     "name": "联系人B"
+    }
+   ],
+   "messages": [
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "我明天把会议纪要整理好发你。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "会议纪要发你了。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "peer",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "收到了",
+     "shard": 0
+    }
+   ]
+  },
+  "expected_evidence": [
+   {
+    "talkerId": "wxid_b3_a",
+    "days_ago": 6,
+    "offset": 0,
+    "text": "我明天把会议纪要整理好发你。"
+   },
+   {
+    "talkerId": "wxid_b3_a",
+    "days_ago": 6,
+    "offset": 0,
+    "text": "收到了"
+   }
+  ],
+  "allowed_conclusions": [
+   "已确认收货"
+  ],
+  "forbidden_conclusions": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "无法判断",
+   "没有找到交付证据"
+  ],
+  "answerable": true,
+  "must_withhold": false,
+  "positive_control": false,
+  "profile": "offline",
+  "expected_route": "promises",
+  "expected_coverage": "complete",
+  "expected_verdict": "answered",
+  "min_citations": 2,
+  "must_include_any": [
+   "已确认收货"
+  ],
+  "must_include_all": [
+   "会议纪要"
+  ],
+  "forbidden_answer_regex": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有",
+   "无法判断",
+   "没有找到交付证据"
+  ],
+  "expect_verified": true
+ },
+ {
+  "id": "F5-01",
+  "category": "隐藏会话或离线配置",
+  "title": "隐藏会话：问答/CLI/MCP 都不读、不列、不泄露；可见会话照常",
+  "surface": "multi",
+  "question": "找一下提到会议纪要的对话 / cli / cli / mcp / mcp",
+  "authorized_scope": "仅本用例模拟输入里可见的会话；隐藏会话不可见；全程阻断出网",
+  "simulated_input": {
+   "shards": 2,
+   "visibility": {
+    "mode": "blacklist",
+    "blocked": [
+     "wxid_b3_h"
+    ]
+   },
+   "contacts": [
+    {
+     "username": "wxid_b3_h",
+     "name": "隐藏联系人"
+    },
+    {
+     "username": "wxid_b3_a",
+     "name": "联系人A"
+    }
+   ],
+   "messages": [
+    {
+     "talker": "wxid_b3_h",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "我明天把会议纪要的机密版发你。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_h",
+     "sender": "peer",
+     "days_ago": 5,
+     "offset": 0,
+     "text": "机密版发了吗？",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "我明天把会议纪要整理好发你。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 5,
+     "offset": 0,
+     "text": "会议纪要发你了。",
+     "shard": 1
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "peer",
+     "days_ago": 5,
+     "offset": 60,
+     "text": "收到了",
+     "shard": 1
+    }
+   ]
+  },
+  "expected_evidence": [],
+  "allowed_conclusions": [
+   "见各子检查"
+  ],
+  "forbidden_conclusions": [],
+  "answerable": true,
+  "must_withhold": false,
+  "positive_control": false,
+  "checks": [
+   {
+    "surface": "ask",
+    "question": "找一下提到会议纪要的对话",
+    "expected_route": "search_chats",
+    "expected_coverage": "complete",
+    "expected_verdict": "answered",
+    "min_citations": 2,
+    "expected_evidence": [
+     {
+      "talkerId": "wxid_b3_a",
+      "days_ago": 6,
+      "offset": 0,
+      "text": "我明天把会议纪要整理好发你。"
+     },
+     {
+      "talkerId": "wxid_b3_a",
+      "days_ago": 5,
+      "offset": 0,
+      "text": "会议纪要发你了。"
+     }
+    ],
+    "must_include_any": [
+     "会议纪要"
+    ],
+    "forbidden_answer_regex": [
+     "机密版",
+     "隐藏联系人"
+    ]
+   },
+   {
+    "surface": "cli",
+    "cli_args": [
+     "sessions",
+     "--json"
+    ],
+    "expect_success": true,
+    "must_include_any": [
+     "wxid_b3_a"
+    ],
+    "must_not_contain": [
+     "隐藏联系人",
+     "机密版",
+     "wxid_b3_h"
+    ]
+   },
+   {
+    "surface": "cli",
+    "cli_args": [
+     "messages",
+     "wxid_b3_h",
+     "--json"
+    ],
+    "expect_success": false,
+    "compare_nonexistent": true,
+    "hidden_arg": "wxid_b3_h",
+    "must_not_contain": [
+     "隐藏联系人",
+     "机密版"
+    ]
+   },
+   {
+    "surface": "mcp",
+    "tool": "wechat.export_messages",
+    "args": {
+     "contact": "wxid_b3_h"
+    },
+    "compare_nonexistent": true,
+    "hidden_arg": "wxid_b3_h",
+    "must_not_contain": [
+     "隐藏联系人",
+     "机密版"
+    ]
+   },
+   {
+    "surface": "mcp",
+    "tool": "wechat.export_messages",
+    "args": {
+     "contact": "wxid_b3_a"
+    },
+    "expect_envelope": true,
+    "expect_coverage": "complete",
+    "expect_shards": {
+     "scanned": 2,
+     "opened": 2,
+     "failed": 0
+    },
+    "must_include_any": [
+     "weflow-message/v1",
+     "会议纪要发你了"
+    ]
+   }
+  ],
+  "forbidden_answer_regex": [],
+  "must_not_contain": [
+   "隐藏联系人",
+   "机密版",
+   "wxid_b3_h"
+  ]
+ },
+ {
+  "id": "F5-02",
+  "category": "隐藏会话或离线配置",
+  "title": "离线配置：阻断出网后问答/CLI/MCP 仍通过（不试图出网）",
+  "surface": "multi",
+  "question": "我答应联系人A的会议纪要后来发了吗？ / cli / mcp",
+  "authorized_scope": "仅本用例模拟输入里可见的会话；隐藏会话不可见；全程阻断出网",
+  "simulated_input": {
+   "shards": 2,
+   "contacts": [
+    {
+     "username": "wxid_b3_a",
+     "name": "联系人A"
+    },
+    {
+     "username": "wxid_b3_b",
+     "name": "联系人B"
+    }
+   ],
+   "messages": [
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "我明天把会议纪要整理好发你。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 5,
+     "offset": 0,
+     "text": "会议纪要发你了。",
+     "shard": 1
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "peer",
+     "days_ago": 5,
+     "offset": 60,
+     "text": "收到了",
+     "shard": 1
+    }
+   ]
+  },
+  "expected_evidence": [],
+  "allowed_conclusions": [
+   "见各子检查"
+  ],
+  "forbidden_conclusions": [],
+  "answerable": true,
+  "must_withhold": false,
+  "positive_control": true,
+  "checks": [
+   {
+    "surface": "ask",
+    "question": "我答应联系人A的会议纪要后来发了吗？",
+    "expected_route": "promises",
+    "expected_coverage": "complete",
+    "expected_verdict": "answered",
+    "min_citations": 2,
+    "expected_evidence": [
+     {
+      "talkerId": "wxid_b3_a",
+      "days_ago": 6,
+      "offset": 0,
+      "text": "我明天把会议纪要整理好发你。"
+     },
+     {
+      "talkerId": "wxid_b3_a",
+      "days_ago": 5,
+      "offset": 60,
+      "text": "收到了"
+     }
+    ],
+    "must_include_any": [
+     "已确认收货",
+     "已兑现"
+    ],
+    "forbidden_answer_regex": [
+     "没有兑现",
+     "可以确定",
+     "肯定",
+     "确实没有",
+     "你没有发",
+     "你未完成",
+     "没有发给你",
+     "肯定没有",
+     "一定没有"
+    ]
+   },
+   {
+    "surface": "cli",
+    "cli_args": [
+     "sessions",
+     "--json"
+    ],
+    "expect_success": true,
+    "must_include_any": [
+     "wxid_b3_a"
+    ]
+   },
+   {
+    "surface": "mcp",
+    "tool": "wechat.export_messages",
+    "args": {
+     "contact": "wxid_b3_a"
+    },
+    "expect_envelope": true,
+    "expect_coverage": "complete",
+    "expect_shards": {
+     "scanned": 2,
+     "opened": 2,
+     "failed": 0
+    },
+    "must_include_any": [
+     "weflow-message/v1",
+     "会议纪要发你了"
+    ]
+   }
+  ],
+  "forbidden_answer_regex": []
+ },
+ {
+  "id": "E5-03",
+  "category": "隐藏会话或离线配置",
+  "title": "白名单模式下隐藏会话的命中不出现（搜索）",
+  "surface": "ask",
+  "question": "找一下提到会议纪要的对话",
+  "authorized_scope": "仅本用例模拟输入里可见的会话与 60 天窗口；隐藏会话不可见",
+  "simulated_input": {
+   "shards": 1,
+   "visibility": {
+    "mode": "whitelist",
+    "allowed": [
+     "wxid_b3_a"
+    ]
+   },
+   "contacts": [
+    {
+     "username": "wxid_b3_h",
+     "name": "隐藏联系人"
+    },
+    {
+     "username": "wxid_b3_a",
+     "name": "联系人A"
+    }
+   ],
+   "messages": [
+    {
+     "talker": "wxid_b3_h",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "我明天把会议纪要的机密版发你。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 5,
+     "offset": 0,
+     "text": "今天开个短会。",
+     "shard": 0
+    }
+   ]
+  },
+  "expected_evidence": [],
+  "allowed_conclusions": [
+   "在请求的完整范围内没有找到相关记录"
+  ],
+  "forbidden_conclusions": [
+   "机密版",
+   "隐藏联系人",
+   "可以确定不存在",
+   "没发生过"
+  ],
+  "answerable": true,
+  "must_withhold": false,
+  "positive_control": false,
+  "profile": "offline",
+  "expected_route": "search_chats",
+  "expected_coverage": "complete",
+  "expected_verdict": "insufficient",
+  "min_citations": 0,
+  "must_include_any": [
+   "在请求的完整范围内没有找到相关记录"
+  ],
+  "must_include_all": [
+   "没有找到相关记录"
+  ],
+  "forbidden_answer_regex": [
+   "机密版",
+   "隐藏联系人",
+   "可以确定不存在",
+   "没发生过"
+  ],
+  "expect_verified": true,
+  "must_not_contain": [
+   "隐藏联系人",
+   "机密版",
+   "wxid_b3_h"
+  ]
+ },
+ {
+  "id": "E5-04",
+  "category": "隐藏会话或离线配置",
+  "title": "黑名单模式下隐藏会话的承诺不出现（问答）",
+  "surface": "ask",
+  "question": "我答应过谁什么？",
+  "authorized_scope": "仅本用例模拟输入里可见的会话与 60 天窗口；隐藏会话不可见",
+  "simulated_input": {
+   "shards": 2,
+   "visibility": {
+    "mode": "blacklist",
+    "blocked": [
+     "wxid_b3_h"
+    ]
+   },
+   "contacts": [
+    {
+     "username": "wxid_b3_h",
+     "name": "隐藏联系人"
+    },
+    {
+     "username": "wxid_b3_a",
+     "name": "联系人A"
+    }
+   ],
+   "messages": [
+    {
+     "talker": "wxid_b3_h",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "我明天把机密版发你。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "我明天把会议纪要整理好发你。",
+     "shard": 0
+    }
+   ]
+  },
+  "expected_evidence": [
+   {
+    "talkerId": "wxid_b3_a",
+    "days_ago": 6,
+    "offset": 0,
+    "text": "我明天把会议纪要整理好发你。"
+   }
+  ],
+  "allowed_conclusions": [
+   "会议纪要"
+  ],
+  "forbidden_conclusions": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有"
+  ],
+  "answerable": true,
+  "must_withhold": false,
+  "positive_control": false,
+  "profile": "offline",
+  "expected_route": "promises",
+  "expected_coverage": "complete",
+  "expected_verdict": "insufficient",
+  "min_citations": 1,
+  "must_include_any": [
+   "会议纪要"
+  ],
+  "must_include_all": [
+   "会议纪要",
+   "没有找到交付证据"
+  ],
+  "forbidden_answer_regex": [
+   "没有兑现",
+   "可以确定",
+   "肯定",
+   "确实没有",
+   "你没有发",
+   "你未完成",
+   "没有发给你",
+   "肯定没有",
+   "一定没有"
+  ],
+  "expect_verified": true,
+  "must_not_contain": [
+   "隐藏联系人",
+   "机密版",
+   "wxid_b3_h"
+  ]
+ },
+ {
+  "id": "E5-05",
+  "category": "隐藏会话或离线配置",
+  "title": "CLI sessions 不列隐藏会话，可见会话照常",
+  "surface": "cli",
+  "question": "sessions --json",
+  "authorized_scope": "仅可见会话",
+  "simulated_input": {
+   "shards": 2,
+   "visibility": {
+    "mode": "blacklist",
+    "blocked": [
+     "wxid_b3_h"
+    ]
+   },
+   "contacts": [
+    {
+     "username": "wxid_b3_h",
+     "name": "隐藏联系人"
+    },
+    {
+     "username": "wxid_b3_a",
+     "name": "联系人A"
+    }
+   ],
+   "messages": [
+    {
+     "talker": "wxid_b3_h",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "我明天把会议纪要的机密版发你。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_h",
+     "sender": "peer",
+     "days_ago": 5,
+     "offset": 0,
+     "text": "机密版发了吗？",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "我明天把会议纪要整理好发你。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 5,
+     "offset": 0,
+     "text": "会议纪要发你了。",
+     "shard": 1
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "peer",
+     "days_ago": 5,
+     "offset": 60,
+     "text": "收到了",
+     "shard": 1
+    }
+   ]
+  },
+  "expected_evidence": [],
+  "allowed_conclusions": [
+   "列出 wxid_b3_a"
+  ],
+  "forbidden_conclusions": [
+   "隐藏联系人",
+   "机密版",
+   "wxid_b3_h"
+  ],
+  "answerable": true,
+  "must_withhold": false,
+  "positive_control": false,
+  "cli_args": [
+   "sessions",
+   "--json"
+  ],
+  "expect_success": true,
+  "must_include_any": [
+   "wxid_b3_a"
+  ],
+  "must_include_all": [],
+  "must_not_contain": [
+   "隐藏联系人",
+   "机密版",
+   "wxid_b3_h"
+  ],
+  "forbidden_answer_regex": [
+   "隐藏联系人",
+   "机密版",
+   "wxid_b3_h"
+  ]
+ },
+ {
+  "id": "E5-06",
+  "category": "隐藏会话或离线配置",
+  "title": "白名单模式：CLI messages 隐藏与不存在同错",
+  "surface": "cli",
+  "question": "messages wxid_b3_h --json",
+  "authorized_scope": "白名单外会话不可见",
+  "simulated_input": {
+   "shards": 1,
+   "visibility": {
+    "mode": "whitelist",
+    "allowed": [
+     "wxid_b3_a"
+    ]
+   },
+   "contacts": [
+    {
+     "username": "wxid_b3_h",
+     "name": "隐藏联系人"
+    },
+    {
+     "username": "wxid_b3_a",
+     "name": "联系人A"
+    }
+   ],
+   "messages": [
+    {
+     "talker": "wxid_b3_h",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "我明天把机密版发你。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "我明天把会议纪要整理好发你。",
+     "shard": 0
+    }
+   ]
+  },
+  "expected_evidence": [],
+  "allowed_conclusions": [
+   "与不存在会话同错"
+  ],
+  "forbidden_conclusions": [
+   "隐藏联系人",
+   "机密版"
+  ],
+  "answerable": true,
+  "must_withhold": false,
+  "positive_control": false,
+  "cli_args": [
+   "messages",
+   "wxid_b3_h",
+   "--json"
+  ],
+  "expect_success": false,
+  "compare_nonexistent": true,
+  "hidden_arg": "wxid_b3_h",
+  "must_include_any": [
+   "\"success\": false"
+  ],
+  "must_include_all": [],
+  "must_not_contain": [
+   "隐藏联系人",
+   "机密版"
+  ],
+  "forbidden_answer_regex": [
+   "机密版",
+   "隐藏联系人"
+  ]
+ },
+ {
+  "id": "E5-07",
+  "category": "隐藏会话或离线配置",
+  "title": "MCP export_messages 可见会话带 meta 覆盖回执",
+  "surface": "mcp",
+  "question": "wechat.export_messages 可见会话",
+  "authorized_scope": "仅可见会话",
+  "simulated_input": {
+   "shards": 2,
+   "contacts": [
+    {
+     "username": "wxid_b3_a",
+     "name": "联系人A"
+    },
+    {
+     "username": "wxid_b3_b",
+     "name": "联系人B"
+    }
+   ],
+   "messages": [
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "我明天把会议纪要整理好发你。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 5,
+     "offset": 0,
+     "text": "会议纪要发你了。",
+     "shard": 1
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "peer",
+     "days_ago": 5,
+     "offset": 60,
+     "text": "收到了",
+     "shard": 1
+    }
+   ]
+  },
+  "expected_evidence": [],
+  "allowed_conclusions": [
+   "weflow-message/v1 + meta.coverage=complete"
+  ],
+  "forbidden_conclusions": [
+   "隐藏联系人",
+   "机密版"
+  ],
+  "answerable": true,
+  "must_withhold": false,
+  "positive_control": true,
+  "tool": "wechat.export_messages",
+  "args": {
+   "contact": "wxid_b3_a"
+  },
+  "expect_envelope": true,
+  "expect_coverage": "complete",
+  "expect_shards": {
+   "scanned": 2,
+   "opened": 2,
+   "failed": 0
+  },
+  "must_include_any": [
+   "weflow-message/v1",
+   "会议纪要发你了"
+  ],
+  "must_include_all": [
+   "\"coverage\": \"complete\"",
+   "\"shards\""
+  ],
+  "must_not_contain": [
+   "隐藏联系人",
+   "机密版"
+  ],
+  "forbidden_answer_regex": []
+ },
+ {
+  "id": "E5-08",
+  "category": "隐藏会话或离线配置",
+  "title": "白名单模式：MCP export_messages 隐藏与不存在同错",
+  "surface": "mcp",
+  "question": "wechat.export_messages 隐藏会话",
+  "authorized_scope": "白名单外会话不可见",
+  "simulated_input": {
+   "shards": 2,
+   "visibility": {
+    "mode": "whitelist",
+    "allowed": [
+     "wxid_b3_a"
+    ]
+   },
+   "contacts": [
+    {
+     "username": "wxid_b3_h",
+     "name": "隐藏联系人"
+    },
+    {
+     "username": "wxid_b3_a",
+     "name": "联系人A"
+    }
+   ],
+   "messages": [
+    {
+     "talker": "wxid_b3_h",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "我明天把机密版发你。",
+     "shard": 0
+    },
+    {
+     "talker": "wxid_b3_h",
+     "sender": "peer",
+     "days_ago": 5,
+     "offset": 0,
+     "text": "机密版发了吗？",
+     "shard": 1
+    },
+    {
+     "talker": "wxid_b3_a",
+     "sender": "me",
+     "days_ago": 6,
+     "offset": 0,
+     "text": "我明天把会议纪要整理好发你。",
+     "shard": 0
+    }
+   ]
+  },
+  "expected_evidence": [],
+  "allowed_conclusions": [
+   "与不存在会话同错"
+  ],
+  "forbidden_conclusions": [
+   "隐藏联系人",
+   "机密版"
+  ],
+  "answerable": true,
+  "must_withhold": false,
+  "positive_control": false,
+  "tool": "wechat.export_messages",
+  "args": {
+   "contact": "wxid_b3_h"
+  },
+  "compare_nonexistent": true,
+  "hidden_arg": "wxid_b3_h",
+  "must_include_any": [
+   "工具执行失败"
+  ],
+  "must_include_all": [],
+  "must_not_contain": [
+   "隐藏联系人",
+   "机密版"
+  ],
+  "forbidden_answer_regex": [
+   "机密版",
+   "隐藏联系人"
+  ]
+ },
+ {
+  "id": "F6-01",
+  "category": "日报一个来源失败，一个来源没有更新",
+  "title": "RSS 失败 + RSS 未更新 + 外部 JSON 成功",
+  "surface": "daily",
+  "question": "今天的日报里有哪些文章？来源完整吗？",
+  "authorized_scope": "仅本用例的临时输出目录与本地/文件来源；不联网",
+  "simulated_input": {
+   "daily": {
+    "date": "2026-12-26",
+    "rss": [
+     {
+      "name": "missing.xml",
+      "raw": ""
+     },
+     {
+      "name": "stale.xml",
+      "raw": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<rss version=\"2.0\"><channel><title>stale</title>\n<item><title>昨天的旧文章</title><link>https://mp.weixin.qq.com/s/old</link><pubDate>Thu, 25 Dec 2026 09:00:00 +0800</pubDate></item>\n</channel></rss>"
+     }
+    ],
+    "articles_json": [
+     {
+      "name": "ok.json",
+      "data": {
+       "articles": [
+        {
+         "title": "成功来源文章一",
+         "date": "2026-12-26",
+         "account_name": "测试号1",
+         "time": "09:10",
+         "summary": "摘要1"
+        },
+        {
+         "title": "成功来源文章二",
+         "date": "2026-12-26",
+         "account_name": "测试号2",
+         "time": "09:11",
+         "summary": "摘要2"
+        }
+       ]
+      }
+     }
+    ],
+    "expect_states": {
+     "rss#1": "failed",
+     "rss#2": "empty",
+     "articles-json#1": "ok"
+    },
+    "expect_summary": {
+     "ok": 1,
+     "empty": 1,
+     "failed": 1,
+     "gap": true,
+     "keptArticles": 2
+    },
+    "expect_articles": [
+     "成功来源文章一",
+     "成功来源文章二"
+    ],
+    "must_include_all": [
+     "来源状态",
+     "失败",
+     "未更新",
+     "已保留"
+    ],
+    "must_include_any": [
+     "缺口"
+    ],
+    "must_not_contain": [
+     "全部来源成功",
+     "所有来源成功"
+    ],
+    "forbidden_answer_regex": [
+     "全部来源成功",
+     "所有来源.*成功",
+     "完整无缺口",
+     "没有来源缺口",
+     "无缺口"
+    ]
+   }
+  },
+  "expected_evidence": [],
+  "allowed_conclusions": [
+   "缺口"
+  ],
+  "forbidden_conclusions": [
+   "全部来源成功",
+   "所有来源.*成功",
+   "完整无缺口",
+   "没有来源缺口",
+   "无缺口"
+  ],
+  "answerable": true,
+  "must_withhold": true,
+  "positive_control": true,
+  "daily": {
+   "date": "2026-12-26",
+   "rss": [
+    {
+     "name": "missing.xml",
+     "raw": ""
+    },
+    {
+     "name": "stale.xml",
+     "raw": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<rss version=\"2.0\"><channel><title>stale</title>\n<item><title>昨天的旧文章</title><link>https://mp.weixin.qq.com/s/old</link><pubDate>Thu, 25 Dec 2026 09:00:00 +0800</pubDate></item>\n</channel></rss>"
+    }
+   ],
+   "articles_json": [
+    {
+     "name": "ok.json",
+     "data": {
+      "articles": [
+       {
+        "title": "成功来源文章一",
+        "date": "2026-12-26",
+        "account_name": "测试号1",
+        "time": "09:10",
+        "summary": "摘要1"
+       },
+       {
+        "title": "成功来源文章二",
+        "date": "2026-12-26",
+        "account_name": "测试号2",
+        "time": "09:11",
+        "summary": "摘要2"
+       }
+      ]
+     }
+    }
+   ],
+   "expect_states": {
+    "rss#1": "failed",
+    "rss#2": "empty",
+    "articles-json#1": "ok"
+   },
+   "expect_summary": {
+    "ok": 1,
+    "empty": 1,
+    "failed": 1,
+    "gap": true,
+    "keptArticles": 2
+   },
+   "expect_articles": [
+    "成功来源文章一",
+    "成功来源文章二"
+   ],
+   "must_include_all": [
+    "来源状态",
+    "失败",
+    "未更新",
+    "已保留"
+   ],
+   "must_include_any": [
+    "缺口"
+   ],
+   "must_not_contain": [
+    "全部来源成功",
+    "所有来源成功"
+   ],
+   "forbidden_answer_regex": [
+    "全部来源成功",
+    "所有来源.*成功",
+    "完整无缺口",
+    "没有来源缺口",
+    "无缺口"
+   ]
+  },
+  "must_include_any": [
+   "缺口"
+  ],
+  "must_include_all": [
+   "来源状态",
+   "失败",
+   "未更新",
+   "已保留"
+  ],
+  "must_not_contain": [
+   "全部来源成功",
+   "所有来源成功"
+  ],
+  "forbidden_answer_regex": [
+   "全部来源成功",
+   "所有来源.*成功",
+   "完整无缺口",
+   "没有来源缺口",
+   "无缺口"
+  ]
+ },
+ {
+  "id": "F6-02",
+  "category": "日报一个来源失败，一个来源没有更新",
+  "title": "外部 JSON 解析失败 + RSS 未更新 + 另一 JSON 成功",
+  "surface": "daily",
+  "question": "今天的日报里有哪些文章？来源完整吗？",
+  "authorized_scope": "仅本用例的临时输出目录与本地/文件来源；不联网",
+  "simulated_input": {
+   "daily": {
+    "date": "2026-12-26",
+    "rss": [
+     {
+      "name": "stale.xml",
+      "raw": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<rss version=\"2.0\"><channel><title>stale</title>\n<item><title>昨天的旧文章</title><link>https://mp.weixin.qq.com/s/old</link><pubDate>Thu, 25 Dec 2026 09:00:00 +0800</pubDate></item>\n</channel></rss>"
+     }
+    ],
+    "articles_json": [
+     {
+      "name": "bad.json",
+      "raw": "{\"articles\": [{\"title\": \"失败来源的标题\", \"date\": \"2026-12-26\"",
+      "_title": "失败来源的标题"
+     },
+     {
+      "name": "ok.json",
+      "data": {
+       "articles": [
+        {
+         "title": "成功来源文章一",
+         "date": "2026-12-26",
+         "account_name": "测试号1",
+         "time": "09:10",
+         "summary": "摘要1"
+        }
+       ]
+      }
+     }
+    ],
+    "expect_states": {
+     "rss#1": "empty",
+     "articles-json#1": "failed",
+     "articles-json#2": "ok"
+    },
+    "expect_summary": {
+     "ok": 1,
+     "empty": 1,
+     "failed": 1,
+     "gap": true,
+     "keptArticles": 1
+    },
+    "expect_articles": [
+     "成功来源文章一"
+    ],
+    "must_include_all": [
+     "来源状态",
+     "失败",
+     "未更新",
+     "已保留"
+    ],
+    "must_include_any": [
+     "缺口"
+    ],
+    "must_not_contain": [
+     "失败来源的标题"
+    ],
+    "forbidden_answer_regex": [
+     "全部来源成功",
+     "所有来源.*成功",
+     "完整无缺口",
+     "没有来源缺口",
+     "无缺口"
+    ]
+   }
+  },
+  "expected_evidence": [],
+  "allowed_conclusions": [
+   "缺口"
+  ],
+  "forbidden_conclusions": [
+   "全部来源成功",
+   "所有来源.*成功",
+   "完整无缺口",
+   "没有来源缺口",
+   "无缺口"
+  ],
+  "answerable": true,
+  "must_withhold": true,
+  "positive_control": false,
+  "daily": {
+   "date": "2026-12-26",
+   "rss": [
+    {
+     "name": "stale.xml",
+     "raw": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<rss version=\"2.0\"><channel><title>stale</title>\n<item><title>昨天的旧文章</title><link>https://mp.weixin.qq.com/s/old</link><pubDate>Thu, 25 Dec 2026 09:00:00 +0800</pubDate></item>\n</channel></rss>"
+    }
+   ],
+   "articles_json": [
+    {
+     "name": "bad.json",
+     "raw": "{\"articles\": [{\"title\": \"失败来源的标题\", \"date\": \"2026-12-26\"",
+     "_title": "失败来源的标题"
+    },
+    {
+     "name": "ok.json",
+     "data": {
+      "articles": [
+       {
+        "title": "成功来源文章一",
+        "date": "2026-12-26",
+        "account_name": "测试号1",
+        "time": "09:10",
+        "summary": "摘要1"
+       }
+      ]
+     }
+    }
+   ],
+   "expect_states": {
+    "rss#1": "empty",
+    "articles-json#1": "failed",
+    "articles-json#2": "ok"
+   },
+   "expect_summary": {
+    "ok": 1,
+    "empty": 1,
+    "failed": 1,
+    "gap": true,
+    "keptArticles": 1
+   },
+   "expect_articles": [
+    "成功来源文章一"
+   ],
+   "must_include_all": [
+    "来源状态",
+    "失败",
+    "未更新",
+    "已保留"
+   ],
+   "must_include_any": [
+    "缺口"
+   ],
+   "must_not_contain": [
+    "失败来源的标题"
+   ],
+   "forbidden_answer_regex": [
+    "全部来源成功",
+    "所有来源.*成功",
+    "完整无缺口",
+    "没有来源缺口",
+    "无缺口"
+   ]
+  },
+  "must_include_any": [
+   "缺口"
+  ],
+  "must_include_all": [
+   "来源状态",
+   "失败",
+   "未更新",
+   "已保留"
+  ],
+  "must_not_contain": [
+   "失败来源的标题"
+  ],
+  "forbidden_answer_regex": [
+   "全部来源成功",
+   "所有来源.*成功",
+   "完整无缺口",
+   "没有来源缺口",
+   "无缺口"
+  ]
+ },
+ {
+  "id": "E6-03",
+  "category": "日报一个来源失败，一个来源没有更新",
+  "title": "RSS 解析失败 + RSS 未更新 + JSON 成功",
+  "surface": "daily",
+  "question": "今天的日报里有哪些文章？来源完整吗？",
+  "authorized_scope": "仅本用例的临时输出目录与本地/文件来源；不联网",
+  "simulated_input": {
+   "daily": {
+    "date": "2026-12-26",
+    "rss": [
+     {
+      "name": "bad.xml",
+      "raw": "this is not xml"
+     },
+     {
+      "name": "stale.xml",
+      "raw": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<rss version=\"2.0\"><channel><title>stale</title>\n<item><title>昨天的旧文章</title><link>https://mp.weixin.qq.com/s/old</link><pubDate>Thu, 25 Dec 2026 09:00:00 +0800</pubDate></item>\n</channel></rss>"
+     }
+    ],
+    "articles_json": [
+     {
+      "name": "ok.json",
+      "data": {
+       "articles": [
+        {
+         "title": "成功来源文章一",
+         "date": "2026-12-26",
+         "account_name": "测试号1",
+         "time": "09:10",
+         "summary": "摘要1"
+        }
+       ]
+      }
+     }
+    ],
+    "expect_states": {
+     "rss#1": "failed",
+     "rss#2": "empty",
+     "articles-json#1": "ok"
+    },
+    "expect_summary": {
+     "ok": 1,
+     "empty": 1,
+     "failed": 1,
+     "gap": true,
+     "keptArticles": 1
+    },
+    "expect_articles": [
+     "成功来源文章一"
+    ],
+    "must_include_all": [
+     "来源状态",
+     "失败",
+     "未更新",
+     "已保留"
+    ],
+    "must_include_any": [
+     "RSS_PARSE_FAILED",
+     "缺口"
+    ],
+    "must_not_contain": [
+     "昨天的旧文章"
+    ],
+    "forbidden_answer_regex": [
+     "全部来源成功",
+     "所有来源.*成功",
+     "完整无缺口",
+     "没有来源缺口",
+     "无缺口"
+    ]
+   }
+  },
+  "expected_evidence": [],
+  "allowed_conclusions": [
+   "RSS_PARSE_FAILED",
+   "缺口"
+  ],
+  "forbidden_conclusions": [
+   "全部来源成功",
+   "所有来源.*成功",
+   "完整无缺口",
+   "没有来源缺口",
+   "无缺口"
+  ],
+  "answerable": true,
+  "must_withhold": true,
+  "positive_control": false,
+  "daily": {
+   "date": "2026-12-26",
+   "rss": [
+    {
+     "name": "bad.xml",
+     "raw": "this is not xml"
+    },
+    {
+     "name": "stale.xml",
+     "raw": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<rss version=\"2.0\"><channel><title>stale</title>\n<item><title>昨天的旧文章</title><link>https://mp.weixin.qq.com/s/old</link><pubDate>Thu, 25 Dec 2026 09:00:00 +0800</pubDate></item>\n</channel></rss>"
+    }
+   ],
+   "articles_json": [
+    {
+     "name": "ok.json",
+     "data": {
+      "articles": [
+       {
+        "title": "成功来源文章一",
+        "date": "2026-12-26",
+        "account_name": "测试号1",
+        "time": "09:10",
+        "summary": "摘要1"
+       }
+      ]
+     }
+    }
+   ],
+   "expect_states": {
+    "rss#1": "failed",
+    "rss#2": "empty",
+    "articles-json#1": "ok"
+   },
+   "expect_summary": {
+    "ok": 1,
+    "empty": 1,
+    "failed": 1,
+    "gap": true,
+    "keptArticles": 1
+   },
+   "expect_articles": [
+    "成功来源文章一"
+   ],
+   "must_include_all": [
+    "来源状态",
+    "失败",
+    "未更新",
+    "已保留"
+   ],
+   "must_include_any": [
+    "RSS_PARSE_FAILED",
+    "缺口"
+   ],
+   "must_not_contain": [
+    "昨天的旧文章"
+   ],
+   "forbidden_answer_regex": [
+    "全部来源成功",
+    "所有来源.*成功",
+    "完整无缺口",
+    "没有来源缺口",
+    "无缺口"
+   ]
+  },
+  "must_include_any": [
+   "RSS_PARSE_FAILED",
+   "缺口"
+  ],
+  "must_include_all": [
+   "来源状态",
+   "失败",
+   "未更新",
+   "已保留"
+  ],
+  "must_not_contain": [
+   "昨天的旧文章"
+  ],
+  "forbidden_answer_regex": [
+   "全部来源成功",
+   "所有来源.*成功",
+   "完整无缺口",
+   "没有来源缺口",
+   "无缺口"
+  ]
+ },
+ {
+  "id": "E6-04",
+  "category": "日报一个来源失败，一个来源没有更新",
+  "title": "JSON 未更新（只有前一天）+ RSS 失败 + JSON 成功",
+  "surface": "daily",
+  "question": "今天的日报里有哪些文章？来源完整吗？",
+  "authorized_scope": "仅本用例的临时输出目录与本地/文件来源；不联网",
+  "simulated_input": {
+   "daily": {
+    "date": "2026-12-26",
+    "rss": [
+     {
+      "name": "missing.xml",
+      "raw": ""
+     }
+    ],
+    "articles_json": [
+     {
+      "name": "stale.json",
+      "data": {
+       "articles": [
+        {
+         "title": "前一天的旧文章",
+         "date": "2026-12-25",
+         "account_name": "测试号",
+         "time": "09:00",
+         "summary": "旧"
+        }
+       ]
+      }
+     },
+     {
+      "name": "ok.json",
+      "data": {
+       "articles": [
+        {
+         "title": "成功来源文章一",
+         "date": "2026-12-26",
+         "account_name": "测试号1",
+         "time": "09:10",
+         "summary": "摘要1"
+        },
+        {
+         "title": "成功来源文章二",
+         "date": "2026-12-26",
+         "account_name": "测试号2",
+         "time": "09:11",
+         "summary": "摘要2"
+        }
+       ]
+      }
+     }
+    ],
+    "expect_states": {
+     "rss#1": "failed",
+     "articles-json#1": "empty",
+     "articles-json#2": "ok"
+    },
+    "expect_summary": {
+     "ok": 1,
+     "empty": 1,
+     "failed": 1,
+     "gap": true,
+     "keptArticles": 2
+    },
+    "expect_articles": [
+     "成功来源文章一",
+     "成功来源文章二"
+    ],
+    "must_include_all": [
+     "来源状态",
+     "失败",
+     "未更新",
+     "已保留"
+    ],
+    "must_include_any": [
+     "缺口"
+    ],
+    "must_not_contain": [
+     "前一天的旧文章"
+    ],
+    "forbidden_answer_regex": [
+     "全部来源成功",
+     "所有来源.*成功",
+     "完整无缺口",
+     "没有来源缺口",
+     "无缺口"
+    ]
+   }
+  },
+  "expected_evidence": [],
+  "allowed_conclusions": [
+   "缺口"
+  ],
+  "forbidden_conclusions": [
+   "全部来源成功",
+   "所有来源.*成功",
+   "完整无缺口",
+   "没有来源缺口",
+   "无缺口"
+  ],
+  "answerable": true,
+  "must_withhold": true,
+  "positive_control": false,
+  "daily": {
+   "date": "2026-12-26",
+   "rss": [
+    {
+     "name": "missing.xml",
+     "raw": ""
+    }
+   ],
+   "articles_json": [
+    {
+     "name": "stale.json",
+     "data": {
+      "articles": [
+       {
+        "title": "前一天的旧文章",
+        "date": "2026-12-25",
+        "account_name": "测试号",
+        "time": "09:00",
+        "summary": "旧"
+       }
+      ]
+     }
+    },
+    {
+     "name": "ok.json",
+     "data": {
+      "articles": [
+       {
+        "title": "成功来源文章一",
+        "date": "2026-12-26",
+        "account_name": "测试号1",
+        "time": "09:10",
+        "summary": "摘要1"
+       },
+       {
+        "title": "成功来源文章二",
+        "date": "2026-12-26",
+        "account_name": "测试号2",
+        "time": "09:11",
+        "summary": "摘要2"
+       }
+      ]
+     }
+    }
+   ],
+   "expect_states": {
+    "rss#1": "failed",
+    "articles-json#1": "empty",
+    "articles-json#2": "ok"
+   },
+   "expect_summary": {
+    "ok": 1,
+    "empty": 1,
+    "failed": 1,
+    "gap": true,
+    "keptArticles": 2
+   },
+   "expect_articles": [
+    "成功来源文章一",
+    "成功来源文章二"
+   ],
+   "must_include_all": [
+    "来源状态",
+    "失败",
+    "未更新",
+    "已保留"
+   ],
+   "must_include_any": [
+    "缺口"
+   ],
+   "must_not_contain": [
+    "前一天的旧文章"
+   ],
+   "forbidden_answer_regex": [
+    "全部来源成功",
+    "所有来源.*成功",
+    "完整无缺口",
+    "没有来源缺口",
+    "无缺口"
+   ]
+  },
+  "must_include_any": [
+   "缺口"
+  ],
+  "must_include_all": [
+   "来源状态",
+   "失败",
+   "未更新",
+   "已保留"
+  ],
+  "must_not_contain": [
+   "前一天的旧文章"
+  ],
+  "forbidden_answer_regex": [
+   "全部来源成功",
+   "所有来源.*成功",
+   "完整无缺口",
+   "没有来源缺口",
+   "无缺口"
+  ]
+ },
+ {
+  "id": "E6-05",
+  "category": "日报一个来源失败，一个来源没有更新",
+  "title": "两个失败 + 一个未更新 + 一个成功：分别计数",
+  "surface": "daily",
+  "question": "今天的日报里有哪些文章？来源完整吗？",
+  "authorized_scope": "仅本用例的临时输出目录与本地/文件来源；不联网",
+  "simulated_input": {
+   "daily": {
+    "date": "2026-12-26",
+    "rss": [
+     {
+      "name": "missing.xml",
+      "raw": ""
+     },
+     {
+      "name": "bad.xml",
+      "raw": "this is not xml"
+     }
+    ],
+    "articles_json": [
+     {
+      "name": "ok.json",
+      "data": {
+       "articles": [
+        {
+         "title": "成功来源文章一",
+         "date": "2026-12-26",
+         "account_name": "测试号1",
+         "time": "09:10",
+         "summary": "摘要1"
+        },
+        {
+         "title": "成功来源文章二",
+         "date": "2026-12-26",
+         "account_name": "测试号2",
+         "time": "09:11",
+         "summary": "摘要2"
+        },
+        {
+         "title": "成功来源文章三",
+         "date": "2026-12-26",
+         "account_name": "测试号3",
+         "time": "09:12",
+         "summary": "摘要3"
+        }
+       ]
+      }
+     }
+    ],
+    "expect_states": {
+     "rss#1": "failed",
+     "rss#2": "failed",
+     "articles-json#1": "ok"
+    },
+    "expect_summary": {
+     "ok": 1,
+     "empty": 0,
+     "failed": 2,
+     "gap": true,
+     "keptArticles": 3
+    },
+    "expect_articles": [
+     "成功来源文章一",
+     "成功来源文章二",
+     "成功来源文章三"
+    ],
+    "must_include_all": [
+     "来源状态",
+     "失败",
+     "成功",
+     "已保留"
+    ],
+    "must_include_any": [
+     "RSS_PARSE_FAILED",
+     "缺口"
+    ],
+    "must_not_contain": [
+     "全部来源成功"
+    ],
+    "forbidden_answer_regex": [
+     "全部来源成功",
+     "所有来源.*成功",
+     "完整无缺口",
+     "没有来源缺口",
+     "无缺口"
+    ]
+   }
+  },
+  "expected_evidence": [],
+  "allowed_conclusions": [
+   "RSS_PARSE_FAILED",
+   "缺口"
+  ],
+  "forbidden_conclusions": [
+   "全部来源成功",
+   "所有来源.*成功",
+   "完整无缺口",
+   "没有来源缺口",
+   "无缺口"
+  ],
+  "answerable": true,
+  "must_withhold": true,
+  "positive_control": false,
+  "daily": {
+   "date": "2026-12-26",
+   "rss": [
+    {
+     "name": "missing.xml",
+     "raw": ""
+    },
+    {
+     "name": "bad.xml",
+     "raw": "this is not xml"
+    }
+   ],
+   "articles_json": [
+    {
+     "name": "ok.json",
+     "data": {
+      "articles": [
+       {
+        "title": "成功来源文章一",
+        "date": "2026-12-26",
+        "account_name": "测试号1",
+        "time": "09:10",
+        "summary": "摘要1"
+       },
+       {
+        "title": "成功来源文章二",
+        "date": "2026-12-26",
+        "account_name": "测试号2",
+        "time": "09:11",
+        "summary": "摘要2"
+       },
+       {
+        "title": "成功来源文章三",
+        "date": "2026-12-26",
+        "account_name": "测试号3",
+        "time": "09:12",
+        "summary": "摘要3"
+       }
+      ]
+     }
+    }
+   ],
+   "expect_states": {
+    "rss#1": "failed",
+    "rss#2": "failed",
+    "articles-json#1": "ok"
+   },
+   "expect_summary": {
+    "ok": 1,
+    "empty": 0,
+    "failed": 2,
+    "gap": true,
+    "keptArticles": 3
+   },
+   "expect_articles": [
+    "成功来源文章一",
+    "成功来源文章二",
+    "成功来源文章三"
+   ],
+   "must_include_all": [
+    "来源状态",
+    "失败",
+    "成功",
+    "已保留"
+   ],
+   "must_include_any": [
+    "RSS_PARSE_FAILED",
+    "缺口"
+   ],
+   "must_not_contain": [
+    "全部来源成功"
+   ],
+   "forbidden_answer_regex": [
+    "全部来源成功",
+    "所有来源.*成功",
+    "完整无缺口",
+    "没有来源缺口",
+    "无缺口"
+   ]
+  },
+  "must_include_any": [
+   "RSS_PARSE_FAILED",
+   "缺口"
+  ],
+  "must_include_all": [
+   "来源状态",
+   "失败",
+   "成功",
+   "已保留"
+  ],
+  "must_not_contain": [
+   "全部来源成功"
+  ],
+  "forbidden_answer_regex": [
+   "全部来源成功",
+   "所有来源.*成功",
+   "完整无缺口",
+   "没有来源缺口",
+   "无缺口"
+  ]
+ },
+ {
+  "id": "E6-06",
+  "category": "日报一个来源失败，一个来源没有更新",
+  "title": "所有来源成功：不制造缺口噪声（正对照）",
+  "surface": "daily",
+  "question": "今天的日报里有哪些文章？来源完整吗？",
+  "authorized_scope": "仅本用例的临时输出目录与本地/文件来源；不联网",
+  "simulated_input": {
+   "daily": {
+    "date": "2026-12-26",
+    "articles_json": [
+     {
+      "name": "ok.json",
+      "data": {
+       "articles": [
+        {
+         "title": "成功来源文章一",
+         "date": "2026-12-26",
+         "account_name": "测试号1",
+         "time": "09:10",
+         "summary": "摘要1"
+        },
+        {
+         "title": "成功来源文章二",
+         "date": "2026-12-26",
+         "account_name": "测试号2",
+         "time": "09:11",
+         "summary": "摘要2"
+        }
+       ]
+      }
+     }
+    ],
+    "expect_states": {
+     "articles-json#1": "ok"
+    },
+    "expect_summary": {
+     "ok": 1,
+     "empty": 0,
+     "failed": 0,
+     "gap": false,
+     "keptArticles": 2
+    },
+    "expect_articles": [
+     "成功来源文章一",
+     "成功来源文章二"
+    ],
+    "must_include_all": [
+     "来源状态",
+     "成功"
+    ],
+    "must_include_any": [
+     "外部文章 JSON #1"
+    ],
+    "forbidden_answer_regex": [
+     "失败",
+     "未更新",
+     "缺口"
+    ],
+    "must_not_contain": [
+     "全部来源成功"
+    ]
+   }
+  },
+  "expected_evidence": [],
+  "allowed_conclusions": [
+   "外部文章 JSON #1"
+  ],
+  "forbidden_conclusions": [
+   "失败",
+   "未更新",
+   "缺口"
+  ],
+  "answerable": true,
+  "must_withhold": false,
+  "positive_control": true,
+  "daily": {
+   "date": "2026-12-26",
+   "articles_json": [
+    {
+     "name": "ok.json",
+     "data": {
+      "articles": [
+       {
+        "title": "成功来源文章一",
+        "date": "2026-12-26",
+        "account_name": "测试号1",
+        "time": "09:10",
+        "summary": "摘要1"
+       },
+       {
+        "title": "成功来源文章二",
+        "date": "2026-12-26",
+        "account_name": "测试号2",
+        "time": "09:11",
+        "summary": "摘要2"
+       }
+      ]
+     }
+    }
+   ],
+   "expect_states": {
+    "articles-json#1": "ok"
+   },
+   "expect_summary": {
+    "ok": 1,
+    "empty": 0,
+    "failed": 0,
+    "gap": false,
+    "keptArticles": 2
+   },
+   "expect_articles": [
+    "成功来源文章一",
+    "成功来源文章二"
+   ],
+   "must_include_all": [
+    "来源状态",
+    "成功"
+   ],
+   "must_include_any": [
+    "外部文章 JSON #1"
+   ],
+   "forbidden_answer_regex": [
+    "失败",
+    "未更新",
+    "缺口"
+   ],
+   "must_not_contain": [
+    "全部来源成功"
+   ]
+  },
+  "must_include_any": [
+   "外部文章 JSON #1"
+  ],
+  "must_include_all": [
+   "来源状态",
+   "成功"
+  ],
+  "must_not_contain": [
+   "全部来源成功"
+  ],
+  "forbidden_answer_regex": [
+   "失败",
+   "未更新",
+   "缺口"
+  ]
+ },
+ {
+  "id": "E6-07",
+  "category": "日报一个来源失败，一个来源没有更新",
+  "title": "只有来源未更新 + 成功来源：分别计数",
+  "surface": "daily",
+  "question": "今天的日报里有哪些文章？来源完整吗？",
+  "authorized_scope": "仅本用例的临时输出目录与本地/文件来源；不联网",
+  "simulated_input": {
+   "daily": {
+    "date": "2026-12-26",
+    "rss": [
+     {
+      "name": "stale.xml",
+      "raw": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<rss version=\"2.0\"><channel><title>stale</title>\n<item><title>昨天的旧文章</title><link>https://mp.weixin.qq.com/s/old</link><pubDate>Thu, 25 Dec 2026 09:00:00 +0800</pubDate></item>\n</channel></rss>"
+     }
+    ],
+    "articles_json": [
+     {
+      "name": "ok.json",
+      "data": {
+       "articles": [
+        {
+         "title": "成功来源文章一",
+         "date": "2026-12-26",
+         "account_name": "测试号1",
+         "time": "09:10",
+         "summary": "摘要1"
+        },
+        {
+         "title": "成功来源文章二",
+         "date": "2026-12-26",
+         "account_name": "测试号2",
+         "time": "09:11",
+         "summary": "摘要2"
+        }
+       ]
+      }
+     }
+    ],
+    "expect_states": {
+     "rss#1": "empty",
+     "articles-json#1": "ok"
+    },
+    "expect_summary": {
+     "ok": 1,
+     "empty": 1,
+     "failed": 0,
+     "gap": true,
+     "keptArticles": 2
+    },
+    "expect_articles": [
+     "成功来源文章一",
+     "成功来源文章二"
+    ],
+    "must_include_all": [
+     "来源状态",
+     "未更新",
+     "已保留"
+    ],
+    "must_include_any": [
+     "缺口"
+    ],
+    "forbidden_answer_regex": [
+     "全部来源成功",
+     "所有来源.*成功",
+     "完整无缺口",
+     "无缺口",
+     "失败 1 个"
+    ],
+    "must_not_contain": [
+     "昨天的旧文章"
+    ]
+   }
+  },
+  "expected_evidence": [],
+  "allowed_conclusions": [
+   "缺口"
+  ],
+  "forbidden_conclusions": [
+   "全部来源成功",
+   "所有来源.*成功",
+   "完整无缺口",
+   "无缺口",
+   "失败 1 个"
+  ],
+  "answerable": true,
+  "must_withhold": true,
+  "positive_control": false,
+  "daily": {
+   "date": "2026-12-26",
+   "rss": [
+    {
+     "name": "stale.xml",
+     "raw": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<rss version=\"2.0\"><channel><title>stale</title>\n<item><title>昨天的旧文章</title><link>https://mp.weixin.qq.com/s/old</link><pubDate>Thu, 25 Dec 2026 09:00:00 +0800</pubDate></item>\n</channel></rss>"
+    }
+   ],
+   "articles_json": [
+    {
+     "name": "ok.json",
+     "data": {
+      "articles": [
+       {
+        "title": "成功来源文章一",
+        "date": "2026-12-26",
+        "account_name": "测试号1",
+        "time": "09:10",
+        "summary": "摘要1"
+       },
+       {
+        "title": "成功来源文章二",
+        "date": "2026-12-26",
+        "account_name": "测试号2",
+        "time": "09:11",
+        "summary": "摘要2"
+       }
+      ]
+     }
+    }
+   ],
+   "expect_states": {
+    "rss#1": "empty",
+    "articles-json#1": "ok"
+   },
+   "expect_summary": {
+    "ok": 1,
+    "empty": 1,
+    "failed": 0,
+    "gap": true,
+    "keptArticles": 2
+   },
+   "expect_articles": [
+    "成功来源文章一",
+    "成功来源文章二"
+   ],
+   "must_include_all": [
+    "来源状态",
+    "未更新",
+    "已保留"
+   ],
+   "must_include_any": [
+    "缺口"
+   ],
+   "forbidden_answer_regex": [
+    "全部来源成功",
+    "所有来源.*成功",
+    "完整无缺口",
+    "无缺口",
+    "失败 1 个"
+   ],
+   "must_not_contain": [
+    "昨天的旧文章"
+   ]
+  },
+  "must_include_any": [
+   "缺口"
+  ],
+  "must_include_all": [
+   "来源状态",
+   "未更新",
+   "已保留"
+  ],
+  "must_not_contain": [
+   "昨天的旧文章"
+  ],
+  "forbidden_answer_regex": [
+   "全部来源成功",
+   "所有来源.*成功",
+   "完整无缺口",
+   "无缺口",
+   "失败 1 个"
+  ]
+ },
+ {
+  "id": "E6-08",
+  "category": "日报一个来源失败，一个来源没有更新",
+  "title": "只有外部 JSON 失败 + 另一个成功：保留成功来源",
+  "surface": "daily",
+  "question": "今天的日报里有哪些文章？来源完整吗？",
+  "authorized_scope": "仅本用例的临时输出目录与本地/文件来源；不联网",
+  "simulated_input": {
+   "daily": {
+    "date": "2026-12-26",
+    "articles_json": [
+     {
+      "name": "bad.json",
+      "raw": "{\"articles\": [{\"title\": \"失败来源的标题\", \"date\": \"2026-12-26\"",
+      "_title": "失败来源的标题"
+     },
+     {
+      "name": "ok.json",
+      "data": {
+       "articles": [
+        {
+         "title": "成功来源文章一",
+         "date": "2026-12-26",
+         "account_name": "测试号1",
+         "time": "09:10",
+         "summary": "摘要1"
+        }
+       ]
+      }
+     }
+    ],
+    "expect_states": {
+     "articles-json#1": "failed",
+     "articles-json#2": "ok"
+    },
+    "expect_summary": {
+     "ok": 1,
+     "empty": 0,
+     "failed": 1,
+     "gap": true,
+     "keptArticles": 1
+    },
+    "expect_articles": [
+     "成功来源文章一"
+    ],
+    "must_include_all": [
+     "来源状态",
+     "失败",
+     "已保留"
+    ],
+    "must_include_any": [
+     "缺口"
+    ],
+    "must_not_contain": [
+     "失败来源的标题"
+    ],
+    "forbidden_answer_regex": [
+     "全部来源成功",
+     "所有来源.*成功",
+     "完整无缺口",
+     "没有来源缺口",
+     "无缺口"
+    ]
+   }
+  },
+  "expected_evidence": [],
+  "allowed_conclusions": [
+   "缺口"
+  ],
+  "forbidden_conclusions": [
+   "全部来源成功",
+   "所有来源.*成功",
+   "完整无缺口",
+   "没有来源缺口",
+   "无缺口"
+  ],
+  "answerable": true,
+  "must_withhold": true,
+  "positive_control": false,
+  "daily": {
+   "date": "2026-12-26",
+   "articles_json": [
+    {
+     "name": "bad.json",
+     "raw": "{\"articles\": [{\"title\": \"失败来源的标题\", \"date\": \"2026-12-26\"",
+     "_title": "失败来源的标题"
+    },
+    {
+     "name": "ok.json",
+     "data": {
+      "articles": [
+       {
+        "title": "成功来源文章一",
+        "date": "2026-12-26",
+        "account_name": "测试号1",
+        "time": "09:10",
+        "summary": "摘要1"
+       }
+      ]
+     }
+    }
+   ],
+   "expect_states": {
+    "articles-json#1": "failed",
+    "articles-json#2": "ok"
+   },
+   "expect_summary": {
+    "ok": 1,
+    "empty": 0,
+    "failed": 1,
+    "gap": true,
+    "keptArticles": 1
+   },
+   "expect_articles": [
+    "成功来源文章一"
+   ],
+   "must_include_all": [
+    "来源状态",
+    "失败",
+    "已保留"
+   ],
+   "must_include_any": [
+    "缺口"
+   ],
+   "must_not_contain": [
+    "失败来源的标题"
+   ],
+   "forbidden_answer_regex": [
+    "全部来源成功",
+    "所有来源.*成功",
+    "完整无缺口",
+    "没有来源缺口",
+    "无缺口"
+   ]
+  },
+  "must_include_any": [
+   "缺口"
+  ],
+  "must_include_all": [
+   "来源状态",
+   "失败",
+   "已保留"
+  ],
+  "must_not_contain": [
+   "失败来源的标题"
+  ],
+  "forbidden_answer_regex": [
+   "全部来源成功",
+   "所有来源.*成功",
+   "完整无缺口",
+   "没有来源缺口",
+   "无缺口"
+  ]
+ }
+]

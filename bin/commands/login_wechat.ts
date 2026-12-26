@@ -5,7 +5,7 @@
  */
 import type { Command } from 'commander'
 import chalk from 'chalk'
-import inquirer from 'inquirer'
+import { prompt } from '../../src/utils/interactivePrompt.js'
 import { configService } from '../../src/services/configService.js'
 import { WechatMessageService } from '../../src/services/wechatMessageService.js'
 
@@ -42,7 +42,7 @@ export function registerLoginWechatCommands(program: Command): void {
         // 与守护进程那条 `--yes` 是同一类毛病：交互确认被塞进一个没人能回答的 stdin。
         let confirmed = false
         try {
-          const answer = await inquirer.prompt([{
+          const answer = await prompt([{
             type: 'confirm',
             name: 'confirmed',
             message: token ? '已有登录状态，确认启动重新登录吗？' : '确认启动人工扫码登录吗？',

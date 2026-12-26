@@ -2,7 +2,7 @@
 import { Command } from 'commander'
 import type { AvatarResult, DraftReplyResult, ExtrasResult, GraphResult, LedgerResult } from '../src/types/pythonOutputs.js'
 import chalk from 'chalk'
-import inquirer from 'inquirer'
+import { loadInquirer, prompt } from '../src/utils/interactivePrompt.js'
 import { basename, join } from 'path'
 import { existsSync, readFileSync, statSync, writeFileSync } from 'fs'
 import { homedir } from 'os'
@@ -18,19 +18,20 @@ import { configService } from '../src/services/configService.js'
 import { mergeKeyMap, ntPathsFromScan } from '../src/utils/keyMapMerge.js'
 import { redactForReport } from '../src/services/diagnosticReport.js'
 import { nextSteps, renderDiagnosticReport } from '../src/services/diagnosticReport.js'
+import { buildTaskReadiness, type MessageReadProbe, type SearchIndexProbe } from '../src/services/taskReadiness.js'
 import { chatService } from '../src/services/chatService.js'
 import { emptyMessagesNote, looksLikeTalkerId } from '../src/services/messageQuery.js'
 import { exportService } from '../src/services/exportService.js'
 import type { ExportResult } from '../src/services/exportService.js'
 import { writeEvidencePackage } from '../src/services/evidenceService.js'
 import { resolveTalker as resolveTalkerCore } from '../src/utils/talkerUtils.js'
-import { getPythonCommand } from '../src/utils/python.js'
+import { getPythonCommand, reprobePythonCommand } from '../src/utils/python.js'
 import { createPythonProcessEnv, safeSubprocessError } from '../src/utils/pythonProcessEnv.js'
 import { DateRangeError, parseLocalDateOrIso, resolveExportDateRange } from '../src/utils/dateRange.js'
 // 公共 helper 已抽到 cliHelpers（方向 3）：命令域拆分时各域直接 import 它
 import {
   parseCliInteger, requireCliChoice, requireCliDate, pythonFailureMessage, runPythonCli, runPythonCliJson,
-  normalizeOutputFormatArgs,
+  normalizeOutputFormatArgs, wantsMachineJson, parseCommander, emitCliJsonError,
 } from './cliHelpers.js'
 // cache 域已搬到 bin/commands/cache.ts（方向 3）
 import { registerCacheCommands } from './commands/cache.js'
@@ -99,17 +100,6 @@ function resolveAiKey(explicit?: string): string {
 
 import { disabledIds, describeSkill, readSkillBody, scanSkills, skillRoots, skillState } from '../src/services/assistantSkills.js'
 import { assistantScenes, validateSceneId, type Scene } from '../src/services/assistantScenes.js'
-import {
-  addPlugin,
-  checkPluginHealth,
-  lintCards,
-  listPlugins,
-  pluginRoot,
-  registryFile,
-  removePlugin,
-  runKnowledgeSource,
-  setPluginFlags,
-} from '../src/services/pluginService.js'
 import { detectWechatClient, reportedDataDirs, samePath } from '../src/services/wechatClient.js'
 import { WECHAT_VERIFIED, compareWechatVersions, describeCompatVerdict, describeUnknownVersionReason } from '../src/services/wechatCompat.js'
 import { platformCapabilities } from '../src/services/platformSupport.js'
@@ -164,7 +154,7 @@ async function runConfirmedPythonMutation(options: {
       console.log(JSON.stringify({ ...preview, success: false, dryRun: false, code: 'CONFIRMATION_REQUIRED' }))
       process.exit(1)
     }
-    const { confirmed } = await inquirer.prompt([{
+    const { confirmed } = await prompt([{
       type: 'confirm',
       name: 'confirmed',
       message: options.confirmationMessage,
@@ -258,6 +248,34 @@ program
   .description('WeFlow CLI - 微信聊天记录命令行查询与导出工具')
   .version(CLI_VERSION)
   .option('--format <format>', '全局输出格式：json 或 text（json 等价于给命令加 --json；也可用 WEFLOW_OUTPUT_FORMAT；默认 text）')
+
+// B2：帮助首屏先按「首次连接 → 查询与导出 → 知识与问答」给入口，完整命令表仍由 Commander
+// 原样列在下方（`Commands:` 段与 `Usage:` 行不动，避免破坏 README 检查与命令发现脚本）。
+// 注意：这一段里不要出现行首的 `Usage: weflow-cli` 或 `Commands:`，否则按这两个锚点解析
+// 帮助的工具（scripts/check_readme_commands.py、scripts/json_surface_probe.mjs、test/cli-menu.test.ts）
+// 会把这段说明当成命令表。决策记录见 docs/DECISIONS.md 的「启动开销」条目（B2）。
+// 这里不写 D-编号字面量：本仓库 test/decisions-consistency.test.ts 只登记带冒号的旧格式标题，
+// 新增的无冒号标题不会被它的 known 集合收录。
+program.addHelpText('before', `快速开始（先按这三组找入口；完整命令表见下方，子命令路径用 \`weflow-cli <命令> --help\` 或 \`weflow-cli help <命令>\`）：
+
+首次连接
+  weflow-cli setup → init → check --json      建 Python 环境、取密钥、确认就绪
+  weflow-cli config show · capabilities --json
+
+查询与导出
+  weflow-cli sessions                         看会话列表
+  weflow-cli messages "联系人A" -n 5 --json     最小读取；回执看 meta.coverage
+  weflow-cli export "联系人A" html             导出；--json 回执同样带 meta
+  weflow-cli search-messages · sync · new-messages · index · export-batch
+
+知识与问答
+  weflow-cli ask "上个月我答应过谁什么"         问一句，每条结论挂原话
+  weflow-cli search · chat · daily · wiki · vault · topic · agent · mcp-config
+
+机器可读：任意命令加 --json（或 --format json，或设 WEFLOW_OUTPUT_FORMAT=json）。messages / export 的回执带
+meta.coverage / shards / warnings：只有 complete 才算完整读完；unverified 或 partial 时按 meta.next 排查，别当全量。
+交互菜单：直接运行 weflow-cli。
+`)
 
 program
   .command('capabilities')
@@ -1508,7 +1526,7 @@ configCmd
         console.log(JSON.stringify({ success: false, code: 'CONFIRMATION_REQUIRED', error: '使用 --yes 确认清除全部配置' }))
         process.exit(1)
       }
-      const { confirmed } = await inquirer.prompt([{
+      const { confirmed } = await prompt([{
         type: 'confirm',
         name: 'confirmed',
         message: '将清除数据库访问、AI、日报、白名单和机器人等全部配置。继续吗？',
@@ -1545,7 +1563,7 @@ configCmd
         console.log(JSON.stringify({ success: false, code: 'CONFIRMATION_REQUIRED', error: '使用 --yes 确认清除数据库访问密钥' }))
         process.exit(1)
       }
-      const { confirmed } = await inquirer.prompt([{
+      const { confirmed } = await prompt([{
         type: 'confirm',
         name: 'confirmed',
         message: '清除数据库访问密钥后，聊天读取会暂时不可用。继续吗？',
@@ -1678,10 +1696,23 @@ program
           count: one.result?.count ?? null,
           zip: one.zip ?? null,
           error: success ? null : (one.error || one.result?.error || '导出失败'),
+          // A2：逐项保留覆盖回执/具体错误码，不在批量汇总里吞掉警告。
+          meta: one.result?.meta ?? null,
+          code: success ? null : (one.result?.code || null),
+          next: success ? (one.result?.meta?.next ?? null) : (one.result?.next ?? null),
         })
         if (!opts.json) {
-          if (success) console.error(chalk.green(`${label} ✓ ${one.result?.count ?? 0} 条`))
-          else console.error(chalk.red(`${label} ✗ ${one.error || one.result?.error || '失败'}`))
+          if (success) {
+            console.error(chalk.green(`${label} ✓ ${one.result?.count ?? 0} 条`))
+            if (one.result?.meta && one.result.meta.coverage !== 'complete') {
+              console.error(chalk.yellow(`${label} ⚠ 覆盖未确认：${one.result.meta.warnings.join(', ')}（已导出可读部分）`))
+            }
+          } else {
+            console.error(chalk.red(`${label} ✗ ${one.error || one.result?.error || '失败'}`))
+            if (one.result?.meta && one.result.meta.coverage !== 'complete') {
+              console.error(chalk.yellow(`${label} ⚠ 覆盖未确认：${one.result.meta.warnings.join(', ')}`))
+            }
+          }
         }
       } catch (e: any) {
         // 失败隔离：一个会话出错不中断整批
@@ -1701,6 +1732,9 @@ program
       console.log(chalk.cyan(`批量导出完成：成功 ${ok} / ${targets.length}`))
       for (const it of items) {
         if (!it.success) console.log(chalk.red(`  ✗ ${it.talker}: ${it.error}`))
+        else if (it.meta && it.meta.coverage && it.meta.coverage !== 'complete') {
+          console.log(chalk.yellow(`  ⚠ ${it.talker}: 覆盖未确认（${(it.meta.warnings || []).join(', ')}）；已导出可读部分`))
+        }
       }
     }
     if (ok === 0) process.exit(1)
@@ -1775,7 +1809,7 @@ program
         console.log(JSON.stringify({ ...preview, success: false, dryRun: false, code: 'CONFIRMATION_REQUIRED' }))
         process.exit(1)
       }
-      const { confirmed } = await inquirer.prompt([{
+      const { confirmed } = await prompt([{
         type: 'confirm',
         name: 'confirmed',
         message: `确认读取指定会话并使用${opts.allowCloud ? '已授权的云端或本地' : '本地'}模型生成争议线索分析吗？`,
@@ -2077,7 +2111,7 @@ program
       process.exit(1)
     }
     if (!opts.yes) {
-      const { confirmed } = await inquirer.prompt([{
+      const { confirmed } = await prompt([{
         type: 'confirm',
         name: 'confirmed',
         message: '确认启动需要人工配合的数据库密钥捕获流程吗？',
@@ -2232,7 +2266,7 @@ blacklistCmd
       if (opts.reason) console.log(chalk.gray(`  原因: ${opts.reason}`))
       console.log(chalk.yellow(`  拉黑后, 该联系人绝对禁止收发消息 (即使误加白名单也拦截)\n`))
 
-      const { q1 } = await inquirer.prompt([{
+      const { q1 } = await prompt([{
         type: 'confirm',
         name: 'q1',
         message: `确认拉黑 "${displayName}"？`,
@@ -2272,7 +2306,7 @@ blacklistCmd
       process.exit(1)
     }
     if (!opts.yes) {
-      const { confirmed } = await inquirer.prompt([{
+      const { confirmed } = await prompt([{
         type: 'confirm', name: 'confirmed', message: `确认从黑名单移除 "${name}"？`, default: false,
       }])
       if (!confirmed) { console.log(chalk.gray('已取消')); return }
@@ -2301,7 +2335,7 @@ blacklistCmd
         console.log(JSON.stringify({ success: false, code: 'CONFIRMATION_REQUIRED', error: '使用 --yes 确认清空黑名单' }))
         process.exit(1)
       }
-      const { confirm } = await inquirer.prompt([{
+      const { confirm } = await prompt([{
         type: 'confirm',
         name: 'confirm',
         message: '确定要清空所有黑名单吗？',
@@ -2645,7 +2679,7 @@ snsCmd
     console.log('  3. 准备好点击微信中的"朋友圈"标签\n')
 
     if (!opts.yes) {
-      const { confirm } = await inquirer.prompt([{
+      const { confirm } = await prompt([{
         type: 'confirm',
         name: 'confirm',
         message: '准备好了吗？点击确认后请立即打开微信朋友圈',
@@ -2857,7 +2891,7 @@ program
         console.log(JSON.stringify({ ...preview, success: false, dryRun: false, code: 'CONFIRMATION_REQUIRED' }))
         process.exit(1)
       }
-      const { confirmed } = await inquirer.prompt([{
+      const { confirmed } = await prompt([{
         type: 'confirm',
         name: 'confirmed',
         message: `确认生成聊天月报？${noAi ? '仅执行本地统计。' : '所选聊天内容将发送到已配置的 AI 服务。'}`,
@@ -3078,7 +3112,7 @@ program
               console.log(JSON.stringify({ ...preview, success: false, dryRun: false, code: 'CONFIRMATION_REQUIRED' }))
               process.exit(1)
             }
-            const { confirmed } = await inquirer.prompt([{
+            const { confirmed } = await prompt([{
               type: 'confirm',
               name: 'confirmed',
               message: `确认初始化 Vault？将新建 ${directoryCreateCount} 个目录、${fileCreateCount} 个文件，并覆盖 ${overwriteCount} 个已有文件。`,
@@ -3263,7 +3297,7 @@ program
               console.log(JSON.stringify({ ...preview, success: false, dryRun: false, code: 'CONFIRMATION_REQUIRED' }))
               process.exit(1)
             }
-            const { confirmed } = await inquirer.prompt([{
+            const { confirmed } = await prompt([{
               type: 'confirm',
               name: 'confirmed',
               message: `确认运行流水线？将抓取内容并写入本地输出${opts.skipVault ? '' : '，同时替换当天 Vault 副本'}。`,
@@ -3385,7 +3419,7 @@ program
                 console.log(JSON.stringify({ success: false, code: 'CONFIRMATION_REQUIRED', action: 'vault.sync', changeCount }))
                 process.exit(1)
               }
-              const { confirmed } = await inquirer.prompt([{
+              const { confirmed } = await prompt([{
                 type: 'confirm',
                 name: 'confirmed',
                 message: `确认提交并推送 Vault 的 ${changeCount} 个文件状态？`,
@@ -3592,7 +3626,7 @@ program
               console.log(JSON.stringify({ ...preview, success: false, dryRun: false, code: 'CONFIRMATION_REQUIRED' }))
               process.exit(1)
             }
-            const { confirmed } = await inquirer.prompt([{
+            const { confirmed } = await prompt([{
               type: 'confirm',
               name: 'confirmed',
               message: '确认读取本地知识库并将筛选后的上下文发送到 AI 服务吗？',
@@ -3795,7 +3829,7 @@ program
           console.log(JSON.stringify({ ...preview, success: false, dryRun: false, code: 'CONFIRMATION_REQUIRED' }))
           process.exit(1)
         }
-        const { confirmed } = await inquirer.prompt([{
+        const { confirmed } = await prompt([{
           type: 'confirm',
           name: 'confirmed',
           message: '确认生成 AI 学习日报？文章摘要将发送到已配置的 AI 服务。',
@@ -4250,7 +4284,7 @@ program
           console.log(JSON.stringify({ ...preview, success: false, dryRun: false, code: 'CONFIRMATION_REQUIRED' }))
           process.exit(1)
         }
-        const { confirmed } = await inquirer.prompt([{
+        const { confirmed } = await prompt([{
           type: 'confirm',
           name: 'confirmed',
           message: '确认执行搜索吗？查询可能发送到已配置的云端向量服务。',
@@ -4362,7 +4396,7 @@ program
           console.log(JSON.stringify({ ...preview, success: false, dryRun: false, code: 'CONFIRMATION_REQUIRED' }))
           process.exit(1)
         }
-        const { confirmed } = await inquirer.prompt([{
+        const { confirmed } = await prompt([{
           type: 'confirm',
           name: 'confirmed',
           // 窗口是**代价的一部分**：天数越多，发给向量服务的文本越多。所以确认语里要写出来，
@@ -4448,7 +4482,7 @@ program
           console.log(JSON.stringify({ ...preview, success: false, dryRun: false, code: 'CONFIRMATION_REQUIRED' }))
           process.exit(1)
         }
-        const { confirmed } = await inquirer.prompt([{
+        const { confirmed } = await prompt([{
           type: 'confirm',
           name: 'confirmed',
           message: '确认读取本地知识并将筛选后的上下文发送到 AI 服务吗？',
@@ -4565,7 +4599,7 @@ program
           console.log(JSON.stringify({ ...preview, success: false, dryRun: false, code: 'CONFIRMATION_REQUIRED' }))
           process.exit(1)
         }
-        const { confirmed } = await inquirer.prompt([{
+        const { confirmed } = await prompt([{
           type: 'confirm',
           name: 'confirmed',
           message: `确认生成 ${reportYear} 年度报告？${opts.skipAi || reportFormat === 'json' ? '仅执行本地统计。' : '统计摘要可能发送到已配置的 AI 服务。'}`,
@@ -4671,7 +4705,7 @@ program
           console.log(JSON.stringify(preview))
           process.exit(1)
         }
-        const { confirmed } = await inquirer.prompt([{
+        const { confirmed } = await prompt([{
           type: 'confirm',
           name: 'confirmed',
           message: `确认把请求里的 state 发送到已配置的决策模型服务吗？`
@@ -4728,7 +4762,7 @@ program
           console.log(JSON.stringify(preview))
           process.exit(1)
         }
-        const { confirmed } = await inquirer.prompt([{
+        const { confirmed } = await prompt([{
           type: 'confirm',
           name: 'confirmed',
           message: '确认把最近这些会话的聊天正文发送到已配置的决策模型服务吗？',
@@ -4791,7 +4825,7 @@ program
           console.log(JSON.stringify(preview))
           process.exit(1)
         }
-        const answer = await inquirer.prompt([{
+        const answer = await prompt([{
           type: 'confirm',
           name: 'confirmed',
           message: '确认把这段对话发送到判断模型与生成模型吗？（只会产出候选文本，不会替你发送）',
@@ -4918,7 +4952,7 @@ program
           process.exit(1)
         }
         if (!opts.yes) {
-          const answer = await inquirer.prompt([{
+          const answer = await prompt([{
             type: 'confirm', name: 'send', default: false,
             message: `确定把第 ${pick} 条发给 ${displayName}？`,
           }])
@@ -5059,7 +5093,7 @@ program
           console.log(JSON.stringify(preview))
           process.exit(1)
         }
-        const answer = await inquirer.prompt([{
+        const answer = await prompt([{
           type: 'confirm',
           name: 'confirmed',
           message: '确认把最近这些会话的对话发送给生成模型吗？（只会产出本地知识卡，不会替你发送任何消息）',
@@ -5109,7 +5143,7 @@ program
           console.log(JSON.stringify(preview))
           process.exit(1)
         }
-        const answer = await inquirer.prompt([{
+        const answer = await prompt([{
           type: 'confirm',
           name: 'confirmed',
           message: '确认把你自己写的这些笔记发给生成模型吗？（你的笔记只读，产出的卡另存；只写本地文件）',
@@ -5156,7 +5190,7 @@ program
           console.log(JSON.stringify(preview))
           process.exit(1)
         }
-        const answer = await inquirer.prompt([{
+        const answer = await prompt([{
           type: 'confirm',
           name: 'confirmed',
           message: '确认把这些收藏的正文发给生成模型吗？（只写本地知识卡；正文取不到时会去抓文章链接）',
@@ -5216,7 +5250,7 @@ program
           console.log(JSON.stringify(preview))
           process.exit(1)
         }
-        const answer = await inquirer.prompt([{
+        const answer = await prompt([{
           type: 'confirm',
           name: 'confirmed',
           message: '确认把这些文章（只问概念，摘要照抄）发给生成模型吗？（只写本地知识卡，不会发送任何消息）',
@@ -5283,6 +5317,7 @@ program
           console.log(JSON.stringify(preview))
           process.exit(1)
         }
+        const inquirer = await loadInquirer()
         const answer = await inquirer.prompt([{
           type: 'confirm',
           name: 'confirmed',
@@ -5338,7 +5373,7 @@ program
         }))
         process.exit(1)
       }
-      const { confirmed } = await inquirer.prompt([{
+      const { confirmed } = await prompt([{
         type: 'confirm',
         name: 'confirmed',
         message: `确认执行待办操作 ${action} (${id})？`,
@@ -6160,7 +6195,7 @@ assistantCmd
       process.exit(1)
     }
     if (!opts.yes) {
-      const { confirmed } = await inquirer.prompt([{
+      const { confirmed } = await prompt([{
         type: 'confirm',
         name: 'confirmed',
         message: '确认在当前终端运行助手调试流程？',
@@ -6628,7 +6663,7 @@ program
           console.log(JSON.stringify({ success: false, code: 'CONFIRMATION_REQUIRED', action: 'mcp-config.write', overwrite: preview.overwrite }))
           process.exit(1)
         }
-        const { confirmed } = await inquirer.prompt([{
+        const { confirmed } = await prompt([{
           type: 'confirm',
           name: 'confirmed',
           message: `${preview.overwrite ? '覆盖' : '创建'} MCP 配置文件？`,
@@ -6724,6 +6759,9 @@ program
     const dataDirMatchesConfig = (client.dataDirs.length && configuredRoot)
       ? client.dataDirs.some(dir => samePath(dir, configuredRoot))
       : null
+    // 最近一次 `collectCheckData()` 实际用的解释器：`--deep` 与检索索引探测沿用同一个，
+    // 避免“依赖探测用重探测后的新解释器，分片扫描还用旧缓存”这种自相矛盾。
+    let effectivePythonCommand = ''
     // `--json`（给机器）与 `--report`（给人/AI）用的是**同一份事实**，所以只探测一次：
     // 两个分支各写一份探测，迟早会出现"JSON 说 Python 可用、报告说不可用"这种自相矛盾。
     const collectCheckData = async () => {
@@ -6735,19 +6773,36 @@ program
       // 它在 requirements.txt 里，但 check 的清单里没有，于是"打包加密为什么报缺包"
       // 在 check 输出里找不到任何线索。
       const optionalDependencies = ['scrapling', 'PIL', 'requests', 'fitz', 'pyzipper']
-      let pythonVersion = ''
-      try {
-        pythonVersion = execFileSync(getPythonCommand(), ['--version'], { windowsHide: true, encoding: 'utf8', timeout: 5000 }).trim()
-      } catch {}
-      const dependencyStatus = (name: string): boolean => {
-        if (!pythonVersion) return false
+      const probeRuntime = (command: string) => {
+        let version = ''
         try {
-          execFileSync(getPythonCommand(), ['-c', `import ${name}`], { windowsHide: true, stdio: 'ignore', timeout: 5000 })
-          return true
-        } catch {
-          return false
+          version = execFileSync(command, ['--version'], { windowsHide: true, encoding: 'utf8', timeout: 5000 }).trim()
+        } catch {}
+        const has = (name: string): boolean => {
+          if (!version) return false
+          try {
+            execFileSync(command, ['-c', `import ${name}`], { windowsHide: true, stdio: 'ignore', timeout: 5000 })
+            return true
+          } catch {
+            return false
+          }
+        }
+        return {
+          command,
+          version,
+          required: Object.fromEntries(requiredDependencies.map(name => [name, has(name)])),
+          optional: Object.fromEntries(optionalDependencies.map(name => [name, has(name)])),
         }
       }
+      let probe = probeRuntime(getPythonCommand())
+      // 旧解释器缓存可能还指向“可执行但缺依赖”的旧 Python（缓存指纹一致、但包被卸了 /
+      // 环境切换未被指纹覆盖）。依赖探测失败时最多强制重探测一次；换了解释器就用新的重测一次。
+      if (!probe.version || Object.values(probe.required).some(ok => !ok)) {
+        const reprobe = reprobePythonCommand()
+        if (reprobe.changed) probe = probeRuntime(reprobe.command)
+      }
+      effectivePythonCommand = probe.command
+      const pythonVersion = probe.version
       let daemonAlive = false
       try {
         const { isDaemonAlive } = await import('../src/services/assistantDaemon.js')
@@ -6808,8 +6863,8 @@ program
           python: { available: !!pythonVersion, version: pythonVersion },
         },
         dependencies: {
-          required: Object.fromEntries(requiredDependencies.map(name => [name, dependencyStatus(name)])),
-          optional: Object.fromEntries(optionalDependencies.map(name => [name, dependencyStatus(name)])),
+          required: probe.required,
+          optional: probe.optional,
         },
         configuration: {
           initialized: configService.isConfigured(),
@@ -6904,7 +6959,7 @@ program
     const collectDeepStatus = async (): Promise<any> => {
       const { execFileSync } = await import('child_process')
       try {
-        const raw = execFileSync(getPythonCommand(), [join(resolvePackageRoot(), 'scripts', 'messages_status.py'), '--json'], {
+        const raw = execFileSync(effectivePythonCommand || getPythonCommand(), [join(resolvePackageRoot(), 'scripts', 'messages_status.py'), '--json'], {
           windowsHide: true, encoding: 'utf-8', timeout: 180_000, maxBuffer: 16 * 1024 * 1024,
         })
         return JSON.parse(raw)
@@ -6930,12 +6985,79 @@ program
       }
     }
 
+    // 检索索引状态探测（只读 `search_index.py --status --json`，不建索引、不读聊天正文）。
+    // 只把 built/stale/skipped 计数交给 readiness；路径（status 里有）不进对外 JSON。
+    const collectSearchIndexStatus = async (): Promise<SearchIndexProbe> => {
+      const { execFileSync } = await import('child_process')
+      try {
+        const raw = execFileSync(
+          effectivePythonCommand || getPythonCommand(),
+          [join(resolvePackageRoot(), 'scripts', 'search_index.py'), '--status', '--json'],
+          { windowsHide: true, encoding: 'utf-8', timeout: 60_000, maxBuffer: 8 * 1024 * 1024 },
+        )
+        const lines = String(raw || '').trim().split(/\r?\n/).filter(line => line.trim())
+        const parsed = JSON.parse(lines[lines.length - 1] || '{}')
+        if (!parsed || typeof parsed !== 'object') return { executed: true, success: false, code: 'INDEX_STATUS_FAILED' }
+        return {
+          executed: true,
+          success: parsed.success !== false,
+          built: parsed.built === true,
+          stale: parsed.stale === true,
+          needsRebuild: parsed.needsRebuild === true,
+          skippedShards: Array.isArray(parsed.skippedShards) ? parsed.skippedShards.length : 0,
+          ...(typeof parsed.rows === 'number' ? { rows: parsed.rows } : {}),
+        }
+      } catch (e: any) {
+        let code = 'INDEX_STATUS_FAILED'
+        try {
+          const lines = String(e?.stdout || '').trim().split(/\r?\n/)
+          const envelope = JSON.parse(lines[lines.length - 1] || '')
+          if (envelope && typeof envelope.code === 'string' && envelope.code) code = envelope.code
+        } catch { /* 非 JSON 输出只保留稳定错误码 */ }
+        return { executed: true, success: false, code }
+      }
+    }
+
+    // `check --deep` 的分片实读结果 → readiness 的 messageRead 探测摘要（只留计数，不带路径/错误原文）。
+    const summarizeMessageRead = (deep: any): MessageReadProbe => {
+      if (!deep || typeof deep !== 'object') return { executed: false }
+      const totals = deep.totals && typeof deep.totals === 'object' ? deep.totals : {}
+      return {
+        executed: true,
+        success: deep.success !== false,
+        coverage: String(deep.coverage || (deep.success === false ? 'unavailable' : 'unknown')),
+        ...(typeof totals.opened === 'number' ? { opened: totals.opened } : {}),
+        ...(typeof totals.failed === 'number' ? { failed: totals.failed } : {}),
+        ...(typeof totals.shards === 'number' ? { shards: totals.shards } : {}),
+        ...(typeof deep.code === 'string' && deep.code ? { code: deep.code } : {}),
+      }
+    }
+
     if (opts.json) {
       const data = await collectCheckData()
       if (opts.deep) (data as any).databaseStatus = await collectDeepStatus()
       // `--json` 是给 Agent 读的：它下一步要做什么，不该只能靠人去读 `--report` 的文本。
       // 这里带上同一套 nextSteps（纯函数，与报告同源），避免两处各说一套。
-      console.log(JSON.stringify({ ...data, nextSteps: nextSteps(buildDiagnosticInput(data)) }, null, 2))
+      const diagInput = buildDiagnosticInput(data)
+      // 按任务就绪：顶层 success 仍只表示“诊断本身执行成功”；任务级结论在 readiness.tasks。
+      // 未执行实读/索引探测时任务只能是 unverified，不能推断为通过。
+      const searchIndex: SearchIndexProbe = data.runtime.python.available
+        ? await collectSearchIndexStatus()
+        : { executed: false }
+      const readiness = buildTaskReadiness({
+        python: diagInput.python,
+        dependencies: diagInput.dependencies,
+        configuration: diagInput.configuration,
+        keys: diagInput.keys,
+        coverage: diagInput.coverage,
+        messageRead: opts.deep ? summarizeMessageRead((data as any).databaseStatus) : { executed: false },
+        searchIndex,
+      })
+      console.log(JSON.stringify({
+        ...data,
+        nextSteps: nextSteps(diagInput),
+        readiness,
+      }, null, 2))
       return
     }
 
@@ -7313,6 +7435,9 @@ program
 
 // ==================== Interactive Menu (no arguments) ====================
 async function showInteractiveMenu() {
+  // inquirer 只在真的进交互菜单时才加载（见 src/utils/interactivePrompt.ts）；菜单里的
+  // Separator 需要模块本身，所以这里取一次交给下面复用。
+  const inquirer = await loadInquirer()
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const configured = configService.isConfigured()
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -7327,7 +7452,7 @@ async function showInteractiveMenu() {
     console.log(chalk.cyan('\n👋 欢迎使用 WeFlow CLI！'))
     console.log(chalk.gray('检测到尚未初始化，让我们开始设置...\n'))
 
-    const { startInit } = await inquirer.prompt([{
+    const { startInit } = await prompt([{
       type: 'confirm',
       name: 'startInit',
       message: '是否现在开始初始化（检测微信数据目录并提取密钥）？',
@@ -7414,7 +7539,7 @@ async function showInteractiveMenu() {
   statusParts.push(hasVault ? chalk.green('✓ Vault') : chalk.gray('○ Vault'))
   console.log(chalk.gray(`  状态: ${statusParts.join('  ')}\n`))
 
-  const { action } = await inquirer.prompt([{
+  const { action } = await prompt([{
     type: 'select' as any,
     name: 'action',
     message: '请选择操作',
@@ -7452,7 +7577,7 @@ async function showInteractiveMenu() {
     case 'messages': {
       const sessions = await chatService.listSessions(undefined, 30)
       if (sessions.length === 0) { console.log(chalk.gray('无会话')); break }
-      const { talker } = await inquirer.prompt([{
+      const { talker } = await prompt([{
         type: 'select' as any, name: 'talker', message: '选择会话',
         choices: sessions.map((s, i) => ({
           name: `${String(i + 1).padStart(3)}. ${s.displayName || s.username}  ${chalk.gray((s.summary || '').slice(0, 30))}`,
@@ -7466,7 +7591,7 @@ async function showInteractiveMenu() {
     case 'export': {
       const sessions = await chatService.listSessions(undefined, 30)
       if (sessions.length === 0) { console.log(chalk.gray('无会话')); break }
-      const { talker } = await inquirer.prompt([{
+      const { talker } = await prompt([{
         type: 'select' as any, name: 'talker', message: '选择要导出的会话',
         choices: sessions.map((s, i) => ({
           name: `${String(i + 1).padStart(3)}. ${s.displayName || s.username}`,
@@ -7474,7 +7599,7 @@ async function showInteractiveMenu() {
         })),
         loop: false,
       }])
-      const { format } = await inquirer.prompt([{
+      const { format } = await prompt([{
         type: 'select' as any, name: 'format', message: '选择导出格式',
         choices: ['html', 'json', 'txt', 'excel'], loop: false,
       }])
@@ -7536,7 +7661,7 @@ async function showInteractiveMenu() {
     case 'send': {
       const sessions = await chatService.listSessions(undefined, 30)
       if (sessions.length === 0) { console.log(chalk.gray('无会话')); break }
-      const { talker } = await inquirer.prompt([{
+      const { talker } = await prompt([{
         type: 'select' as any, name: 'talker', message: '选择接收人',
         choices: sessions.map((s, i) => ({
           name: `${String(i + 1).padStart(3)}. ${s.displayName || s.username}`,
@@ -7544,7 +7669,7 @@ async function showInteractiveMenu() {
         })),
         loop: false,
       }])
-      const { message } = await inquirer.prompt([{
+      const { message } = await prompt([{
         type: 'input', name: 'message', message: '输入消息内容',
       }])
       if (!message.trim()) { console.log(chalk.gray('已取消')); break }
@@ -7575,7 +7700,7 @@ async function showInteractiveMenu() {
     case 'extract-todos': {
       const sessions = await chatService.listSessions(undefined, 30)
       if (sessions.length === 0) { console.log(chalk.gray('无会话')); break }
-      const { talker } = await inquirer.prompt([{
+      const { talker } = await prompt([{
         type: 'select' as any, name: 'talker', message: '选择联系人',
         choices: sessions.map((s, i) => ({
           name: `${String(i + 1).padStart(3)}. ${s.displayName || s.username}`,
@@ -7600,8 +7725,7 @@ const rawCliArgs = process.argv.slice(2)
 if (rawCliArgs.length) {
   const normalized = normalizeOutputFormatArgs(rawCliArgs, process.env.WEFLOW_OUTPUT_FORMAT)
   if (normalized.error) {
-    console.log(JSON.stringify({ success: false, code: normalized.code || 'INVALID_FORMAT', error: normalized.error }))
-    process.exit(1)
+    emitCliJsonError({ success: false, code: normalized.code || 'INVALID_FORMAT', error: normalized.error })
   }
   process.argv = [process.argv[0], process.argv[1], ...normalized.argv]
 }
@@ -7614,5 +7738,7 @@ if (cliArgs.length === 0) {
     process.exit(1)
   })
 } else {
-  program.parse()
+  // 机器模式下，Commander 的解析错误也必须是一份可解析 JSON（缺参数/未知选项/未知命令/多余参数…）；
+  // 普通模式沿用默认行为，帮助/版本始终保持纯文本。
+  parseCommander(program, wantsMachineJson(cliArgs))
 }

@@ -106,6 +106,59 @@ weflow-cli sessions
 
 安装细节与常见拦截（PowerShell 执行策略、数据目录不在默认位置、Linux 多一步登录授权）见 **[操作与排障手册](./OPERATIONS.md)**；跨电脑部署见 **[部署指南](./docs/SETUP.md)**。
 
+### 三步：先明确就绪，再做最小读取，最后核对回执
+
+**第 1 步 · 明确就绪状态**（`check --json` 只做体检，不读聊天正文；`success` 只表示体检跑完，是否就绪看 `configuration.initialized`、`dependencies` 与 `nextSteps`）：
+
+```powershell
+weflow-cli check --json
+```
+
+**第 2 步 · 经授权的最小读取**（只读你点名的会话、只取 5 条；不导出、不改任何东西）：
+
+```powershell
+weflow-cli messages "联系人A" -n 5 --json
+```
+
+**第 3 步 · 核对回执**：`--json` 的外层回执带 `meta`。`meta.coverage` 只有 `complete` 才能当「全部读到了」；`unverified` / `partial` 表示有分片没打开或没读完——已读消息照常返回，但不能据此说「没有更多」。
+
+完整回执（3 个分片都打开、都读完）：
+
+```json
+{
+  "success": true,
+  "talker": "联系人A",
+  "messages": [{ "createTime": 1700000000, "content": "…" }],
+  "meta": {
+    "coverage": "complete",
+    "shards": { "scanned": 3, "opened": 3, "failed": 0 },
+    "warnings": [],
+    "pagination": { "limit": 5, "offset": 0, "returned": 1, "mayHaveMore": false }
+  }
+}
+```
+
+缺片回执（1 个分片打不开；可读的部分仍然返回）：
+
+```json
+{
+  "success": true,
+  "talker": "联系人A",
+  "messages": [{ "createTime": 1700000000, "content": "…" }],
+  "meta": {
+    "coverage": "unverified",
+    "shards": { "scanned": 3, "opened": 2, "failed": 1 },
+    "warnings": ["SHARD_UNREADABLE"],
+    "next": "weflow-cli check --deep --json",
+    "pagination": { "limit": 5, "offset": 0, "returned": 1, "mayHaveMore": false }
+  }
+}
+```
+
+`meta.warnings` 是类别码：`SHARD_UNREADABLE`（有分片打不开 → `unverified`）、`SHARD_READ_FAILED`（已打开但中途读失败 → `partial`）、`READ_FAILED`（读取中途失败 → `partial`）、`RANGE_TRUNCATED_EARLY`（时间窗提前截断 → `partial`）、`SHARD_COLUMNS_MISSING`（行读回来了但少字段，仅警告）、`SHARD_REPORT_UNAVAILABLE`（后端无分片报告 → `unverified`）；不含分片名、路径或聊天内容。`meta.next` 给出下一步。普通导出（JSON / JSONL / HTML 等）带同一份 `meta`；`--incremental` / `--resume` 的 JSONL 导出遇到未确认的覆盖会在写盘前拒绝：`success: false`、`code: "EXPORT_COVERAGE_INCOMPLETE"`（读失败是 `READ_FAILED`），不写目标文件也不推进检查点，恢复后重跑即可。旧版写出的检查点可能已越过缺口：保留旧文件，在**新目录**按原时间范围重新导出，不要直接对旧文件追加历史。同步的待补历史见 [docs/SYNC_CONTRACT.md](./docs/SYNC_CONTRACT.md)。
+
+**问答与日报也守同一条边界**：`weflow-cli ask` 的每个结论挂原话，并区分「没找到证据」与「没做」——分片读不全（`unverified`/`partial`）时只可引用已读事实、不能断言不存在或未完成；完整范围内没有交付证据只说明「该范围没找到」，不排除线下完成；另一事项的「已发」不算本承诺的交付证据，重名会话分别标注会话 ID、不合并。日报的「来源状态」把**失败**与**未更新**分开计数并保留成功来源；`search_messages` 的覆盖说明把**索引覆盖率**与**分片覆盖率**分开（索引 100% 不替失败分片背书）；`search_chats` 字面检索也明确不是全库/全分片覆盖；`get_messages` 零结果在覆盖未确认时不会说「确实没有」。取证路径与评测口径见 [docs/ASK_EVIDENCE_MAP.md](./docs/ASK_EVIDENCE_MAP.md)。
+
 ## 能力一览
 
 按你想做的事分组，挑自己的目的跳读：

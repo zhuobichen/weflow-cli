@@ -5,9 +5,8 @@
  */
 import type { Command } from 'commander'
 import chalk from 'chalk'
-import inquirer from 'inquirer'
+import { prompt } from '../../src/utils/interactivePrompt.js'
 import { assistantScenes, type Scene, validateSceneId } from '../../src/services/assistantScenes.js'
-import { addPlugin, checkPluginHealth, lintCards, listPlugins, pluginRoot, registryFile, removePlugin, runKnowledgeSource, setPluginFlags } from '../../src/services/pluginService.js'
 import { existsSync, readFileSync } from 'fs'
 import { join } from 'path'
 
@@ -16,6 +15,14 @@ export function registerSceneCommands(program: Command): void {
   const pluginCmd = program
     .command('plugin')
     .description('MCP 工具插件：把外部 MCP server 的工具并进本项目的工具面（进程外运行，默认每次调用需确认）')
+
+  /**
+   * `pluginService` 会拉起 `@modelcontextprotocol/sdk`（以及 zod / ajv 等约 200 个模块），
+   * 只在真的跑 `plugin` 子命令时才加载 —— 否则 `--help` 和所有别的命令都要为它付冷启动。
+   * 缓存同一个 Promise，同一进程里多次调用只加载一次。
+   */
+  let pluginServicePromise: Promise<typeof import('../../src/services/pluginService.js')> | undefined
+  const loadPluginService = () => (pluginServicePromise ??= import('../../src/services/pluginService.js'))
 
   /** 三个动作共用的失败出口：`--json` 时给机器看的错误码，否则给人看的一句话。 */
   function pluginFail(error: unknown, json?: boolean): never {
@@ -29,7 +36,8 @@ export function registerSceneCommands(program: Command): void {
     .command('list')
     .description('列出已注册的插件')
     .option('--json', 'JSON 输出')
-    .action((opts) => {
+    .action(async (opts) => {
+      const { listPlugins } = await loadPluginService()
       // **默认不打印插件目录路径**：机器输出里给路径会把本机用户名带进日志/issue。
       const rows = listPlugins().map(p => ({
         id: p.id,
@@ -66,8 +74,9 @@ export function registerSceneCommands(program: Command): void {
     .command('add <dir>')
     .description('注册一个插件目录（该目录里要有 weflow-plugin.json）')
     .option('--json', 'JSON 输出')
-    .action((dir, opts) => {
+    .action(async (dir, opts) => {
       try {
+        const { addPlugin } = await loadPluginService()
         const record = addPlugin(dir)
         if (opts.json) {
           console.log(JSON.stringify({ success: true, id: record.id, name: record.manifest.name, enabled: true, trusted: false }))
@@ -96,7 +105,7 @@ export function registerSceneCommands(program: Command): void {
             }))
             process.exit(1)
           }
-          const { confirmed } = await inquirer.prompt([{
+          const { confirmed } = await prompt([{
             type: 'confirm',
             name: 'confirmed',
             message: `从注册表移除插件 ${id}？（插件目录不会被删除）`,
@@ -107,6 +116,7 @@ export function registerSceneCommands(program: Command): void {
             return
           }
         }
+        const { removePlugin } = await loadPluginService()
         const removed = removePlugin(id)
         if (!removed) {
           if (opts.json) console.log(JSON.stringify({ success: false, code: 'PLUGIN_NOT_FOUND', error: `没有这个插件：${id}` }))
@@ -125,8 +135,9 @@ export function registerSceneCommands(program: Command): void {
       .command(`${name} <id>`)
       .description(`${name === 'enable' ? '启用' : '禁用'}一个插件（${name === 'enable' ? '工具会出现在 MCP 工具表里' : '工具不再出现在 MCP 工具表里'}）`)
       .option('--json', 'JSON 输出')
-      .action((id, opts) => {
+      .action(async (id, opts) => {
         try {
+          const { setPluginFlags } = await loadPluginService()
           const record = setPluginFlags(id, { enabled })
           if (opts.json) console.log(JSON.stringify({ success: true, id: record.id, enabled: record.enabled }))
           else console.log(chalk.green(`${record.enabled ? '已启用' : '已禁用'} ${record.id}`))
@@ -141,8 +152,9 @@ export function registerSceneCommands(program: Command): void {
       .command(`${name} <id>`)
       .description(trusted ? '信任该插件：调用其工具不再需要 confirm' : '取消信任：调用其工具重新需要 confirm')
       .option('--json', 'JSON 输出')
-      .action((id, opts) => {
+      .action(async (id, opts) => {
         try {
+          const { setPluginFlags } = await loadPluginService()
           const record = setPluginFlags(id, { trusted })
           if (opts.json) console.log(JSON.stringify({ success: true, id: record.id, trusted: record.trusted }))
           else if (record.trusted) {
@@ -160,6 +172,7 @@ export function registerSceneCommands(program: Command): void {
     .description('逐个启动插件并报告能否连通、有哪些工具、声明了什么')
     .option('--json', 'JSON 输出')
     .action(async (opts) => {
+      const { listPlugins, checkPluginHealth, registryFile, pluginRoot } = await loadPluginService()
       const records = listPlugins()
       if (!records.length) {
         if (opts.json) console.log(JSON.stringify({ success: true, total: 0, plugins: [] }))
@@ -201,6 +214,7 @@ export function registerSceneCommands(program: Command): void {
     .option('--out <dir>', '卡片输出目录（缺省 output/<id>-notes）')
     .option('--json', 'JSON 输出')
     .action(async (id, opts) => {
+      const { listPlugins, runKnowledgeSource, lintCards } = await loadPluginService()
       const record = listPlugins().find(p => p.id === id)
       if (!record) {
         pluginFail(new Error(`没有这个插件：${id}`), opts.json)
@@ -284,7 +298,7 @@ export function registerSceneCommands(program: Command): void {
         }))
         process.exit(1)
       }
-      const { confirmed } = await inquirer.prompt([{ type: 'confirm', name: 'confirmed', message, default: false }])
+      const { confirmed } = await prompt([{ type: 'confirm', name: 'confirmed', message, default: false }])
       if (!confirmed) {
         console.log(chalk.gray('已取消'))
         return

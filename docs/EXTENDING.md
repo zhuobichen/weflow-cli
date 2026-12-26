@@ -43,7 +43,7 @@ loader, no `exports` field, and no way for a plugin to gain a capability the hos
 The most common extension. The tool surface is split by responsibility (2026-12 refactor): the **declaration table
 `TOOL_DEFS` lives in `src/services/assistantToolDefs.ts`**; `executeTool` and availability logic are in
 `src/services/assistantTools.ts`; grouped implementations sit in `assistantToolText.ts` / `assistantToolWiki.ts` /
-`assistantToolSkills.ts` (and argument helpers in `assistantToolArgs.ts`). `test/tool-registry.test.ts` pins names,
+`assistantToolSkills.ts` / `assistantToolBoundary.ts` (coverage/boundary notes + daily source gaps) (and argument helpers in `assistantToolArgs.ts`). `test/tool-registry.test.ts` pins names,
 not file layout, so the split does not relax it — but add the declaration and the case in the right file below.
 
 | Step | Where | If you skip it |

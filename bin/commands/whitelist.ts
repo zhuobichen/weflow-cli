@@ -5,7 +5,7 @@
  */
 import type { Command } from 'commander'
 import chalk from 'chalk'
-import inquirer from 'inquirer'
+import { prompt } from '../../src/utils/interactivePrompt.js'
 import { chatService } from '../../src/services/chatService.js'
 import { whitelistService } from '../../src/services/whitelistService.js'
 import { resolveTalker } from '../cliShared.js'
@@ -102,7 +102,7 @@ export function registerWhitelistCommands(program: Command): void {
         console.log(chalk.gray(`  wxid: ${wxid}`))
         console.log(chalk.yellow(`  添加后，该联系人可向你收发消息\n`))
 
-        const { q1 } = await inquirer.prompt([{
+        const { q1 } = await prompt([{
           type: 'confirm',
           name: 'q1',
           message: `确认添加 "${displayName}" 到白名单？`,
@@ -110,7 +110,7 @@ export function registerWhitelistCommands(program: Command): void {
         }])
         if (!q1) { console.log(chalk.gray('已取消')); return }
 
-        const { q2 } = await inquirer.prompt([{
+        const { q2 } = await prompt([{
           type: 'input',
           name: 'q2',
           message: `请输入 "确认" 以继续:`,
@@ -149,7 +149,7 @@ export function registerWhitelistCommands(program: Command): void {
         process.exit(1)
       }
       if (!opts.yes) {
-        const { confirmed } = await inquirer.prompt([{
+        const { confirmed } = await prompt([{
           type: 'confirm', name: 'confirmed', message: `确认从白名单移除 "${name}"？`, default: false,
         }])
         if (!confirmed) { console.log(chalk.gray('已取消')); return }
@@ -178,7 +178,7 @@ export function registerWhitelistCommands(program: Command): void {
           console.log(JSON.stringify({ success: false, code: 'CONFIRMATION_REQUIRED', error: '使用 --yes 确认清空白名单' }))
           process.exit(1)
         }
-        const { confirm } = await inquirer.prompt([{
+        const { confirm } = await prompt([{
           type: 'confirm',
           name: 'confirm',
           message: '确定要清空所有白名单吗？',

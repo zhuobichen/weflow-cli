@@ -21,7 +21,7 @@ Read this file and [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md) before changin
 
 - `bin/weflow-cli.ts`: CLI entry point, mounts command domains and the interactive menu. Domain commands live in `bin/commands/<域>.ts` (each exports `registerXxxCommands`); shared validation / Python-call helpers in `bin/cliHelpers.ts` and `bin/cliShared.ts`.
 - `src/core/`: database, key, native-library, and WeChat-client integrations.
-- `src/services/`: configuration, chat access, exports, assistant, privacy, whitelist, and message workflows. The assistant/MCP tool surface is split: `assistantToolDefs.ts` (declaration table), `assistantTools.ts` (`executeTool` + availability), `assistantTool{Text,Wiki,Skills,Args}.ts` (grouped implementations).
+- `src/services/`: configuration, chat access, exports, assistant, privacy, whitelist, and message workflows. The assistant/MCP tool surface is split: `assistantToolDefs.ts` (declaration table), `assistantTools.ts` (`executeTool` + availability), `assistantTool{Text,Wiki,Skills,Args,Boundary}.ts` (grouped implementations; `Boundary` = coverage/boundary notes + daily source gaps).
 - `scripts/`: Python workflows for NT databases, daily reading, HTML generation, knowledge processing, and reports.
 - `mcp-server/`: stdio MCP server.
 - `test/`: Node built-in regression tests for pure utilities and privacy boundaries.

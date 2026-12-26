@@ -13,6 +13,7 @@
 """
 from __future__ import annotations
 
+import glob
 import hashlib
 import json
 import os
@@ -28,7 +29,18 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 import ask_routes as policy          # 分权表与路由同在"怎么选"这一层
-from ask_judge import classify_v2
+import visibility as visibility_mod
+from answer_boundary import (
+    asserted_negative,
+    boundary_note,
+    complete_note,
+    coverage_phrase,
+    derive_coverage,
+    partial_hits_note,
+    shards_from_connect,
+    withheld_conclusion,
+)
+from ask_judge import classify_promise
 from ask_routes import ROUTES, ROUTE_IDS, rule_route
 from _cli import emit  # 方向 4：统一信封（排版与 ensure_ascii 保持原样）
 
@@ -165,6 +177,11 @@ def stage_route(run, providers, thread=None):
 
 
 def _open_demo_or_real():
+    """打开消息分片，同时把「哪些分片没打开」带回来（B3）。
+
+    旧写法用 `connect_message_shards`，打不开的分片被静默跳过；于是问答把
+    「只读了一部分」当成「读完了」，把没找到交付证据说成没兑现。
+    """
     import nt_decrypt as nd
     import promises as P
     cfg = P.load_config()
@@ -174,7 +191,94 @@ def _open_demo_or_real():
     key = P.decrypt_lock(cfg.get('ntKey', '') or '')
     salt = P.decrypt_lock(cfg.get('ntSalt', '') or '')
     pw = P.decrypt_lock(cfg.get('favPassphrase', '') or cfg.get('decryptKey', '') or '')
-    return P, cfg, nd.connect_message_shards(db, key, salt, pw)
+    pairs, failures = nd.connect_message_shards_detailed(db, key, salt, pw)
+    return P, cfg, pairs, failures
+
+
+def _load_names(cfg):
+    """会话标识 → 显示名（联系人库可用时）。拿不到就返回空表，不阻断问答。
+
+    只用于在答案里把「谁」说清楚与识别重名；它不是消息数据源，缺了就用会话 ID。
+    """
+    try:
+        from network import load_graph
+        people, rooms, _members = load_graph(cfg)
+        names = {}
+        for person in (people or {}).values():
+            username = (person.get('username') or '').strip()
+            if not username:
+                continue
+            label = (person.get('remark') or person.get('nick') or username).strip()
+            names[username] = label or username
+        for room in (rooms or {}).values():
+            username = (room.get('username') or '').strip()
+            if username:
+                names[username] = (room.get('name') or username).strip() or username
+        return names
+    except Exception:
+        return {}
+
+
+def _visible_talkers(by_talker, names):
+    """当前可读会话的显示名映射：`{talker_id: label}`。"""
+    out = {}
+    for talker in by_talker:
+        out[talker] = (names.get(talker) or talker)
+    return out
+
+
+def _resolve_talker_scope(question, labels, known_labels=None):
+    """从问题里认出被点名的会话；返回 (selected, ambiguous)。
+
+    - 一个问题里没点任何会话名 → selected=None（看全部可见会话，沿用旧行为）；
+    - 点了唯一一个名字/ID → 只在该会话里找，避免把别人的记录串进来；
+    - 同名对应多个会话 → selected 是**这几个**会话的集合，并登记 ambiguous，
+      由答案明确说明「没有合并、分别列出」，不替用户挑一个。
+    - `known_labels`：联系人库里所有可见会话的显示名（含当前可读分片里**没有**
+      消息的会话）。点名了 A、而 A 的消息全在坏分片里时，必须把范围收到 A（结果为空 +
+      未读提示），不能因为「A 没出现在可读数据里」就退化成扫全部可见会话。
+    """
+    if not labels and not known_labels:
+        return None, []
+    pool = dict(known_labels or {})
+    pool.update(labels or {})
+    matched = set()
+    # 先认完整会话 ID（wxid / @chatroom 不会误匹配普通问句）
+    for talker in pool:
+        if talker and talker in question:
+            matched.add(talker)
+    by_name = {}
+    for talker, label in pool.items():
+        label = (label or '').strip()
+        if len(label) >= 2:
+            by_name.setdefault(label, []).append(talker)
+    ambiguous = []
+    for label, talkers in sorted(by_name.items()):
+        if label not in question:
+            continue
+        matched.update(talkers)
+        if len(talkers) > 1:
+            ambiguous.append({'name': label, 'talkers': sorted(talkers)})
+    if not matched:
+        return None, []
+    return matched, ambiguous
+
+
+def _message_identity(talker, ts, text):
+    """一条消息的可回查身份：会话 + 秒级时间 + 原文摘要。
+
+    **不能只用时间戳当身份**：同秒可以有多条消息（承诺与「已发」同秒正是要测的场景）。
+    """
+    digest = hashlib.sha1((text or '').encode('utf-8')).hexdigest()[:10]
+    return '%s|%s|%s' % (talker, ts, digest)
+
+
+def _coverage_or_unverified(run):
+    """取本次运行的覆盖结论；旧版续跑状态里没有它时按 unverified 处理，不冒充完整。"""
+    cov = run.get('coverage')
+    if isinstance(cov, dict) and cov.get('coverage') in ('complete', 'unverified', 'partial'):
+        return cov
+    return derive_coverage(None)
 
 
 def _keywords(question):
@@ -251,21 +355,29 @@ def _needs_context(question, keywords):
 
 
 def _db_fingerprint(cfg):
-    """库的指纹：路径 + 主库与 -wal 的 (size, mtime_ns)。
+    """库的指纹：路径 + 每个分片及其 -wal/-shm 的 (size, mtime_ns)。
 
     **为什么续跑必须校验它**：证据是从库里取出来的。库变了而 run 复用旧证据，
     用户看到的是"过期的原话"，而界面上没有任何提示——这比慢更糟。
+    分片也算进来：原来只盯主库，`message_1.db` 被写/被换掉时续跑仍复用旧证据，
+    而分片 1 里的后续恰恰可能改变「有没有交付」的判断。
     """
     db = (cfg or {}).get('ntDbPath') or ''
     if not db:
         return None
+    paths = [db]
+    stem, ext = os.path.splitext(db)
+    if ext:
+        siblings = sorted(p for p in glob.glob(stem + '_*' + ext) if p != db)
+        paths.extend(siblings)
     parts = [db]
-    for suffix in ('', '-wal', '-shm'):
-        try:
-            st = os.stat(db + suffix)
-            parts.append('%s:%d:%d' % (suffix, st.st_size, st.st_mtime_ns))
-        except OSError:
-            parts.append('%s:missing' % suffix)
+    for path in paths:
+        for suffix in ('', '-wal', '-shm'):
+            try:
+                st = os.stat(path + suffix)
+                parts.append('%s%s:%d:%d' % (os.path.basename(path), suffix, st.st_size, st.st_mtime_ns))
+            except OSError:
+                parts.append('%s%s:missing' % (os.path.basename(path), suffix))
     return hashlib.sha1('|'.join(parts).encode('utf-8')).hexdigest()[:12]
 
 
@@ -316,15 +428,21 @@ def stage_retrieve(run, route, thread=None):
             return run.get('candidates')
         # 库变了：旧证据作废，连带下游一起重算。**这是续跑最容易出错的点**——
         # 复用旧证据会给出"过期的原话"，而界面上看不出任何异常。
-        for k in ('candidates', 'items', 'composed', 'verified'):
+        for k in ('candidates', 'items', 'composed', 'verified', 'coverage',
+                  'read_report', 'ambiguous_names', 'scope'):
             run._state.pop(k, None)
         run._state['db_fp'] = fp
         run.put('_stale', True)
         run._log('retrieve', {'stale': True, 'reason': 'db fingerprint changed'})
 
-    P, cfg, conns = _open_demo_or_real()
+    P, cfg, pairs, failures = _open_demo_or_real()
+    conns = [conn for _path, conn in pairs]
+    read_report = {}
     try:
-        by_talker = P.load_messages(conns, 60, cfg.get('wxid') or '')
+        vis_state = visibility_mod.load_state(cfg)
+        # 隐藏会话在 load_messages 里就跳过：既不读它的表，也不参与统计/检索/答案。
+        by_talker = P.load_messages(conns, 60, cfg.get('wxid') or '',
+                                    visibility_state=vis_state, report=read_report)
     finally:
         for c in conns:
             try:
@@ -332,21 +450,60 @@ def stage_retrieve(run, route, thread=None):
             except Exception:
                 pass
 
+    shards = shards_from_connect(pairs, failures)
+    read_failed = (read_report.get('name2id_errors', 0) + read_report.get('table_errors', 0)) > 0
+    cov = derive_coverage(shards, read_failed=read_failed)
+    run.put('coverage', cov)
+    run.put('read_report', dict(read_report))
+
+    names = _load_names(cfg)
+    labels = _visible_talkers(by_talker, names)
+    known_labels = {t: n for t, n in names.items()
+                    if n and t != (cfg.get('wxid') or '')
+                    and visibility_mod.is_visible(t, vis_state)}
+    selected, named_ambiguous = _resolve_talker_scope(run.question, labels, known_labels)
+    scoped = (selected & set(by_talker)) if selected is not None else set(by_talker)
+    # 同名会话：即使问题没点名，只要当前范围内有重名，也要在答案里把两个会话分开标出来，
+    # 不能都只显示「联系人A」——那等于把两个人的记录混成一个「联系人A」。
+    by_name = {}
+    for talker, label in {**known_labels, **labels}.items():
+        if (label or '').strip():
+            by_name.setdefault(label.strip(), []).append(talker)
+    ambiguous = []
+    named_ids = {e['name'] for e in named_ambiguous}
+    for label, talkers in sorted(by_name.items()):
+        in_scope = sorted(t for t in talkers if t in scoped)
+        if len(talkers) > 1 and in_scope:
+            ambiguous.append({'name': label, 'talkers': in_scope,
+                              'named': label in named_ids})
+    ambiguous_ids = {tid for entry in ambiguous for tid in entry['talkers']}
+
+    def label_of(talker):
+        label = labels.get(talker, talker)
+        return '%s（会话：%s）' % (label, talker) if talker in ambiguous_ids else label
+
+    run.put('ambiguous_names', ambiguous)
+    run.put('scope', sorted(scoped) if selected is not None else None)
+
     out = []
     if route == 'promises':
-        for talker, msgs in by_talker.items():
+        for talker in sorted(scoped):
+            msgs = by_talker.get(talker) or []
             for i, (ts, is_me, _who, text) in enumerate(msgs):
                 if not is_me or not P.PROMISE_RE.search(text) or P._NOT_PROMISE.search(text):
                     continue
-                out.append({'kind': 'promise', 'ts': ts, 'talker': talker,
-                            'said': text[:100],
-                            'follow': [[bool(m[1]), m[3]] for m in msgs[i + 1:i + 20]]})
+                out.append({'kind': 'promise', 'ts': ts, 'talker': label_of(talker),
+                            'talkerId': talker, 'said': text[:100],
+                            'promise_text': text,
+                            'identity': _message_identity(talker, ts, text),
+                            'follow': [[bool(m[1]), m[3], m[0]] for m in msgs[i + 1:i + 20]]})
     elif route == 'stats':
         # 聚合类：不找"哪一句"，而是给口径。数据全部来自同一次 load_messages，
         # 所以"共 N 条"与下面各会话的数字天然一致，不会两处算两遍。
         per = {}
         stamps = []
-        for talker, msgs in by_talker.items():
+        for talker in sorted(scoped):
+            msgs = by_talker.get(talker) or []
             if not msgs:
                 continue
             per[talker] = len(msgs)
@@ -357,8 +514,9 @@ def stage_retrieve(run, route, thread=None):
             top = sorted(per.items(), key=lambda kv: kv[1], reverse=True)[:5]
             summary = ('共 %d 条消息，覆盖 %d 个会话，时间范围 %s ~ %s'
                        % (sum(per.values()), len(per), lo, hi))
-            out.append({'kind': 'stat', 'ts': max(stamps), 'talker': '（全部会话）',
-                        'said': summary, 'top': top})
+            out.append({'kind': 'stat', 'ts': max(stamps),
+                        'talker': '（所选会话）' if selected is not None else '（全部会话）',
+                        'said': summary, 'top': [[label_of(t), n] for t, n in top]})
     elif route == 'search_chats':
         kws = _keywords(run.question)
         if thread is not None and thread.enabled and _needs_context(run.question, kws):
@@ -368,18 +526,24 @@ def stage_retrieve(run, route, thread=None):
                 kws = inherited
                 run.resumed.append('thread-context')
                 run._log('retrieve', {'resolved_from_thread': True, 'keywords': kws})
-        for talker, msgs in by_talker.items():
+        for talker in sorted(scoped):
+            msgs = by_talker.get(talker) or []
             for ts, _is_me, _who, text in msgs:
                 hits = _gram_hits(text, kws)
                 if _is_relevant(hits):
-                    out.append({'kind': 'hit', 'ts': ts, 'talker': talker,
-                                'said': text[:100], 'keywords': kws,
-                                'hits': hits})
-    out.sort(key=lambda c: c['ts'], reverse=True)
+                    out.append({'kind': 'hit', 'ts': ts, 'talker': label_of(talker),
+                                'talkerId': talker, 'said': text[:100],
+                                'identity': _message_identity(talker, ts, text),
+                                'keywords': kws, 'hits': hits})
+    out.sort(key=lambda c: (c['ts'], c.get('talkerId') or '', c.get('identity') or ''), reverse=True)
     out = out[:MAX_EVIDENCE]
     run.put('candidates', out)
     run.put('db_fp', fp)
     run._log('retrieve', {'by': route, 'candidates': len(out), 'db_fp': fp,
+                          'coverage': cov.get('coverage'), 'shards': cov.get('shards'),
+                          'warnings': cov.get('warnings'),
+                          'scope': sorted(scoped) if selected is not None else None,
+                          'ambiguous': [a['name'] for a in ambiguous],
                           'keywords': _keywords(run.question) if route == 'search_chats' else None})
     return out
 
@@ -405,30 +569,58 @@ def stage_judge(run, candidates, providers):
         except Exception:
             run.degraded.append('judge:local-unavailable->rule')
 
+    cov = _coverage_or_unverified(run)
+    complete = complete_note(cov)
     items = []
     for c in candidates:
+        base = {'time': _day(c['ts']), 'ts': c['ts'], 'talker': c['talker'],
+                'talkerId': c.get('talkerId') or '', 'identity': c.get('identity') or '',
+                'said': c['said']}
         if c['kind'] == 'stat':
-            items.append({'time': _day(c['ts']), 'talker': c['talker'],
-                          'said': c['said'], 'state': 'found',
-                          'evidence': c['said'], 'verdict': 'answered',
-                          'path': 'aggregate', 'top': c.get('top') or []})
+            items.append(dict(base, kind='stat', state='found', evidence=c['said'],
+                              verdict='answered', path='aggregate',
+                              top=c.get('top') or [], withheld=False, reason=None))
             continue
         if c['kind'] == 'hit':
-            items.append({'time': _day(c['ts']), 'talker': c['talker'],
-                          'said': c['said'], 'state': 'found',
-                          'evidence': c['said'], 'verdict': 'answered',
-                          'path': 'direct-hit'})
+            items.append(dict(base, kind='hit', state='found', evidence=c['said'],
+                              verdict='answered', path='direct-hit',
+                              withheld=False, reason=None))
             continue
-        state, evidence, verdict, path = classify_v2(
-            [(is_me, text) for is_me, text in c['follow']], judge=judge)
-        items.append({'time': _day(c['ts']), 'talker': c['talker'],
-                      'said': c['said'], 'state': state, 'evidence': evidence,
-                      'verdict': verdict, 'path': path})
+        # 承诺：交付证据必须与本承诺说的是同一件事（另一事项的「已发」不算），
+        # 并且把「没找到证据」和「没交付」分开——覆盖不全时尤其不能下否定判断。
+        result = classify_promise(
+            c['follow'], promise_text=c.get('promise_text'), judge=judge)
+        state = result['state']
+        path = result['path']
+        other = result.get('other_evidence')
+        if state in ('delivered', 'acked'):
+            withheld, reason = False, None
+        elif state == 'chased':
+            withheld = not complete
+            reason = None if complete else 'coverage-incomplete'
+        elif path in ('rule-weak-no-judge', 'rule-weak-mid'):
+            withheld, reason = True, 'judge-unavailable'
+        else:
+            withheld = True
+            if not complete:
+                reason = 'coverage-incomplete'
+            elif other:
+                reason = 'other-matter-delivery'
+            else:
+                reason = 'no-delivery-in-scope'
+        items.append(dict(base, kind='promise', state=state,
+                          evidence=result['evidence'], verdict=result['verdict'],
+                          path=path, other_evidence=other,
+                          evidence_ts=result.get('evidence_ts'),
+                          other_ts=result.get('other_ts'),
+                          withheld=withheld, reason=reason))
 
     run.put('items', items)
     run._log('judge', {'by': 'local' if judge else 'rule', 'items': len(items),
+                       'coverage': cov.get('coverage'),
                        'states': {s: sum(1 for i in items if i['state'] == s)
-                                  for s in ('delivered', 'acked', 'chased', 'unknown', 'found')}})
+                                  for s in ('delivered', 'acked', 'chased', 'unknown', 'found')},
+                       'withheld': sum(1 for i in items if i.get('withheld'))})
     return items
 
 
@@ -459,16 +651,40 @@ def _model_compose(route, items, timeout=60):
 
     facts = []
     for n, it in enumerate(items, 1):
-        tail = '后续：%s' % it['evidence'] if it['evidence'] else '后续：没有可引用的证据'
-        facts.append('[E%d] %s · %s｜我说：%s｜%s' % (n, it['time'], it['talker'], it['said'], tail))
+        if it.get('kind') == 'promise':
+            state = it.get('state')
+            if it.get('evidence'):
+                label = {'delivered': '已兑现', 'acked': '已确认收货',
+                         'chased': '对方催过'}.get(state, '后续证据')
+                tail = '后续（%s）：%s' % (label, it['evidence'])
+            elif it.get('other_evidence'):
+                tail = ('后续：只看到另一事项的记录「%s」，它不是本承诺的交付证据；'
+                        '本承诺是否交付无法确认' % it['other_evidence'])
+            elif it.get('withheld'):
+                tail = ('后续：没有找到本承诺的交付证据（只说明记录里没找到，'
+                        '不能据此断言未完成或未兑现）')
+            else:
+                tail = '后续：没有可引用的证据'
+        else:
+            tail = '后续：%s' % it['evidence'] if it.get('evidence') else '后续：没有可引用的证据'
+        line = '[E%d] %s · %s｜我说：%s｜%s' % (n, it['time'], it['talker'], it['said'], tail)
+        if it.get('kind') == 'promise' and it.get('evidence'):
+            line += '；后续原话 [E%df]：%s' % (n, it['evidence'])
+        if it.get('other_evidence'):
+            line += '；另一事项原话 [E%db]：%s' % (n, it['other_evidence'])
+        facts.append(line)
     prompt = (
         '把下面这些**已经确认的事实**写成一段简短的中文说明，给用户自己核对。\n'
         '硬性要求：\n'
-        '1. 每个结论后面必须带对应的编号，例如 [E1]；\n'
+        '1. 每个结论后面必须带对应的编号，例如 [E1]；出现 [E1b] 这类编号也要写进正文；\n'
         '2. 只能使用给出的内容，不许补充没有的信息，也不许替用户下判断；\n'
-        '3. 标着「后续」的条目，必须把后续那件事写出来；只有标着「后续：无」的，\n'
+        '3. 标着「后续」的条目，必须把后续那件事写出来；只有标着「后续：没有可引用的证据」的，\n'
         '   才可以写「还没有看到后续证据」；\n'
-        '4. 不许把「对方催过」写成「没有后续证据」。\n\n'
+        '4. 不许把「对方催过」写成「没有后续证据」。\n'
+        '5. 只看到另一件事的「已发」时，必须写「无法确认本承诺是否交付」，'
+        '不许把另一件事的交付算到本承诺头上；\n'
+        '6. 不许把「没有找到交付证据」写成「未完成 / 没兑现」——没找到证据不等于没做；\n'
+        '7. 覆盖不完整时，不许说「没有」「不存在」「从未」；只说明在可读范围内没找到。\n\n'
         + '\n'.join(facts)
     )
     payload = _json.dumps({
@@ -507,13 +723,107 @@ def _compose_conflicts(text, items):
     for chunk in _re.split(r'[。；;]', flat):
         for n, it in enumerate(items, 1):
             ref = '[E%d]' % n
-            if ref not in chunk:
+            ref_f = '[E%df]' % n
+            if ref not in chunk and ref_f not in chunk:
                 continue
-            if it.get('evidence') and any(w in chunk for w in NEGATED_EVIDENCE):
+            # 有交付原话、或后续里有「另一事项」的记录，都不能被写成"没有后续证据"。
+            if (it.get('evidence') or it.get('other_evidence')) and any(
+                    w in chunk for w in NEGATED_EVIDENCE):
                 # 返回**裸 ref**（E1），与 citations 里的 ref 同形；
                 # 带方括号是正文里的写法，不该泄漏到数据里。
                 bad.append('E%d' % n)
     return bad
+
+
+def _citations_for(items):
+    """把条目变成可回查的引用：带会话身份与消息身份，便于按 talker+秒+原文核对。
+
+    承诺条目会带**两处**（或三处）引用：承诺原话 `E{n}`、后续交付/催问原话 `E{n}f`、
+    另一事项的「已发」原话 `E{n}b`（仅用于说明歧义，不算本承诺的交付证据）。
+    """
+    cites = []
+    for n, it in enumerate(items, 1):
+        entry = {'ref': 'E%d' % n, 'time': it['time'], 'said': it['said']}
+        for key in ('talker', 'talkerId', 'ts', 'identity'):
+            if it.get(key) not in (None, ''):
+                entry[key] = it[key]
+        cites.append(entry)
+        evidence = it.get('evidence')
+        if evidence and it.get('kind') == 'promise':
+            follow = {'ref': 'E%df' % n, 'said': evidence}
+            evidence_ts = it.get('evidence_ts')
+            follow['time'] = _day(evidence_ts) if evidence_ts else it['time']
+            for key in ('talker', 'talkerId'):
+                if it.get(key) not in (None, ''):
+                    follow[key] = it[key]
+            if evidence_ts is not None:
+                follow['ts'] = evidence_ts
+                if it.get('talkerId'):
+                    follow['identity'] = _message_identity(it['talkerId'], evidence_ts, evidence)
+            follow['note'] = '本承诺的后续原话'
+            cites.append(follow)
+        other = it.get('other_evidence')
+        if other:
+            extra = {'ref': 'E%db' % n, 'said': other,
+                     'note': '另一事项的记录，不是本承诺的交付证据'}
+            other_ts = it.get('other_ts')
+            extra['time'] = _day(other_ts) if other_ts else it['time']
+            for key in ('talker', 'talkerId'):
+                if it.get(key) not in (None, ''):
+                    extra[key] = it[key]
+            if other_ts is not None:
+                extra['ts'] = other_ts
+            cites.append(extra)
+    return cites
+
+
+def _promise_follow_lines(it, n, complete):
+    """承诺条目的「后续」行。核心：没找到交付证据 ≠ 没兑现；另一事项的「已发」不算。"""
+    state = it.get('state')
+    evidence = it.get('evidence')
+    other = it.get('other_evidence')
+    lines = []
+    if evidence:
+        if state == 'chased':
+            label = LBL['chased'] if complete else '可读范围内被催过；是否已交付无法判断'
+        else:
+            label = LBL.get(state, state)
+        lines.append('     后续（%s）：%s [E%df]' % (label, evidence, n))
+    elif other:
+        if complete:
+            lines.append('     后续：在完整读取的范围内没有找到本承诺的交付证据；'
+                         '不排除线下或其他渠道已完成，不能据此判断未完成')
+        else:
+            lines.append('     后续：可读范围内没有找到本承诺的交付证据；'
+                         '未读部分仍无法判断，不能据此断言未完成或未兑现')
+    elif it.get('reason') == 'judge-unavailable':
+        lines.append('     后续：有一条弱交付表述，但判断层不可用，无法确认是否已交付；'
+                     '不能据此断言未完成或未兑现')
+    elif complete:
+        lines.append('     后续：在完整读取的范围内没有找到交付证据；'
+                     '不排除线下或其他渠道已完成，不能据此判断未完成')
+    else:
+        lines.append('     后续：未读部分可能还有交付证据，无法判断是否已交付；'
+                     '不能据此断言未完成或未兑现')
+    if other:
+        lines.append('     后续还看到另一事项的记录「%s」 [E%db]；'
+                     '它不是本承诺的交付证据，不能算作本承诺已交付。' % (other, n))
+    return lines
+
+
+def _ambiguity_note(ambiguous):
+    """重名会话的说明：不替用户挑一个，也不把两个人合成一个。"""
+    lines = []
+    for entry in ambiguous or []:
+        ids = '、'.join(entry.get('talkers') or [])
+        name = entry.get('name') or ''
+        if entry.get('named'):
+            lines.append('注意：「%s」对应 %d 个会话（%s），以下分别列出、没有合并；'
+                         '请用会话 ID 核对。' % (name, len(entry.get('talkers') or []), ids))
+        else:
+            lines.append('注意：有 %d 个会话同名「%s」（%s），已分别标注会话 ID，没有合并。'
+                         % (len(entry.get('talkers') or []), name, ids))
+    return '\n'.join(lines)
 
 
 def stage_compose(run, items, route, composer=None):
@@ -521,65 +831,119 @@ def stage_compose(run, items, route, composer=None):
         run.resumed.append('compose')
         return run.get('composed')
 
+    cov = _coverage_or_unverified(run)
+    complete = complete_note(cov)
+    ambiguous = run.get('ambiguous_names') or []
+    amb_note = _ambiguity_note(ambiguous)
+
     if not items:
-        composed = {'text': '没有找到相关记录。', 'citations': [], 'verdict': 'insufficient'}
+        if route == 'stats':
+            text = coverage_phrase(cov) + '；没有可统计的消息。'
+        elif complete:
+            if route == 'promises':
+                text = (coverage_phrase(cov) + '；在这段时间里没有找到符合承诺句式的记录'
+                        '（只说明读取到的记录里没有，不排除口头或线下承诺）。')
+            else:
+                text = coverage_phrase(cov) + '；在请求的完整范围内没有找到相关记录。'
+        else:
+            if route == 'promises':
+                text = (coverage_phrase(cov) + '；可读部分没有找到承诺记录，未读部分无法判断，'
+                        '不能据此断言没有承诺或未兑现。')
+            else:
+                text = (coverage_phrase(cov) + '；可读部分没有找到相关记录，未读部分无法判断，'
+                        '不能据此断言不存在或没发生过。')
+        if amb_note:
+            text = text + '\n' + amb_note
+        composed = {'text': text, 'citations': [], 'verdict': 'insufficient'}
         run.put('composed', composed)
-        run._log('compose', {'by': 'template', 'empty': True})
+        run._log('compose', {'by': 'template', 'empty': True,
+                             'coverage': cov.get('coverage')})
         return composed
 
-    cites_preview = [{'ref': 'E%d' % n, 'time': it['time'], 'said': it['said']}
-                     for n, it in enumerate(items, 1)]
+    cites_preview = _citations_for(items)
 
     if composer is not None:
         text, why = composer(route, items)
         if text:
             missing = [c['ref'] for c in cites_preview if c['ref'] not in text]
             conflicts = _compose_conflicts(text, items) if not missing else []
-            if not missing and not conflicts:
+            # **边界守卫**：模型把「没找到交付证据」升级成「你没兑现/未完成」时整段回退；
+            # 覆盖不全时同样不许它说出不存在的否定判断。
+            asserted = asserted_negative(text, cov)
+            if not missing and not conflicts and not asserted:
                 verdict = ('insufficient'
-                           if all(i['state'] == 'unknown' for i in items) else 'answered')
-                composed = {'text': text, 'citations': cites_preview, 'verdict': verdict,
-                            'by': 'model'}
+                           if all(i['state'] == 'unknown' or i.get('withheld') for i in items)
+                           else 'answered')
+                final_text = text
+                if not complete:
+                    topic = 'delivery' if route == 'promises' else 'search'
+                    final_text = final_text.rstrip() + '\n\n' + boundary_note(cov, topic)
+                if amb_note:
+                    final_text = final_text.rstrip() + '\n' + amb_note
+                composed = {'text': final_text, 'citations': cites_preview,
+                            'verdict': verdict, 'by': 'model'}
                 run.put('composed', composed)
-                run._log('compose', {'by': 'model', 'citations': len(cites_preview)})
+                run._log('compose', {'by': 'model', 'citations': len(cites_preview),
+                                     'coverage': cov.get('coverage')})
                 return composed
-            reason = 'missing_refs' if missing else 'fact_conflict'
+            if missing:
+                reason = 'missing_refs'
+            elif conflicts:
+                reason = 'fact_conflict'
+            else:
+                reason = 'forbidden_assertion'
             run._log('compose', {'by': 'model', 'fallback': reason,
-                                 'missing': missing, 'conflicts': conflicts})
+                                 'missing': missing, 'conflicts': conflicts,
+                                 'asserted': asserted})
         else:
             run._log('compose', {'by': 'model', 'fallback': why or 'empty'})
 
     lines, cites = [], []
     if route == 'stats':
-        head = '统计结果（只读本地库，口径写在括号里）：'
+        head = ('统计结果（只读本地库，口径写在括号里；可读部分，不是全量）：'
+                if not complete else '统计结果（只读本地库，口径写在括号里）：')
     elif route == 'promises':
-        head = '最近 60 天里，"我"承诺过 %d 件事：' % len(items)
+        head = ('最近 60 天里，"我"承诺过 %d 件事：' % len(items) if complete
+                else '最近 60 天里，可读部分找到 %d 件承诺（未读部分可能还有）：' % len(items))
     else:
-        head = '找到 %d 条相关记录：' % len(items)
+        head = ('找到 %d 条相关记录：' % len(items) if complete
+                else '可读部分找到 %d 条相关记录（未读部分可能还有）：' % len(items))
     lines += [head, '']
     for n, it in enumerate(items, 1):
         tag = 'E%d' % n
-        cites.append({'ref': tag, 'time': it['time'], 'said': it['said']})
         lines.append('[%s] %s · %s' % (tag, it['time'], it['talker']))
         if route == 'stats':
             lines.append('     口径：%s' % it['said'])
-            for talker, n in (it.get('top') or []):
-                lines.append('       - %s：%d 条' % (talker, n))
+            for talker, count in (it.get('top') or []):
+                lines.append('       - %s：%d 条' % (talker, count))
         elif route == 'promises':
             lines.append('     我说：%s' % it['said'])
-            if it['evidence']:
-                lines.append('     后续（%s）：%s' % (LBL[it['state']], it['evidence']))
-            else:
-                lines.append('     后续：没有可引用的证据（%s）' % LBL[it['state']])
+            lines.extend(_promise_follow_lines(it, n, complete))
         else:
             lines.append('     %s' % it['said'])
         lines.append('')
 
-    verdict = 'insufficient' if all(i['state'] == 'unknown' for i in items) else 'answered'
+    if route == 'promises':
+        if not complete:
+            lines += [boundary_note(cov, 'delivery'), '']
+    elif route == 'stats':
+        if not complete:
+            lines += [boundary_note(cov, 'stats'), '']
+    else:
+        note = partial_hits_note(cov)
+        if note:
+            lines += [note, '']
+    if amb_note:
+        lines += [amb_note, '']
+
+    cites = cites_preview
+    verdict = ('insufficient' if all(i['state'] == 'unknown' or i.get('withheld') for i in items)
+               else 'answered')
     composed = {'text': '\n'.join(lines), 'citations': cites, 'verdict': verdict,
                 'by': 'template'}
     run.put('composed', composed)
-    run._log('compose', {'by': 'template', 'citations': len(cites), 'verdict': verdict})
+    run._log('compose', {'by': 'template', 'citations': len(cites), 'verdict': verdict,
+                         'coverage': cov.get('coverage')})
     return composed
 
 
@@ -587,14 +951,16 @@ def stage_verify(run, items):
     if run.has('verified'):
         run.resumed.append('verify')
         return run.get('verified')
-    # 两条检查：
+    # 三条检查：
     #  1. 有结论的条目必须有原话（`unknown` 豁免——它就是在说没证据）
     #  2. 引用编号必须真的出现在答案正文里（否则"引用了但没写上"，读者核对不了）
+    #  3. 答案不能把「没找到证据」写成「没做/没发生」（覆盖不全与完整范围都一样）
     bad = [i for i in items if i['state'] != 'unknown' and not i.get('evidence')]
     composed = run.get('composed') or {}
     text = composed.get('text') or ''
     cites = composed.get('citations') or []
     missing_refs = [c['ref'] for c in cites if c.get('ref') and c['ref'] not in text]
+    asserted = asserted_negative(text, run.get('coverage'))
     # 相关性：引用里那句原话要在正文里留下可识别的片段。
     # 判据与检索一致（一个 3-gram 或两个 2-gram）——允许改写措辞，不允许换一件事。
     unrelated = []
@@ -611,16 +977,16 @@ def stage_verify(run, items):
         grams = _grams_of(said)
         if not _is_relevant(_gram_hits(text, grams)):
             unrelated.append(c['ref'])
-    ok = not bad and not missing_refs and not unrelated
+    ok = not bad and not missing_refs and not unrelated and not asserted
     run.put('verified', {'ok': ok, 'failed': len(bad), 'missing_refs': missing_refs,
-                         'unrelated': unrelated})
+                         'unrelated': unrelated, 'asserted': asserted})
     run._log('verify', {'ok': ok,
                         'checks': ['citation_for_claim', 'ref_present_in_text',
-                                   'citation_matches_text'],
+                                   'citation_matches_text', 'no_overclaim_when_evidence_missing'],
                         'failed': len(bad), 'missing_refs': missing_refs,
-                        'unrelated': unrelated})
+                        'unrelated': unrelated, 'asserted': asserted})
     return {'ok': ok, 'failed': len(bad), 'missing_refs': missing_refs,
-            'unrelated': unrelated}
+            'unrelated': unrelated, 'asserted': asserted}
 
 
 def _day(ts):
@@ -664,13 +1030,22 @@ def ask(question, profile='balanced', root=None, resume=True, thread_id=None,
             'talkers': sorted({i['talker'] for i in items})[:5],
         })
 
+    cov = _coverage_or_unverified(run)
+    ambiguous = run.get('ambiguous_names') or []
     run._log('answer', {'route': route, 'verdict': composed['verdict'],
-                        'ok': check['ok'], 'citations': len(composed['citations'])})
+                        'ok': check['ok'], 'citations': len(composed['citations']),
+                        'coverage': cov.get('coverage'),
+                        'withheld': sum(1 for i in items if i.get('withheld'))})
     return {'success': True, 'route': route, 'answer': composed['text'],
             'citations': composed['citations'], 'verdict': composed['verdict'],
             'verified': check['ok'], 'run_id': run.id,
             'run_dir': str(run.dir), 'degraded': run.degraded,
-            'resumed': run.resumed}
+            'resumed': run.resumed,
+            # B3：把「这次读到了多少、哪些判断被保留」一并交出去，调用方不必从文案里猜。
+            'coverage': cov.get('coverage'), 'shards': cov.get('shards') or {},
+            'warnings': cov.get('warnings') or [],
+            'withheld': [i for i in items if i.get('withheld')],
+            'ambiguous': ambiguous}
 
 
 def main():
@@ -690,6 +1065,10 @@ def main():
 
     print('问题：%s' % question)
     print('路由：%s ｜ 档位：%s' % (result['route'], profile))
+    if result.get('coverage'):
+        print('覆盖：%s' % coverage_phrase({
+            'coverage': result['coverage'], 'shards': result.get('shards') or {},
+            'warnings': result.get('warnings') or []}))
     if result['degraded']:
         print('降级：%s' % ', '.join(result['degraded']))
     if result.get('resumed'):

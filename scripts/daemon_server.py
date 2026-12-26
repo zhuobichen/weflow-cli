@@ -20,9 +20,11 @@
 """
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import os
+import re
 import secrets
 import socket
 import sys
@@ -97,13 +99,49 @@ def _cleanup_files(pid: int) -> None:
 
 _MODULES: dict = {}
 
+# daemon 的预热/调用结果会进 `daemon start --json` / `check --json` / MCP 日志：
+# 把错误里的本机绝对路径替换成 <path>，不把用户名/目录结构带出去。
+_PATH_RE = re.compile(r"(?:[A-Za-z]:[\\/]|/)[^\s\"'`]+")
+
+
+def _safe_diag(text: str, limit: int = 200) -> str:
+    return _PATH_RE.sub('<path>', str(text or ''))[:limit]
+
+
+def _missing_dependencies() -> list[str]:
+    """daemon 真正依赖的 Python 包（缺了预热必然失败）；按固定顺序返回，便于稳定断言。"""
+    missing: list[str] = []
+    import importlib
+    for name in ('sqlcipher3', 'zstandard'):
+        try:
+            importlib.import_module(name)
+        except Exception:
+            missing.append(name)
+    return missing
+
 
 def _load_module(name: str):
     if name in _MODULES:
         return _MODULES[name]
     module_name = name[:-3] if name.endswith('.py') else name
     import importlib
-    mod = importlib.import_module(module_name)
+    out, err = io.StringIO(), io.StringIO()
+    # 有的脚本在模块级 `import sqlcipher3` 失败时会直接 `sys.exit(1)`（export_chat_html.py 就是）。
+    # 以前这里只 catch Exception，SystemExit 会穿透 serve 循环把 daemon 整个杀掉，
+    # 客户端只看到“daemon 连接已关闭”，不知道是缺依赖。现在统一转成可诊断的 RuntimeError。
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            mod = importlib.import_module(module_name)
+    except SystemExit as exc:
+        code = exc.code if isinstance(exc.code, int) else (0 if exc.code is None else 1)
+        tail = _tail('\n'.join([out.getvalue(), err.getvalue()]).strip())
+        raise RuntimeError('module exited during import (code %s)%s' % (code, (': ' + tail) if tail else '')) from None
+    except KeyboardInterrupt:
+        raise
+    except BaseException as exc:
+        tail = _tail('\n'.join([out.getvalue(), err.getvalue()]).strip())
+        detail = _safe_diag(str(exc), 160)
+        raise RuntimeError(detail + ((' | ' + tail) if tail else '')) from None
     _MODULES[name] = mod
     return mod
 
@@ -166,53 +204,84 @@ def _cache_stats() -> dict:
 
 
 def warmup() -> dict:
-    info: dict = {'ok': True, 'python': sys.version.split()[0], 'modules': []}
+    missing = _missing_dependencies()
+    info: dict = {
+        'ok': True,
+        'python': sys.version.split()[0],
+        'modules': [],
+        'missingDependencies': missing,
+        'errors': [],
+    }
+    errors = info['errors']
+    # `fatal` 只收“daemon 的读图/导出模块加载失败”这类会让预热没有意义的问题；
+    # `_utils` 配置读取或 v2 key 派生失败只作诊断信息，不把预热判死（微信没在运行时
+    # 派生不出 v2 key 是常态，以前也不能因此让 daemon 预热失败）。
+    fatal: list[str] = []
     try:
         import _utils
         cfg = _utils.load_config() or {}
         info['config'] = bool(cfg.get('ntDbPath'))
     except Exception as exc:
         info['config'] = False
-        info['configError'] = str(exc)[:160]
+        info['configError'] = _safe_diag(str(exc), 160)
     for name in ('read_image.py', 'export_chat_html.py'):
         try:
             _load_module(name)
             info['modules'].append(name)
         except Exception as exc:
-            info.setdefault('errors', []).append('%s: %s' % (name, str(exc)[:120]))
+            msg = '%s: %s' % (name, _safe_diag(str(exc), 120))
+            errors.append(msg)
+            fatal.append(msg)
     try:
         import nt_common  # noqa: F401
         import nt_decrypt  # noqa: F401
         info['dbModules'] = True
     except Exception as exc:
         info['dbModules'] = False
-        info.setdefault('errors', []).append('db modules: %s' % str(exc)[:120])
+        msg = 'db modules: %s' % _safe_diag(str(exc), 120)
+        errors.append(msg)
+        fatal.append(msg)
     try:
         cfg = getattr(sys.modules.get('_utils'), 'load_config', lambda: {})() or {}
         db = cfg.get('ntDbPath') or ''
-        if db and os.path.isfile(db):
-            mod = _MODULES.get('read_image.py')
+        E = _MODULES.get('export_chat_html.py')
+        if db and os.path.isfile(db) and E is not None:
             account_dir = os.path.dirname(os.path.dirname(os.path.dirname(db)))
-            own_wxid = getattr(mod, 'E', None)
-            import export_chat_html as E
             key = E.resolve_v2_media_key(account_dir, E.clean_account_wxid(cfg.get('wxid', '')))
             info['v2Key'] = key is not None
     except Exception as exc:
-        info.setdefault('errors', []).append('v2 key: %s' % str(exc)[:120])
+        errors.append('v2 key: %s' % _safe_diag(str(exc), 120))
     info['mediaCache'] = _cache_stats()
+    # 预热不再是“只要协议通了就 ok”：模块加载失败或核心依赖缺失时明确返回 ok:false + code，
+    # 让 localDaemon / `daemon start --json` / 测试都能给出“缺什么、下一步做什么”。
+    # 只有 `sqlcipher3` 是 daemon 启动期真正不可缺的（read_image / export_chat_html 模块级
+    # `import sqlcipher3` 失败会 sys.exit）；`zstandard` 只在解压压缩消息时才用到，
+    # 缺它不应让读图 daemon 预热失败（CI 的 node job 就只装了 sqlcipher3-binary）。
+    if 'sqlcipher3' in missing:
+        info['ok'] = False
+        info['code'] = 'PYTHON_DEPENDENCIES_MISSING'
+        info['error'] = '缺少 Python 依赖：%s（运行 `weflow-cli setup`，或 `weflow-cli check --json` 查看详情）' % '、'.join(missing)
+    elif fatal:
+        info['ok'] = False
+        info['code'] = 'DAEMON_WARMUP_FAILED'
+        info['error'] = 'daemon 预热失败：%s（运行 `weflow-cli check --json` 查看详情，或 `weflow-cli setup`）' % _tail('; '.join(fatal), 200)
     return info
 
 
 def dispatch(method: str, params: dict) -> dict:
     if method == 'ping':
-        return {'ok': True, 'result': {
+        result = {
             'version': VERSION,
             'pid': os.getpid(),
             'startedAt': int(STARTED),
             'uptimeMs': int((time.time() - STARTED) * 1000),
             'allowedScripts': sorted(allowed_scripts()),
             'mediaCache': _cache_stats(),
-        }}
+        }
+        fingerprint = os.environ.get('WEFLOW_DAEMON_PYTHON_FINGERPRINT') or ''
+        if fingerprint:
+            result['pythonFingerprint'] = fingerprint
+        return {'ok': True, 'result': result}
     if method == 'warmup':
         res = warmup()
         res['mediaCache'] = _cache_stats()
@@ -274,6 +343,7 @@ def main() -> int:
     except Exception:
         pass
     token = secrets.token_hex(24)
+    fingerprint = os.environ.get('WEFLOW_DAEMON_PYTHON_FINGERPRINT') or ''
     state = None
     if os.name == 'nt':
         server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -283,6 +353,8 @@ def main() -> int:
         state = {'pid': os.getpid(), 'version': VERSION, 'transport': 'tcp',
                  'host': '127.0.0.1', 'port': int(port), 'token': token,
                  'startedAt': int(STARTED)}
+        if fingerprint:
+            state['pythonFingerprint'] = fingerprint
     else:
         srv_path = socket_path()
         os.makedirs(_home(), exist_ok=True)
@@ -311,6 +383,8 @@ def main() -> int:
         server.listen(8)
         state = {'pid': os.getpid(), 'version': VERSION, 'transport': 'unix',
                  'socket': srv_path, 'token': token, 'startedAt': int(STARTED)}
+        if fingerprint:
+            state['pythonFingerprint'] = fingerprint
     error = None
     try:
         server.settimeout(0.5)

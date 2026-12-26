@@ -5,7 +5,7 @@
  */
 import type { Command } from 'commander'
 import chalk from 'chalk'
-import inquirer from 'inquirer'
+import { prompt } from '../../src/utils/interactivePrompt.js'
 import { configService } from '../../src/services/configService.js'
 import { WechatMessageService } from '../../src/services/wechatMessageService.js'
 import { whitelistService } from '../../src/services/whitelistService.js'
@@ -38,7 +38,7 @@ export function registerListenCommands(program: Command): void {
         process.exit(1)
       }
       if (!opts.yes) {
-        const { confirmed } = await inquirer.prompt([{
+        const { confirmed } = await prompt([{
           type: 'confirm',
           name: 'confirmed',
           message: '确认在当前终端持续监听并显示白名单消息？',

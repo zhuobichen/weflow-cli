@@ -127,6 +127,8 @@ npx tsx scripts/agent_cli_probe.ts --json             # 每行一个对象，便
 
 **MCP 子集**：MCP 的工具面从这张表派生，去掉 `save_memory`、`look_at_image`、`set_todo_status`，以及提权与文件/联网类的 `escalate`、`read_file`、`read_document`、`web_search`。它**不是纯只读**（`export_chat` 会写文件），但发送消息、发布文章、改配置、写助手记忆都没有工具可达。以 `weflow-cli capabilities --json` 的输出为准。
 
+**缺数据时保守（B3）**：`get_messages` 走详细读附覆盖回执——覆盖完整且零消息才说「确实没有」；拿不到分片报告按「未确认」处理；有分片失败/读失败按「不完整」，并提示未读部分可能还有消息。`search_messages` 的 `coverage` 把**索引覆盖率**与**分片覆盖率**分开，索引 100% 不替失败分片背书。`get_daily_report` 在 `.articles.json` 有 `sourceStatus` 时追加「来源缺口」（成功/未更新/失败分别计数 + 已保留篇数），README 已自带来源状态时不重复。`ask` 的边界规则见 `docs/ASK_EVIDENCE_MAP.md`。
+
 ## 知识库：两套检索，相辅相成
 
 知识库有**两层索引，职责不同、互为补充**：
