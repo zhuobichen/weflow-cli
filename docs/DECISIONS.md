@@ -6929,6 +6929,16 @@ ad-hoc 重签；只在 4.2.1 + Ventura(x86_64) 验证过。
 旧值不是合法 JSON 时退回只用新值（一条坏 JSON 不能把功能堵死）、新值为空时不动旧值。
 三处写入（`applyScannedKeys`、`dbkey --scan-macos --save`、`dbkey --scan --json --save`）统一走它。
 
+## D-252 复用 connect 探针的会话列表，去掉首查的重复 Python spawn（2026-12-26）
+
+**背景**：热路径基线（`_tools/swarm-profile`）显示 `sessions` CLI 中位 2.01s / 2 次 Python spawn，直接 `nt_decrypt.py sessions` 0.59s；`messages <昵称>` 3 次 spawn。根因是 `ChatService.connect4x()` 先用 `ntCore.getSessions()` 验证连通性，随后 `listSessions`/`listSessionsDetailed` 又调一次同一命令。
+
+**决定**：`connect4x` 成功时把探针拿到的完整会话列表存进一次性 `probedSessions`；首个 `listSessions`/`listSessionsDetailed` 直接复用并在本地做 keyword/visibility 过滤（与 Python `sessions --keyword` 的 username/displayName/summary 口径一致），消费后立即清空；`disconnect()` 也清空。第二次及以后的 list 仍走真实 `getSessions`，长驻进程不会读到旧会话。
+
+**理由**：探针已经返回全部会话（`nt_decrypt.get_sessions` 不分页），再 spawn 一次纯属重复；复用不改变任何输出或权限语义（visibility 仍过滤、keyword 仍同口径）。做成一次性而非长期缓存，是为了不引入"会话列表过期"的新状态。
+
+**Consequences**：`sessions` CLI 2→1 次 spawn；`messages <昵称>` 3→2 次；`messages <wxid>` 仍 2 次（探针+取消息）。测试 `test/chat-service-session-cache.test.ts` 钉住：首次复用、keyword 本地过滤、消费后重新读取、detailed 复用。未做：把探针合并进 `getMessages`（需要另一套连接验证语义）、跨进程缓存。
+
 ## D-251 `send`/`whitelist` 接受 iLink Bot 会话 ID（`xxx@im.wechat`）（2026-12-26）
 
 **背景**：`send` 的意图是只发进已建立的 Bot 会话（D-008），但实现层 `resolveTalker` 与 `whitelist add` 只认本地微信 `wxid`/`@chatroom`/`@openim`，而 iLink/ClawBot 的入站 `from_user_id` 是 `xxx@im.wechat`，`wechatOcContextTokens` 也以这个 ID 为键。结果 `send` 到 Bot 会话要么找不到目标，要么按本地 wxid 取不到 `context_token`；`listen` 的 `whitelistService.isAllowed(fromUserId)` 同样对不上。此前测试只用合成 `wxid_test_send`，未覆盖真实 Bot 会话。

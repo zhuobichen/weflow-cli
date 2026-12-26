@@ -11,6 +11,17 @@ import { collectMessagesInRange } from './messageQuery.js'
 import { resolvePackageRoot } from '../utils/packageRoot.js'
 import { filterVisible, isTalkerVisible } from './visibilityService.js'
 
+/** 与 Python `sessions --keyword` 同口径：username/displayName/summary 任一包含关键字。 */
+function filterSessionsByKeyword(sessions: ChatSession[], keyword?: string): ChatSession[] {
+  if (!keyword) return sessions
+  const kw = keyword.toLowerCase()
+  return sessions.filter(s =>
+    (s.username || '').toLowerCase().includes(kw) ||
+    (s.displayName || '').toLowerCase().includes(kw) ||
+    (s.summary || '').toLowerCase().includes(kw)
+  )
+}
+
 // 创建单例
 const wcdbCore = new WcdbCore()
 const sqlcipherCore = new SqlcipherCore()
@@ -22,6 +33,8 @@ export class ChatService {
   private useRawSqlite4x = false
   /** NT 格式数据库访问 (通过 Python sqlcipher3) */
   private ntCore: NtCore | null = null
+  /** connect4x 探针已经取回的会话；下一次 list 直接复用，省一次 Python spawn（只消费一次，避免长驻进程吃旧数据） */
+  private probedSessions: ChatSession[] | null = null
 
   /**
    * 检测数据版本: 3.x 或 4.x
@@ -123,6 +136,8 @@ export class ChatService {
       if (testResult.success) {
         this.connected = true
         this.activeVersion = '4.x'
+        // 探针已经拿到完整会话列表；首个 listSessions/listSessionsDetailed 直接复用它。
+        this.probedSessions = testResult.sessions ?? []
         return { success: true }
       }
       this.ntCore = null
@@ -196,6 +211,13 @@ export class ChatService {
    * 只新增方法，不改 `listSessions` 的签名——那有十几个调用点，改签名会把失败处理
    * 强行摊到每个调用方，而它们大多并不需要。
    */
+  /** 取走 connect 探针缓存的会话（只消费一次；没有则为 null）。 */
+  private consumeProbedSessions(): ChatSession[] | null {
+    const cached = this.probedSessions
+    this.probedSessions = null
+    return cached
+  }
+
   async listSessionsDetailed(keyword?: string, limit = 50): Promise<{
     sessions: ChatSession[]
     failure?: ReadFailure
@@ -204,6 +226,11 @@ export class ChatService {
     if (!conn.success) return { sessions: [], failure: connectFailure(conn.error) }
 
     if (this.ntCore) {
+      const cached = this.consumeProbedSessions()
+      if (cached !== null) {
+        const sessions = filterSessionsByKeyword(cached, keyword)
+        return { sessions: filterVisible(sessions, s => s.username) }
+      }
       const result = await this.ntCore.getSessions(keyword)
       if (!result.success) return { sessions: [], failure: classifyReadError(result.error) }
       return { sessions: filterVisible(result.sessions ?? [], s => s.username) }
@@ -223,9 +250,14 @@ export class ChatService {
     let sessions: ChatSession[] = []
 
     if (this.ntCore) {
-      const result = await this.ntCore.getSessions(keyword)
-      if (!result.success || !result.sessions) return []
-      sessions = result.sessions
+      const cached = this.consumeProbedSessions()
+      if (cached !== null) {
+        sessions = cached
+      } else {
+        const result = await this.ntCore.getSessions(keyword)
+        if (!result.success || !result.sessions) return []
+        sessions = result.sessions
+      }
     } else if (this.activeVersion === '4.x') {
       if (this.useRawSqlite4x) {
         const result = await sqlcipherCore.getSessions()
@@ -243,14 +275,7 @@ export class ChatService {
     }
 
     sessions = filterVisible(sessions, s => s.username)
-    if (keyword) {
-      const kw = keyword.toLowerCase()
-      sessions = sessions.filter(s =>
-        (s.username || '').toLowerCase().includes(kw) ||
-        (s.displayName || '').toLowerCase().includes(kw) ||
-        (s.summary || '').toLowerCase().includes(kw)
-      )
-    }
+    sessions = filterSessionsByKeyword(sessions, keyword)
 
     return sessions.slice(0, limit)
   }
