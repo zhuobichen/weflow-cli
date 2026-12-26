@@ -129,12 +129,14 @@ class HybridRescueTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(tempfile.mkdtemp(prefix='kb-hyb-'))
         self._saved = (ss.INDEX_DIR, ss.VECTORS_FILE, ss.META_FILE, ss.get_embeddings,
-                       ss.HYBRID_RARE_RATIO)
+                       ss.HYBRID_RARE_RATIO, ss.load_config)
         ss.INDEX_DIR = self.root
         ss.VECTORS_FILE = self.root / 'vectors.npy'
         ss.META_FILE = self.root / 'meta.json'
         # 小语料里 df/N 天然偏高，会让门控一律弃权；这几条测的是**接线**，所以把阈值放到 1.0
         ss.HYBRID_RARE_RATIO = 1.0
+        # 可见性配置属于本机状态；测试不应被真实 config.json 的 readVisibility 影响
+        ss.load_config = lambda: {}
 
         meta = [{'id': 'other1', 'type': 'article', 'text': '无关的一篇', 'title': '无关一'},
                 {'id': 'other2', 'type': 'article', 'text': '也无关', 'title': '无关二'},
@@ -147,7 +149,7 @@ class HybridRescueTests(unittest.TestCase):
 
     def tearDown(self):
         (ss.INDEX_DIR, ss.VECTORS_FILE, ss.META_FILE, ss.get_embeddings,
-         ss.HYBRID_RARE_RATIO) = self._saved
+         ss.HYBRID_RARE_RATIO, ss.load_config) = self._saved
         shutil.rmtree(self.root, ignore_errors=True)
 
     def test_default_is_on_and_rescues(self):

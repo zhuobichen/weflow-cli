@@ -41,6 +41,9 @@ class TempOutputMixin:
         patcher = patch.dict(os.environ, {'WEFLOW_OUTPUT_DIR': self._tmp.name})
         patcher.start()
         self.addCleanup(patcher.stop)
+        cfg = patch.object(ts, 'load_config', return_value={})
+        cfg.start()
+        self.addCleanup(cfg.stop)
         self.root = pathlib.Path(self._tmp.name)
 
     def stub_sources(self, chat=(), article=(), todo=(), fav=(), errors=None):

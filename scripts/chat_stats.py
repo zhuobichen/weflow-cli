@@ -22,6 +22,7 @@ except ImportError:
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _utils import load_config, decrypt_lock, parse_frontmatter
+import visibility as visibility_mod
 from nt_common import connect_readonly
 
 OUTPUT_ROOT = 'output'
@@ -101,7 +102,7 @@ def get_biz_keys(config):
 
 # ====== Stats Collection ======
 
-def collect_chat_stats(conn, start_ts, end_ts, name_map, own_wxid):
+def collect_chat_stats(conn, start_ts, end_ts, name_map, own_wxid, visibility_state=None):
     """Collect chat message statistics."""
     c = conn.cursor()
 
@@ -125,6 +126,8 @@ def collect_chat_stats(conn, start_ts, end_ts, name_map, own_wxid):
     day_dist = Counter()  # weekday -> message count
 
     for talker in sessions:
+        if visibility_state is not None and not visibility_mod.is_visible(talker, visibility_state):
+            continue
         tbl = f"Msg_{hashlib.md5(talker.encode()).hexdigest()}"
         try:
             c.execute(f'SELECT COUNT(*) FROM sqlite_master WHERE name="{tbl}"')
@@ -172,7 +175,7 @@ def collect_chat_stats(conn, start_ts, end_ts, name_map, own_wxid):
     }
 
 
-def collect_biz_stats(biz_db, biz_key, biz_salt, start_ts, end_ts, name_map):
+def collect_biz_stats(biz_db, biz_key, biz_salt, start_ts, end_ts, name_map, visibility_state=None):
     """Collect public account article statistics."""
     try:
         conn = open_db(biz_db, biz_key, biz_salt)
@@ -188,6 +191,8 @@ def collect_biz_stats(biz_db, biz_key, biz_salt, start_ts, end_ts, name_map):
     hour_dist = Counter()
 
     for user in biz_users:
+        if visibility_state is not None and not visibility_mod.is_visible(user, visibility_state):
+            continue
         tbl = 'Msg_' + hashlib.md5(user.encode()).hexdigest()
         try:
             c.execute(f'SELECT COUNT(*) FROM sqlite_master WHERE name="{tbl}"')
@@ -250,7 +255,7 @@ def collect_biz_stats(biz_db, biz_key, biz_salt, start_ts, end_ts, name_map):
 WEEKDAY_NAMES = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
 
 
-def extract_payment_totals(biz_db, biz_key, biz_salt, start_ts, end_ts):
+def extract_payment_totals(biz_db, biz_key, biz_salt, start_ts, end_ts, visibility_state=None):
     """Scan biz_message_0.db for 微信支付 transaction amounts."""
     import hashlib as _hashlib, re as _re
     try:
@@ -263,6 +268,8 @@ def extract_payment_totals(biz_db, biz_key, biz_salt, start_ts, end_ts):
     c.execute("SELECT user_name FROM Name2Id WHERE user_name LIKE 'gh_%' ORDER BY user_name")
     payee = None
     for r in c.fetchall():
+        if visibility_state is not None and not visibility_mod.is_visible(r[0], visibility_state):
+            continue
         tbl = f"Msg_{_hashlib.md5(r[0].encode()).hexdigest()}"
         try:
             c.execute(f"SELECT message_content FROM \"{tbl}\" LIMIT 1")
@@ -334,7 +341,7 @@ def extract_payment_totals(biz_db, biz_key, biz_salt, start_ts, end_ts):
         return []
 
 
-def extract_transfers(nt_db, nt_key, nt_salt, start_ts, end_ts, name_map, own_wxid):
+def extract_transfers(nt_db, nt_key, nt_salt, start_ts, end_ts, name_map, own_wxid, visibility_state=None):
     """Scan message_0.db for 微信转账 records (type 8589934592049)."""
     import hashlib as _hashlib, re as _re
     try:
@@ -349,6 +356,13 @@ def extract_transfers(nt_db, nt_key, nt_salt, start_ts, end_ts, name_map, own_wx
 
     c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'Msg_%'")
     tables = [r[0] for r in c.fetchall()]
+    table_talker = {'Msg_' + _hashlib.md5(u.encode()).hexdigest(): u
+                    for u in set(sender_map.values()) if u}
+    if visibility_state and visibility_state.get('mode') != 'off':
+        # Unmapped Msg_ tables cannot be attributed to a visible talker: fail closed.
+        tables = [t for t in tables
+                  if table_talker.get(t)
+                  and visibility_mod.is_visible(table_talker.get(t), visibility_state)]
 
     transfers = []
     # First pass: collect all records into {key: {send_record, recv_record}}
@@ -400,20 +414,29 @@ def extract_transfers(nt_db, nt_key, nt_salt, start_ts, end_ts, name_map, own_wx
                 # User sent first → 发出
                 contact_wxid = pair['recv'][0]
                 contact_name = name_map.get(contact_wxid, contact_wxid)
-                transfers.append({'time': time_str, 'amount': amt, 'direction': '发出', 'contact': contact_name})
+                transfers.append({'time': time_str, 'amount': amt, 'direction': '发出', 'contact': contact_name,
+                                  'contactWxid': contact_wxid})
             else:
                 # Contact sent first → 收到
                 contact_wxid = pair['recv'][0]
                 if contact_wxid != own_wxid:
                     contact_name = name_map.get(contact_wxid, contact_wxid)
-                    transfers.append({'time': time_str, 'amount': amt, 'direction': '收到', 'contact': contact_name})
+                    transfers.append({'time': time_str, 'amount': amt, 'direction': '收到', 'contact': contact_name,
+                                      'contactWxid': contact_wxid})
         elif 'recv' in pair:
             contact_wxid = pair['recv'][0]
             if contact_wxid != own_wxid:
                 contact_name = name_map.get(contact_wxid, contact_wxid)
-                transfers.append({'time': time_str, 'amount': amt, 'direction': '收到', 'contact': contact_name})
+                transfers.append({'time': time_str, 'amount': amt, 'direction': '收到', 'contact': contact_name,
+                                  'contactWxid': contact_wxid})
 
     conn.close()
+    if visibility_state and visibility_state.get('mode') != 'off':
+        # A transfer row exposes the other party; drop rows whose talker is hidden
+        # or unknown (fail closed) even if the message table itself was visible.
+        transfers = [t for t in transfers
+                     if t.get('contactWxid')
+                     and visibility_mod.is_visible(t.get('contactWxid'), visibility_state)]
     return transfers
 
 
@@ -628,6 +651,7 @@ def main():
 
     # Load config
     config = load_config()
+    vis_state = visibility_mod.load_state(config)
     nt_db = config.get('ntDbPath', '')
     if not nt_db:
         print('[ERROR] 未找到数据库路径，请先运行 weflow-cli init')
@@ -650,7 +674,7 @@ def main():
         print(f'[ERROR] 打开数据库失败: {e}')
         sys.exit(1)
 
-    chat_stats = collect_chat_stats(conn, start_ts, end_ts, name_map, own_wxid)
+    chat_stats = collect_chat_stats(conn, start_ts, end_ts, name_map, own_wxid, vis_state)
     conn.close()
     print(f'  消息: 发送 {chat_stats["total_sent"]:,} / 接收 {chat_stats["total_recv"]:,}')
     print(f'  联系人: {len(chat_stats["talker_stats"])} 个')
@@ -659,7 +683,7 @@ def main():
     print(f'\n统计公众号文章...')
     biz_stats = collect_biz_stats(
         keys['biz_db'], keys['biz_key'], keys['biz_salt'],
-        start_ts, end_ts, name_map
+        start_ts, end_ts, name_map, vis_state
     )
     print(f'  文章: {biz_stats["total_articles"]:,} 篇')
     print(f'  公众号: {len(biz_stats["account_stats"])} 个')
@@ -667,7 +691,7 @@ def main():
     # Collect payment data from biz database
     payments = extract_payment_totals(
         keys['biz_db'], keys['biz_key'], keys['biz_salt'],
-        start_ts, end_ts
+        start_ts, end_ts, vis_state
     )
     if payments:
         total = sum(p['amount'] for p in payments)
@@ -675,7 +699,7 @@ def main():
 
     # Collect transfer data
     print(f'\n统计转账...')
-    transfers = extract_transfers(nt_db, nt_key, nt_salt, start_ts, end_ts, name_map, own_wxid)
+    transfers = extract_transfers(nt_db, nt_key, nt_salt, start_ts, end_ts, name_map, own_wxid, vis_state)
     total_in = sum(t['amount'] for t in transfers if t['direction'] == '收到')
     total_out = sum(t['amount'] for t in transfers if t['direction'] == '发出')
     if transfers:

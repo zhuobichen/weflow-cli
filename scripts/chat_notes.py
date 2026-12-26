@@ -438,7 +438,8 @@ def collect(out_root, days, limit, transcribe_voice=False, source='wechat'):
             name_map = nt_decrypt.load_contact_names(
                 contact_db, decrypt_lock(config.get('contactKey', '')),
                 config.get('contactSalt', ''))
-        picked = collect_conversations(conns, name_map, config.get('wxid', ''), days, limit)
+        picked = collect_conversations(conns, name_map, config.get('wxid', ''), days, limit,
+                                       visibility_mod.load_state(config))
         cutoff = int((datetime.now(TZ) - timedelta(days=days)).timestamp())
         cards = []
         thin = []

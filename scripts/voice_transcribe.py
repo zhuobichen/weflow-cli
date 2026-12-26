@@ -28,6 +28,7 @@ sys.path.insert(0, str(SCRIPT_DIR))
 
 from _utils import load_config, decrypt_lock  # noqa: E402
 import wechat_voice as wv  # noqa: E402
+import visibility as visibility_mod  # noqa: E402
 
 ROOT = SCRIPT_DIR.parent
 OUT_DIR = ROOT / 'output' / '.voice_index'
@@ -70,21 +71,27 @@ def collect(cfg, days, limit=0):
         finally:
             if conn:
                 conn.close()
+    state = visibility_mod.load_state(cfg)
+    if state.get('mode') != 'off':
+        rows = [r for r in rows if visibility_mod.is_visible(r[5], state)]
     rows.sort(key=lambda r: r[3], reverse=True)
     if limit and limit > 0:
         rows = rows[:limit]
 
     # 会话名从 **contact.db** 补一层：消息库的 `Name2Id` 只有 id，语音清单里
     # 只写 id 的话，搜索结果显示成 `wxid_xxx`（2026-10-22 第一版就是这样）。
+    # 同时保留规范 talker（wxid）供 readVisibility 过滤；显示名只做 label。
     try:
         from network import load_graph
         people, _rooms, _members = load_graph(cfg)
         by_username = {p['username']: (p['remark'] or p['nick'] or p['username'])
                        for p in people.values()}
-        rows = [(s, c, l, t, b, by_username.get(name, name)) for s, c, l, t, b, name in rows]
+        rows = [(s, c, l, t, b, by_username.get(name, name), name)
+                for s, c, l, t, b, name in rows]
     except Exception as exc:
         print(f'[WARN] 读联系人失败（{type(exc).__name__}: {exc}），语音清单里显示 id',
               file=sys.stderr)
+        rows = [(s, c, l, t, b, name, name) for s, c, l, t, b, name in rows]
     return rows
 
 
@@ -117,15 +124,18 @@ def main():
     out = OUT_DIR / 'voices.jsonl'
     written = empty = 0
     with out.open('w', encoding='utf-8') as fh:
-        for shard, cid, lid, ts, blob, name in rows:
+        for shard, cid, lid, ts, blob, name, talker_id in rows:
             text = (cache.get(wv.voice_key(blob)) or '').strip()
             if not text:
                 empty += 1
                 continue
             dt = datetime.fromtimestamp(ts, tz=TZ)
             fh.write(json.dumps({
-                'id': f'voice:{name}:{lid}',
+                # v2 id carries the canonical talker id (wxid) so phrase search can
+                # apply readVisibility; old `voice:<display>:<lid>` rows fail closed.
+                'id': f'voice:v2:{talker_id}:{lid}',
                 'talker': name,
+                'talkerId': talker_id,
                 'time': dt.strftime('%Y-%m-%d %H:%M'),
                 'ts': ts,
                 'text': text[:500],

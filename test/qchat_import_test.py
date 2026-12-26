@@ -192,9 +192,12 @@ class SemanticImportTests(unittest.TestCase):
             items = ss.collect_imported_chat_items(days=7)
             self.assertEqual(len(items), 1)
             rec = items[0]
-            # 与 collect_chat_messages 的记录逐字段同形（id/type/talker/sender/time/text）
+            # 与 collect_chat_messages 的记录同形；微信侧多一个规范 wxid 的 talkerId，
+            # QQ 侧没有 wxid、用 visibilityExempt 标记不参与 readVisibility 过滤。
             self.assertEqual(sorted(rec.keys()),
-                             sorted(['id', 'type', 'talker', 'sender', 'time', 'text']))
+                             sorted(['id', 'type', 'talker', 'sender', 'time', 'text',
+                                     'visibilityExempt']))
+            self.assertTrue(rec['visibilityExempt'])
             self.assertEqual(rec['type'], 'chat')
             self.assertEqual(rec['id'], 'chat:qq:123456:1')
             self.assertTrue(rec['talker'].startswith('QQ-'))

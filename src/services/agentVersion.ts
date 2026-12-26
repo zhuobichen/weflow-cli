@@ -14,8 +14,9 @@
  * 单一真相源：`capabilities --json` 从这里读，用户与脚本都能查询当前安装的版本。
  */
 export const AGENT_VERSION = {
-  version: '1.1.0',
-  released: '2026-12-18',
-  note: '新增专题空间工具：list_topics / topic_scan / get_topic —— 按"一件正在进行的事"'
-    + '跨聊天/公众号/收藏/待办汇集信息；本地增量、每条带证据引用。',
+  version: '1.2.0',
+  released: '2026-12-26',
+  note: '读取侧会话可见性（issue #31）：readVisibility=off|blacklist|whitelist 时，'
+    + '助手/MCP 读工具（会话/消息/搜索/专题/统计/语义检索等）源头排除隐藏会话；'
+    + '默认 off，发送权限语义不变。',
 } as const

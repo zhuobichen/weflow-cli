@@ -15,7 +15,8 @@ Agent 有独立版本号（与 npm 包版本解耦，因为 Agent 迭代比发�
 
 | 版本 | 日期 | 摘要 | 对应决策/迭代 |
 |---|---|---|---|
-| **agent-v1.1.0**（当前） | 2026-12-18 | 新增专题空间 3 个助手工具：`list_topics` / `topic_scan` / `get_topic`（按「一件事」跨聊天/公众号/收藏/待办汇集；增量、带 ref/why） | EXP-052 |
+| **agent-v1.2.0**（当前） | 2026-12-26 | 读取侧会话可见性（issue #31）：`readVisibility=off\|blacklist\|whitelist` 时助手/MCP 读工具源头排除隐藏会话；默认 off，发送权限不变 | EXP-053 / D-250 |
+| agent-v1.1.0 | 2026-12-18 | 新增专题空间 3 个助手工具：`list_topics` / `topic_scan` / `get_topic`（按「一件事」跨聊天/公众号/收藏/待办汇集；增量、带 ref/why） | EXP-052 |
 | agent-v1.0.20 | 2026-12-17 | `search_messages` 的返回文本补上覆盖率与「没找到≠不存在」的说明（零命中同样带）；底层算好的 coverage 此前被组装文本时丢掉 | EXP-051 |
 | agent-v1.0.19 | 2026-12-09 | 「我有几个联系人」给准确人数（按标识符拆群/公众号）；`list_sessions` 超限时给下一步而不是只报错 | EXP-039 |
 | agent-v1.0.18 | 2026-12-09 | 安全加固：17 个读微信库的脚本统一只读（不再留 -wal/-shm，杜绝客户端误判损坏）；search_knowledge 语义兜底密钥改走 env 不进 argv | EXP-038 |
@@ -42,6 +43,16 @@ Agent 有独立版本号（与 npm 包版本解耦，因为 Agent 迭代比发�
 新增能力或行为语义变化 bump minor，修复/措辞/小调整 bump patch；同时在本表加一行、
 在 `agentVersion.ts` 更新 `version`/`released`/`note`、提交信息带 `agent-vX.Y.Z`。
 详细规则见 `AGENTS.md` Documentation Protocol。
+
+---
+
+## 2026-12-26 · 读取侧可见性：补审核才发现"读路径不止一条"（EXP-053）
+
+**触发.** 用户问 issue #31 怎么处理；实现后补独立审核，审核指出 `search_semantic`/`rag_chat`、`topic_space`、`chat_notes`、`chat_stats` 四条只读路径仍绕过 `readVisibility`；复核又发现专题存量条目、`chat-stats` 转账/公众号统计、短语索引 `--phrase` 三处。
+
+**结论.** TS `chatService`/MCP resolver + Python 各脚本逐入口接 `visibility`；语义索引新记录写规范 `talkerId`（旧索引缺 `talkerId` 的 chat fail closed，需 `--full` 重建）；专题/短语在**读侧**过滤已有数据，因为开启可见性前写出的条目不会自动消失。
+
+**教训.** 隐私过滤不能只接"主路径"；要按**读表面清单**逐入口验，并区分"新写入过滤"与"存量读侧过滤"两类。单测只测 helper 不算接好；至少每个入口一个隐藏/不存在对比用例。
 
 ---
 

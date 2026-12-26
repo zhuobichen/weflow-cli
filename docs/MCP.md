@@ -2,7 +2,7 @@
 
 ## 读取侧会话可见性（readVisibility）
 
-`weflow-cli config set readVisibility off|blacklist|whitelist`（默认 `off`）。复用 `whitelist` / `blacklist` 条目的规范 wxid；黑名单优先，`whitelist` 模式空名单隐藏全部。开启后 MCP/只读层的会话列表、联系人、消息、搜索、增量、导出、图片/附件、本机统计（年度报告、关系、欠账、线索、存储榜）都会在源头排除隐藏会话；隐藏会话的单会话查询与不存在返回同一“未找到”。发送权限的 `whitelist`/`blacklist` 语义不变。详见 `docs/DECISIONS.md` D-250。 Integration
+`weflow-cli config set readVisibility off|blacklist|whitelist`（默认 `off`）。复用 `whitelist` / `blacklist` 条目的规范 wxid；黑名单优先，`whitelist` 模式空名单隐藏全部。开启后 MCP/只读层的会话列表、联系人、消息、搜索、增量、导出、图片/附件、本机统计（年度报告、关系、欠账、线索、存储榜）都会在源头排除隐藏会话；隐藏会话的单会话查询与不存在返回同一“未找到”。发送权限的 `whitelist`/`blacklist` 语义不变。语义索引（`search_semantic`/`rag_chat`）启用可见性后，旧索引中缺少规范 `talkerId` 的聊天记录会 fail closed，需要 `search-index --full --yes` 全量重建，并重建 `--phrase` 短语索引；旧语音清单（无 `talkerId`/非 `voice:v2:`）同样 fail closed，需重转写；专题存量条目在读侧过滤。非 chat 专题来源（待办/收藏）与历史 `chat-notes`/`wechat-vault` 派生知识库除外（见 `docs/DECISIONS.md` D-250）。 Integration
 
 ## Read-only message export
 

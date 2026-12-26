@@ -156,6 +156,7 @@ class SemanticLineTests(VaultFixture, unittest.TestCase):
         vectors, meta = self.fake_index(tmp)
         with patch.object(ss, 'VECTORS_FILE', vectors), \
              patch.object(ss, 'META_FILE', meta), \
+             patch.object(ss, 'load_config', return_value={}), \
              patch.object(ss, 'get_embeddings', lambda texts, key: [[1.0, 0.0]]):
             return ss.search('任意查询', 'fake-key', top_k=top_k,
                              rerank_results=False, line=line)
@@ -204,7 +205,8 @@ class SemanticLineTests(VaultFixture, unittest.TestCase):
     def test_line_counts_按线数(self):
         with tempfile.TemporaryDirectory() as tmp:
             vectors, meta = self.fake_index(tmp)
-            with patch.object(ss, 'META_FILE', meta):
+            with patch.object(ss, 'META_FILE', meta), \
+                 patch.object(ss, 'load_config', return_value={}):
                 counts = ss.line_counts()
         self.assertEqual(counts, {'all': 4, 'wiki': 2, 'chat': 2})
 

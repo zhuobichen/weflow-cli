@@ -67,8 +67,9 @@ class LabelTests(unittest.TestCase):
 class PhraseIndexTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(tempfile.mkdtemp(prefix='phrase-'))
-        self._saved = (ss.OUTPUT_ROOT, ss.PHRASE_DB, ss.META_FILE)
+        self._saved = (ss.OUTPUT_ROOT, ss.PHRASE_DB, ss.META_FILE, ss.load_config)
         ss.OUTPUT_ROOT = str(self.root)
+        ss.load_config = lambda: {}  # readVisibility is local machine state
         ss.PHRASE_DB = self.root / '.phrase_index' / 'phrase.sqlite'
         ss.META_FILE = self.root / '.semantic_index' / 'meta.json'
         md = self.root / 'biz-daily' / REL
@@ -89,7 +90,7 @@ class PhraseIndexTests(unittest.TestCase):
         self.stats = ss.build_phrase_index()
 
     def tearDown(self):
-        ss.OUTPUT_ROOT, ss.PHRASE_DB, ss.META_FILE = self._saved
+        ss.OUTPUT_ROOT, ss.PHRASE_DB, ss.META_FILE, ss.load_config = self._saved
         shutil.rmtree(self.root, ignore_errors=True)
 
     def test_建索引把两条线都收进来(self):

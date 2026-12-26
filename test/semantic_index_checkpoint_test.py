@@ -56,13 +56,14 @@ class FakeResp:
 class IndexFilesMixin(unittest.TestCase):
     def setUp(self):
         self.root = Path(tempfile.mkdtemp(prefix='kb-idx-'))
-        self._saved = (ss.INDEX_DIR, ss.VECTORS_FILE, ss.META_FILE)
+        self._saved = (ss.INDEX_DIR, ss.VECTORS_FILE, ss.META_FILE, ss.load_config)
+        ss.load_config = lambda: {}  # readVisibility is local machine state
         ss.INDEX_DIR = self.root
         ss.VECTORS_FILE = self.root / 'vectors.npy'
         ss.META_FILE = self.root / 'meta.json'
 
     def tearDown(self):
-        ss.INDEX_DIR, ss.VECTORS_FILE, ss.META_FILE = self._saved
+        ss.INDEX_DIR, ss.VECTORS_FILE, ss.META_FILE, ss.load_config = self._saved
         shutil.rmtree(self.root, ignore_errors=True)
 
     def read_index(self):

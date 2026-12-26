@@ -56,6 +56,7 @@ class VectorFallbackTests(unittest.TestCase):
 
         with patch.object(ss, 'VECTORS_FILE', self.vectors), \
              patch.object(ss, 'META_FILE', self.meta), \
+             patch.object(ss, 'load_config', return_value={}), \
              patch.object(ss, 'get_embeddings', fake_embeddings), \
              patch.object(ss, 'keyword_search',
                           lambda *a, **k: [dict(item) for item in SENTINEL]):
@@ -97,6 +98,7 @@ class VectorFallbackTests(unittest.TestCase):
         """
         with patch.object(ss, 'VECTORS_FILE', self.vectors), \
              patch.object(ss, 'META_FILE', self.meta), \
+             patch.object(ss, 'load_config', return_value={}), \
              patch.object(ss, 'require_numpy', side_effect=ImportError('no numpy')), \
              patch.object(ss, 'keyword_search',
                           lambda *a, **k: [dict(item) for item in SENTINEL]):

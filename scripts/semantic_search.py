@@ -67,6 +67,7 @@ from _utils import (load_config, decrypt_lock, get_dashscope_key, get_api_key,  
                     parse_frontmatter, LINE_LABELS)
 from nt_common import decode_content, connect_readonly  # noqa: E402
 from jev_client import create_client
+import visibility as visibility_mod
 
 # `WEFLOW_OUTPUT_DIR` 要生效：只写死 'output' 会让所有"换个根目录做对照/实验"的用法
 # 悄悄写进生产索引（2026-11-05 做分块对照时就这么踩了一次，把 60 篇样本灌进了真索引）。
@@ -252,7 +253,7 @@ def get_name_map(contact_db, contact_key, contact_salt, use_cache=False):
     return name_map
 
 
-def collect_chat_messages(conns, name_map, days=90, per_talker=500):
+def collect_chat_messages(conns, name_map, days=90, per_talker=500, visibility_state=None):
     """Collect chat messages for indexing. `conns` 是**分片连接列表**，不是单个连接。
 
     微信 4.x 的消息按分片存，而且**每片要自己派生的钥匙**才打得开（`nt_decrypt.
@@ -288,6 +289,8 @@ def collect_chat_messages(conns, name_map, days=90, per_talker=500):
 
     items, seen = [], set()
     for talker in sessions:
+        if visibility_state is not None and not visibility_mod.is_visible(talker, visibility_state):
+            continue
         tbl = f"Msg_{hashlib.md5(talker.encode()).hexdigest()}"
         for conn in conns:
             c = conn.cursor()
@@ -321,6 +324,7 @@ def collect_chat_messages(conns, name_map, days=90, per_talker=500):
                     "id": item_id,
                     "type": "chat",
                     "talker": name_map.get(talker, talker),
+                    "talkerId": talker,
                     "sender": sender_name,
                     "time": dt.strftime('%Y-%m-%d %H:%M'),
                     "text": content[:500],
@@ -332,7 +336,8 @@ def collect_chat_messages(conns, name_map, days=90, per_talker=500):
 def collect_imported_chat_items(days=90):
     """导入的 QQ 会话 → 与微信聊天同形状的索引记录（--include-imports）。
 
-    形状必须与 collect_chat_messages 逐字段一致（id/type/talker/sender/time/text），
+    形状与 collect_chat_messages 对齐（id/type/talker/sender/time/text；微信侧另有规范
+    `talkerId`，QQ 侧标记 `visibilityExempt`，不参与 wxid 可见性过滤），
     否则同一条记录在两半索引里语义不同。id 带 qq: 段：与微信记录的
     chat:<talker>:<ts>:<rid> 天然不撞，也永远可分辨来源。文本阈值（>=10 字）与
     截断（500 字）同微信侧——索引是要花钱嵌的，两侧口径不同就是两种相关性。
@@ -352,6 +357,7 @@ def collect_imported_chat_items(days=90):
                 'id': 'chat:qq:%s:%s' % (meta.get('id') or '', m.get('serverId') or ''),
                 'type': 'chat',
                 'talker': talker,
+                'visibilityExempt': True,
                 'sender': m.get('senderName') or '',
                 'time': dt.strftime('%Y-%m-%d %H:%M'),
                 'text': text[:500],
@@ -682,6 +688,7 @@ def build_index(
 
     # Load DB
     config = load_config()
+    vis_state = visibility_mod.load_state(config)
     nt_db = config.get('ntDbPath', '')
     # --include-imports 时没有微信库也能建索引（纯 QQ 用户是真实场景）；
     # 但要说出"聊天半边只有导入的"，不然窗口行读起来像微信也收了。
@@ -730,7 +737,9 @@ def build_index(
             print(f"[WARN] {len(shards_failed)} 个分片读不了: {', '.join(shards_failed)}",
                   file=sys.stderr)
         try:
-            chat_items = collect_chat_messages([c for _p, c in pairs], name_map, days=days)
+            chat_kwargs = {'visibility_state': vis_state} if vis_state.get('mode') != 'off' else {}
+            chat_items = collect_chat_messages([c for _p, c in pairs], name_map, days=days,
+                                                **chat_kwargs)
             items.extend(chat_items)
         finally:
             for _p, c in pairs:
@@ -1538,7 +1547,7 @@ def _phrase_label(item):
     return stem.split('-', 1)[0] if '-' in stem else stem
 
 
-def build_phrase_index(line: str = 'all', db_path=None, meta_path=None):
+def build_phrase_index(line: str = 'all', db_path=None, meta_path=None, visibility_state=None):
     """从 `meta.json` **全量重建**短语索引（不调用任何模型，所以重建便宜到可以每次都全量）。
 
     返回 `{'records', 'byLine', 'textMissing', 'db', 'bytes'}`；没有语义索引时返回 error ——
@@ -1550,6 +1559,9 @@ def build_phrase_index(line: str = 'all', db_path=None, meta_path=None):
         return {'error': '还没有语义索引，短语索引由它派生',
                 'hint': 'weflow-cli search-index --yes'}
     meta = json.loads(meta_file.read_text(encoding='utf-8'))
+    state = visibility_state if visibility_state is not None else visibility_mod.load_state(load_config() or {})
+    if state.get('mode') != 'off':
+        meta = [m for m in meta if _meta_visible(m, state)]
     types = line_types(line)
     rows = []
     text_missing = 0
@@ -1589,6 +1601,14 @@ def build_phrase_index(line: str = 'all', db_path=None, meta_path=None):
                     body = str(rec.get('text') or '').strip()
                     if len(body) < PHRASE_MIN_CHARS:
                         continue
+                    if state.get('mode') != 'off':
+                        tid = str(rec.get('talkerId') or '')
+                        rid = str(rec.get('id') or '')
+                        # Old voice rows lack canonical talkerId (fail closed); new
+                        # rows must be v2 + visible talker.
+                        if not tid or not rid.startswith('voice:v2:') \
+                                or not visibility_mod.is_visible(tid, state):
+                            continue
                     rows.append((body, str(rec.get('id') or ''), 'voice',
                                  str(rec.get('talker') or ''), str(rec.get('time') or ''), ''))
                     voice_rows += 1
@@ -1636,6 +1656,31 @@ def _phrase_where(line, from_source):
     return (' AND ' + ' AND '.join(clauses) if clauses else ''), params
 
 
+def _phrase_row_visible(rid, kind, state) -> bool:
+    """Stored phrase rows: chat / voice carry the canonical talker in the rid.
+
+    - chat: `chat:<wxid>:<ts>:<rowid>`; imported QQ `chat:qq:...` is exempt.
+    - voice: new rows `voice:v2:<wxid>:<lid>`; old `voice:<display>:<lid>` rows
+      fail closed when visibility is active (display names are not identities).
+    """
+    if not state or state.get('mode') == 'off':
+        return True
+    kind = str(kind or '')
+    rid = str(rid or '')
+    parts = rid.split(':')
+    if kind == 'chat':
+        if rid.startswith('chat:qq:'):
+            return True
+        if len(parts) < 2 or not parts[1]:
+            return False
+        return visibility_mod.is_visible(parts[1], state)
+    if kind == 'voice':
+        if len(parts) < 4 or parts[1] != 'v2' or not parts[2]:
+            return False
+        return visibility_mod.is_visible(parts[2], state)
+    return True
+
+
 def phrase_search(query, limit: int = 20, line: str = 'all', from_source: str = None,
                   db_path=None, group_limit: int = 20):
     """原样定位：返回命中行 + 按（账号/会话 × 日期）的分组。
@@ -1659,24 +1704,44 @@ def phrase_search(query, limit: int = 20, line: str = 'all', from_source: str = 
                                % PHRASE_MIN_CHARS})
         return result
     where, params = _phrase_where(line, from_source)
+    vis_state = visibility_mod.load_state(load_config() or {})
+    vis_active = vis_state.get('mode') != 'off'
     conn = sqlite3.connect(str(path))
     try:
-        total = conn.execute('SELECT count(*) FROM hits WHERE hits MATCH ?' + where,
-                             [result['escaped']] + params).fetchone()[0]
-        result['total'] = total
-        for label, day, n in conn.execute(
-                'SELECT label, substr(date, 1, 10) AS day, count(*) AS n FROM hits '
-                'WHERE hits MATCH ?' + where +
-                ' GROUP BY label, day ORDER BY n DESC, day DESC LIMIT ?',
-                [result['escaped']] + params + [group_limit]):
-            result['groups'].append({'label': label, 'date': day, 'count': n})
-        for rid, kind, label, date, title, ctx in conn.execute(
+        if vis_active:
+            rows = conn.execute(
                 'SELECT rid, line, label, date, title, '
                 "snippet(hits, 0, '【', '】', '…', 14) FROM hits "
-                'WHERE hits MATCH ?' + where + ' ORDER BY date DESC LIMIT ?',
-                [result['escaped']] + params + [limit]):
-            result['hits'].append({'id': rid, 'type': kind, 'label': label,
-                                   'date': date, 'title': title, 'context': ctx})
+                'WHERE hits MATCH ?' + where + ' ORDER BY date DESC',
+                [result['escaped']] + params).fetchall()
+            rows = [r for r in rows if _phrase_row_visible(r[0], r[1], vis_state)]
+            result['total'] = len(rows)
+            counts = {}
+            for _rid, _kind, label, date, _title, _ctx in rows:
+                gk = (label, str(date or '')[:10])
+                counts[gk] = counts.get(gk, 0) + 1
+            for (label, day), n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0][1]))[:group_limit]:
+                result['groups'].append({'label': label, 'date': day, 'count': n})
+            for rid, kind, label, date, title, ctx in rows[:limit]:
+                result['hits'].append({'id': rid, 'type': kind, 'label': label,
+                                       'date': date, 'title': title, 'context': ctx})
+        else:
+            total = conn.execute('SELECT count(*) FROM hits WHERE hits MATCH ?' + where,
+                                 [result['escaped']] + params).fetchone()[0]
+            result['total'] = total
+            for label, day, n in conn.execute(
+                    'SELECT label, substr(date, 1, 10) AS day, count(*) AS n FROM hits '
+                    'WHERE hits MATCH ?' + where +
+                    ' GROUP BY label, day ORDER BY n DESC, day DESC LIMIT ?',
+                    [result['escaped']] + params + [group_limit]):
+                result['groups'].append({'label': label, 'date': day, 'count': n})
+            for rid, kind, label, date, title, ctx in conn.execute(
+                    'SELECT rid, line, label, date, title, '
+                    "snippet(hits, 0, '【', '】', '…', 14) FROM hits "
+                    'WHERE hits MATCH ?' + where + ' ORDER BY date DESC LIMIT ?',
+                    [result['escaped']] + params + [limit]):
+                result['hits'].append({'id': rid, 'type': kind, 'label': label,
+                                       'date': date, 'title': title, 'context': ctx})
     finally:
         conn.close()
     return result
@@ -1709,6 +1774,27 @@ def collapse_chunks(results, top_k=10):
     return merged[:top_k]
 
 
+def _meta_visible(item, state):
+    """Visibility filter for a semantic index record (issue #31).
+
+    New chat records carry canonical talkerId. Old records only had a display
+    name in `talker`; when readVisibility is active we fail closed for such
+    chat records until the index is rebuilt (never guess by display name).
+    Non-chat records (articles/PDF/etc.) are unaffected.
+    """
+    if not state or state.get('mode') == 'off':
+        return True
+    if str(item.get('type') or '') != 'chat':
+        return True
+    if item.get('visibilityExempt'):
+        # Imported QQ conversations are not WeChat chats and have no wxid.
+        return True
+    tid = item.get('talkerId') or item.get('talker_id') or ''
+    if not tid:
+        return False
+    return visibility_mod.is_visible(str(tid), state)
+
+
 def search(
            query: str, api_key: str, top_k: int = 10, rerank_results: bool = True,
            line: str = 'all', hybrid: bool = True, from_source: str = None,
@@ -1726,6 +1812,8 @@ def search(
     "静默少搜一半"——后者在这个仓库里是最贵的那类 bug。
     """
     types = line_types(line)   # 认不出的线在这里就报错，不静默当 all
+    vis_state = visibility_mod.load_state(load_config() or {})
+    vis_active = vis_state.get('mode') != 'off'
     VECTOR_STATE.update(used=False, fallback=None, counts=None)
     # `--mmr` 在 fallback 里也要用 `vectors`；只在 try 里赋值会让它**未绑定**（NameError）。
     vectors = None
@@ -1744,7 +1832,8 @@ def search(
             elif rows < int(vectors.shape[0]):
                 vectors = vectors[:rows]
             # 顺手把每线条数算掉：`main()` 原来会再解析一遍同一份 meta（69 + 56 ms/次）
-            VECTOR_STATE['counts'] = _counts_from_meta(meta)
+            vis_meta = [m for m in meta if _meta_visible(m, vis_state)] if vis_active else meta
+            VECTOR_STATE['counts'] = _counts_from_meta(vis_meta)
             query_embeddings = get_embeddings([query], api_key)
             if query_embeddings and not all(v == 0 for v in query_embeddings[0]):
                 query_vec = np.array(query_embeddings[0], dtype=np.float32)
@@ -1752,9 +1841,11 @@ def search(
                 similarities = np.dot(vectors, query_vec)
                 # 关键词那一侧要用**同一个**掩码（`--line wiki` 时聊天不许从这条路上混进来）
                 in_scope_mask = None
-                if types is not None or from_source:
+                if types is not None or from_source or vis_active:
                     in_scope = np.array([True if types is None else str(m.get('type', '')) in types
                                          for m in meta], dtype=bool)
+                    if vis_active:
+                        in_scope = in_scope & np.array([_meta_visible(m, vis_state) for m in meta], dtype=bool)
                     if from_source:
                         # **按公众号查是属性查询，不该指望向量。** 号名只住在 `id`（文件名
                         # `<公众号>-<标题>.md`）里：2026-10-15 修正文提取时，`source:` 随 YAML 头
@@ -1772,7 +1863,7 @@ def search(
                     in_scope_mask = in_scope
                 # 先取一个比重排池更大的候选集，重排才有可以换的空间。
                 pool_size = max(top_k, rerank_pool) if rerank_results else top_k
-                if types is not None:
+                if in_scope_mask is not None:
                     pool_size = min(pool_size, int(in_scope.sum()))
                 vec_order = [int(i) for i in np.argsort(similarities)[::-1][:RRF_POOL]]
                 vec_order = [i for i in vec_order if np.isfinite(similarities[i])]
@@ -1824,8 +1915,13 @@ def search(
         VECTOR_STATE['fallback'] = '未做向量检索（embedding 为空或全零）'
 
     # Fallback: keyword search
-    results = keyword_search(query, max(top_k, RERANK_CANDIDATES) if rerank_results else top_k,
-                             line=line)
+    kw_limit = max(top_k, RERANK_CANDIDATES) if rerank_results else top_k
+    if vis_active:
+        kw_limit = min(1000, kw_limit * 4 + 20)
+    results = keyword_search(query, kw_limit, line=line)
+    if vis_active:
+        results = [r for r in results
+                   if r.get('source') != '微信聊天' and _meta_visible(r, vis_state)]
     if rerank_results:
         # 关键词打分比余弦更粗，重排在这里的收益反而更大。
                     results = rerank_dispatch(query, results, create_client(),
@@ -1843,12 +1939,15 @@ def search(
     return results[:top_k]
 
 
-def line_counts() -> dict:
+def line_counts(visibility_state=None) -> dict:
     """索引里每条线各有多少条记录（`all` 也算一份总数）。
 
     **只读 meta**（不解锁向量文件、不调任何服务、不花一分钱），所以"这一趟为什么是空的"
     可以在返回之前就答上来：`--line chat` 空成一片时，先得能分清是"没命中"还是
     "这条线在索引里根本没有记录"——后者要重新建索引，前者不用。
+
+    With readVisibility active, hidden chat records are excluded from the counts;
+    old chat records without canonical talkerId fail closed here too.
     """
     counts = {line: 0 for line in LINE_CHOICES}
     if not META_FILE.exists():
@@ -1857,6 +1956,9 @@ def line_counts() -> dict:
         meta = json.loads(META_FILE.read_text(encoding='utf-8'))
     except Exception:
         return counts
+    state = visibility_state if visibility_state is not None else visibility_mod.load_state(load_config() or {})
+    if state.get('mode') != 'off':
+        meta = [m for m in meta if _meta_visible(m, state)]
     return _counts_from_meta(meta)
 
 

@@ -38,6 +38,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from _cli import emit, fail, ok  # noqa: E402
 from _utils import load_config, output_root  # noqa: E402
+import visibility as visibility_mod
 
 TZ = timezone(timedelta(hours=8))
 SCHEMA = 'weflow-topic/v1'
@@ -121,6 +122,29 @@ def _unread(topic: dict) -> list[dict]:
     return [it for it in _sorted_items(topic) if not it.get('read')]
 
 
+def _item_visible(it: dict, state) -> bool:
+    """Read-side filter for stored topic items (issue #31).
+
+    Chat items carry the canonical talker in ref.talker; hidden or unknown chat
+    talkers are dropped on read, because topics may have been scanned before
+    readVisibility was enabled (or a chat was added to the blacklist later).
+    Non-chat sources are unaffected.
+    """
+    if not state or state.get('mode') == 'off':
+        return True
+    if it.get('source') != 'chat':
+        return True
+    talker = str(((it.get('ref') or {}).get('talker')) or '')
+    if not talker:
+        return False
+    return visibility_mod.is_visible(talker, state)
+
+
+def _visible_items(topic: dict, state=None) -> list[dict]:
+    state = state if state is not None else visibility_mod.load_state(load_config() or {})
+    return [it for it in _sorted_items(topic) if _item_visible(it, state)]
+
+
 # --------------------------------------------------------------------- 匹配
 
 def _match_keyword(text: str, keywords: list[str]) -> str | None:
@@ -165,11 +189,21 @@ def _candidates_chat(topic: dict) -> tuple[list[dict], str | None]:
     except Exception as e:                      # noqa: BLE001
         return [], f'打开聊天索引失败：{e}'
     names = rc.display_names(cfg)
+    vis_state = visibility_mod.load_state(cfg)
+    allowed_talkers = None
+    if vis_state.get('mode') != 'off':
+        canonical = set(names.keys())
+        try:
+            canonical |= set(rc.session_usernames(conn.cursor()).values())
+        except Exception:
+            pass
+        allowed_talkers = {t for t in canonical if visibility_mod.is_visible(t, vis_state)}
     talkers = [t for t in (topic.get('talkers') or []) if t]
     seen, out = set(), []
     for kw in topic.get('keywords') or []:
         try:
-            rows, _tables, _scanned = sm.search(conn, [kw], None, None, CHAT_LIMIT)
+            rows, _tables, _scanned = sm.search(conn, [kw], None, None, CHAT_LIMIT,
+                                                visibility_state=vis_state)
         except Exception as e:                  # noqa: BLE001
             return out, f'聊天检索「{kw}」失败：{e}'
         for row in rows:
@@ -197,7 +231,8 @@ def _candidates_chat(topic: dict) -> tuple[list[dict], str | None]:
         st = msg_index.status(cfg)
         if st.get('rows') and not st.get('stale'):
             for kw in topic.get('keywords') or []:
-                for r in msg_index.query(cfg, [kw], None, None, CHAT_LIMIT):
+                for r in msg_index.query(cfg, [kw], None, None, CHAT_LIMIT,
+                                         allowed_talkers=allowed_talkers):
                     talker = r.get('talker') or ''
                     name = names.get(talker) or talker
                     if talkers and not any(w in name or w in talker for w in talkers):
@@ -361,13 +396,14 @@ def scan_topic(topic: dict) -> dict:
         added += n
     topic['lastScanAt'] = _now_iso()
     save_topic(topic)
+    state = visibility_mod.load_state(load_config() or {})
     return {'id': topic['id'], 'name': topic.get('name'), 'new': added,
-            'bySource': by_source, 'total': len(topic.get('items') or []),
+            'bySource': by_source, 'total': len(_visible_items(topic, state)),
             'errors': errors}
 
 
 def _summarize(topic: dict, with_items: bool, only_new: bool) -> dict:
-    items = _sorted_items(topic)
+    items = _visible_items(topic)
     unread = [it for it in items if not it.get('read')]
     out = {
         'id': topic.get('id'), 'name': topic.get('name'), 'status': topic.get('status'),
@@ -414,7 +450,7 @@ def cmd_list(args) -> int:
             continue
         if not t.get('id'):
             continue
-        items = t.get('items') or []
+        items = _visible_items(t)
         topics.append({
             'id': t.get('id'), 'name': t.get('name'), 'status': t.get('status'),
             'total': len(items), 'newCount': sum(1 for it in items if not it.get('read')),
@@ -466,7 +502,9 @@ def cmd_scan(args) -> int:
 
 def cmd_show(args) -> int:
     t = find_topic(args.topic)
-    unread_before = _unread(t)
+    vis_state = visibility_mod.load_state(load_config() or {})
+    visible = _visible_items(t, vis_state)
+    unread_before = [it for it in visible if not it.get('read')]
     if args.new:
         shown = unread_before
         for it in shown:
@@ -475,7 +513,7 @@ def cmd_show(args) -> int:
         if shown:
             save_topic(t)
     else:
-        shown = _sorted_items(t)
+        shown = visible
     if args.json:
         payload = _summarize(t, with_items=False, only_new=False)
         payload['newCount'] = len(unread_before)
@@ -488,7 +526,7 @@ def cmd_show(args) -> int:
     print(f"专题：{t.get('name')}（{t.get('id')}） · {t.get('status')}")
     print(f"  关键词：{'、'.join(t.get('keywords') or []) or '（无）'}"
           f"  联系人/群：{'、'.join(t.get('talkers') or []) or '（全部）'}")
-    print(f"  共 {len(t.get('items') or [])} 条，未读 {len(unread_before)} 条；"
+    print(f"  共 {len(visible)} 条，未读 {len(unread_before)} 条；"
           f"上次扫描：{t.get('lastScanAt') or '从未'}")
     if args.new:
         print(f'  —— 自上次查看以来新增 {len(shown)} 条（已标为已读） ——')
@@ -506,7 +544,9 @@ def cmd_show(args) -> int:
 def cmd_dismiss(args) -> int:
     t = find_topic(args.topic)
     ref = str(args.item or '').strip()
-    items = _sorted_items(t)
+    # Numeric refs must use the same visible list as `show`; otherwise `dismiss 1`
+    # could target a hidden item whose index is never displayed (M2 regression).
+    items = _visible_items(t, visibility_mod.load_state(load_config() or {}))
     chosen = None
     if ref.isdigit():
         idx = int(ref) - 1

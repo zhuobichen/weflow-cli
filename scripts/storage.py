@@ -107,8 +107,16 @@ def collect(top: int = 0, acct_override: str | None = None):
             _attach_names(acct, sizes)
             state = visibility_mod.load_state(load_config() or {})
             if state.get('mode') != 'off':
-                sizes = [r for r in sizes
-                         if r.get('talker') and visibility_mod.is_visible(r.get('talker'), state)]
+                # Unresolved md5 dirs cannot be matched against a name list. With a
+                # non-empty whitelist/blacklist we must fail closed; an empty
+                # blacklist has nothing hidden, so keep the hash-only entries (off-like).
+                fail_closed = state.get('mode') == 'whitelist' or bool(state.get('blocked'))
+                if fail_closed:
+                    sizes = [r for r in sizes
+                             if r.get('talker') and visibility_mod.is_visible(r.get('talker'), state)]
+                else:
+                    sizes = [r for r in sizes
+                             if not r.get('talker') or visibility_mod.is_visible(r.get('talker'), state)]
             top_talkers = sizes[:top]
 
     return {

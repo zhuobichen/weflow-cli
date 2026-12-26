@@ -41,8 +41,12 @@ def load_state(config=None):
     mode = normalize_mode(config.get('readVisibility'))
     if mode == 'off':
         return {'mode': mode, 'allowed': set(), 'blocked': set()}
-    allowed = _wxid_set(config.get('whitelistEntries') or config.get('whitelist'))
-    blocked = _wxid_set(config.get('blacklistEntries') or config.get('blacklist'))
+    # Keep key-presence semantics aligned with TS configService: if
+    # `*Entries` exists (even empty), do not fall back to the old string view.
+    wl = config['whitelistEntries'] if 'whitelistEntries' in config and config.get('whitelistEntries') is not None else config.get('whitelist')
+    bl = config['blacklistEntries'] if 'blacklistEntries' in config and config.get('blacklistEntries') is not None else config.get('blacklist')
+    allowed = _wxid_set(wl)
+    blocked = _wxid_set(bl)
     return {'mode': mode, 'allowed': allowed, 'blocked': blocked}
 
 

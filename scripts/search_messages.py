@@ -487,8 +487,14 @@ def main() -> int:
     idx_active = bool(idx_status.get('built') and not idx_status.get('stale'))
     allowed_talkers = None
     if vis_state.get('mode') != 'off':
-        all_names = rc.display_names(config)
-        allowed_talkers = {talker for talker in all_names
+        # Canonical talkers from the FTS session map (Name2Id) plus contact map;
+        # do not rely on the contact DB alone (it may be missing/undecryptable).
+        canonical = set(rc.display_names(config).keys())
+        try:
+            canonical |= set(rc.session_usernames(conn.cursor()).values())
+        except Exception:
+            pass
+        allowed_talkers = {talker for talker in canonical
                            if visibility_mod.is_visible(talker, vis_state)}
     idx_rows = msg_index.query(config, terms, since, until, limit, all_words=args.all,
                                sort_by=args.sort, allowed_talkers=allowed_talkers) if idx_active else []

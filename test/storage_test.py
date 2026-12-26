@@ -10,6 +10,7 @@ import pathlib
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 HERE = pathlib.Path(__file__).resolve().parent
 SCRIPTS = HERE.parent / 'scripts'
@@ -55,6 +56,12 @@ class DirSizeTest(unittest.TestCase):
 
 
 class CollectTest(unittest.TestCase):
+    def setUp(self):
+        # readVisibility 是本机配置；storage 的可见性过滤测试应固定为 off，避免受真实配置影响。
+        p = patch.object(st, 'load_config', return_value={})
+        p.start()
+        self.addCleanup(p.stop)
+
     def _tree(self, root: pathlib.Path):
         # 消息库
         _put(root / 'db_storage' / 'message' / 'message_0.db', 1000)
