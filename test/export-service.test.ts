@@ -1,10 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { exportService } from '../src/services/exportService.js'
 import { chatService } from '../src/services/chatService.js'
+import { configService } from '../src/services/configService.js'
 import type { Message } from '../src/types.js'
 
 test('JSON export reports count and writes the versioned contract', async () => {
@@ -240,5 +241,30 @@ test('A2: TXT/CSV/Excel/basic-HTML all return meta and keep readable rows on a d
   } finally {
     ;(chatService as any).getMessagesInRangeDetailed = original
     rmSync(out, { recursive: true, force: true })
+  }
+})
+
+test('readVisibility：隐藏会话或空白 talker 在 exportHtml / exportMarkdown / extractMedia 入口即被拒绝且不建输出目录', async (t) => {
+  const base = mkdtempSync(join(tmpdir(), 'weflow-export-vis-'))
+  const out = join(base, 'should-not-exist')
+  const origGet = configService.get.bind(configService)
+  t.mock.method(configService, 'get', (key: string) => (key === 'readVisibility' ? 'whitelist' : origGet(key as any)))
+  t.mock.method(configService, 'getWhitelistEntries', () => [{ wxid: 'wxid_visible', addedAt: 1 }])
+  t.mock.method(configService, 'getBlacklistEntries', () => [{ wxid: 'wxid_blocked', addedAt: 1 }])
+  try {
+    for (const [label, call] of [
+      ['html-blocked', () => exportService.exportHtml('wxid_blocked', out, 100, '', undefined, undefined, true)],
+      ['html-unlisted', () => exportService.exportHtml('wxid_other', out, 100, '', undefined, undefined, true)],
+      ['html-blank', () => exportService.exportHtml('   ', out, 100, '', undefined, undefined, true)],
+      ['markdown-blocked', () => exportService.exportMarkdown('wxid_blocked', out, 100, '', undefined, undefined, true)],
+      ['media-blocked', () => exportService.extractMedia('wxid_blocked', out, true)],
+    ] as Array<[string, () => Promise<any>]>) {
+      const r = await call()
+      assert.equal(r.success, false, label)
+      assert.equal(r.error, '未找到消息', label)
+    }
+    assert.equal(existsSync(out), false, '被隐藏的富导出不应创建输出目录')
+  } finally {
+    rmSync(base, { recursive: true, force: true })
   }
 })

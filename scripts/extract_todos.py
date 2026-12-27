@@ -25,6 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _cli import emit  # 方向 4：统一信封（排版与 ensure_ascii 保持原样）
 from _utils import load_config, decrypt_lock, call_deepseek, get_api_key
 from nt_common import decode_content, connect_readonly
+import visibility as visibility_mod  # noqa: E402
 
 TODOS_FILE = os.path.join(os.path.expanduser('~'), '.weflow-cli', 'todos.json')
 TZ = timezone(timedelta(hours=8))
@@ -72,15 +73,23 @@ def get_name_map(contact_db, contact_key, contact_salt):
     return name_map
 
 
-def collect_recent_messages(conn, start_ts, end_ts, name_map, limit_per_session=50):
-    """收集近期待办相关消息：扫描所有会话，过滤含承诺/任务关键词的消息。"""
+def collect_recent_messages(conn, start_ts, end_ts, name_map, limit_per_session=50, visibility_state=None):
+    """收集近期待办相关消息：扫描可见会话，过滤含承诺/任务关键词的消息。"""
     c = conn.cursor()
+    has_filter = bool(visibility_state and visibility_state.get('mode') != 'off')
     try:
         c.execute("SELECT user_name FROM Name2Id WHERE is_session = 1")
         sessions = [r[0] for r in c.fetchall()]
     except:
-        c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'Msg_%'")
-        sessions = [r[0].replace('Msg_', '') for r in c.fetchall()]
+        if has_filter:
+            # 开启可见性过滤时，无法反查规范会话 ID 的裸 Msg_ 表按 fail closed 跳过
+            sessions = []
+        else:
+            c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'Msg_%'")
+            sessions = [r[0].replace('Msg_', '') for r in c.fetchall()]
+
+    if has_filter:
+        sessions = [t for t in sessions if t and visibility_mod.is_visible(t, visibility_state)]
 
     # 关键词预筛选：承诺、任务、约定类词汇
     keywords = ['明天', '下次', '等会', '一会', '尽快', '稍后', '待会', '改天',
@@ -184,7 +193,8 @@ def extract_todos(api_key: str, days: int = 7):
     end_ts = int(now.timestamp())
 
     conn = open_db(nt_db, nt_key, nt_salt)
-    messages = collect_recent_messages(conn, start_ts, end_ts, name_map)
+    vis_state = visibility_mod.load_state(config)
+    messages = collect_recent_messages(conn, start_ts, end_ts, name_map, visibility_state=vis_state)
     conn.close()
 
     if not messages:

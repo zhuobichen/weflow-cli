@@ -14,6 +14,7 @@ import { parseLocalDateOrIso } from '../utils/dateRange.js'
 import { resolvePackageRoot } from '../utils/packageRoot.js'
 import { messageIdentity } from './syncService.js'
 import { buildReadMeta, type ReadMeta } from './readCoverage.js'
+import { isTalkerVisible } from './visibilityService.js'
 
 export type ExportContract = 'raw' | 'weflow-v1'
 export interface ExportResult {
@@ -497,6 +498,10 @@ export class ExportService {
   }
 
   async exportHtml(talker: string, outputDir: string, limit = 0, date = '', from?: number, to?: number, quiet = false, options: { fullImages?: boolean; format?: 'html' | 'md'; assetsOnly?: boolean } = {}): Promise<ExportResult> {
+    const cleanTalker = String(talker || '').trim()
+    if (!cleanTalker || !isTalkerVisible(cleanTalker)) {
+      return { success: false, error: '未找到消息' }
+    }
     const format = options.format ?? 'html'
     if (format === 'md' && (from !== undefined || to !== undefined)) {
       // 不静默降级成「导出全部」：范围是调用方明确要的，做不到就说出来。

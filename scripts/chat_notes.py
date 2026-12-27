@@ -47,6 +47,7 @@ from _utils import (CHAT_CARD_PREFIX, LinkNamer, SEPARATOR,  # noqa: E402
                     call_deepseek, decrypt_lock, get_api_key, line_concepts_path, load_config,
                     note_path as _shared_note_path, plain, write_with_frontmatter)
 from reply_debt import collect_conversations, format_line  # noqa: E402
+import visibility as visibility_mod  # noqa: E402
 import imported_chats  # noqa: E402  （`weflow-cli import qchat` 落下的会话，单一读者见那边的模块注释）
 
 import nt_decrypt  # noqa: E402

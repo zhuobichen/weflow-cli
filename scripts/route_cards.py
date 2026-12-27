@@ -176,7 +176,7 @@ def build_cards(config, progress=print):
     cards = []
     for sid, (n, lo, hi) in agg.items():
         username = names.get(sid, '')
-        if state.get('mode') != 'off' and username and not visibility_mod.is_visible(username, state):
+        if state.get('mode') != 'off' and (not username or not visibility_mod.is_visible(username, state)):
             continue
         cards.append({
             'id': sid,
