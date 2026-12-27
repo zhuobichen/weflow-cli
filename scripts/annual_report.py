@@ -277,6 +277,8 @@ def collect_chat_stats_multi(conns, year, name_map, self_id=None, *, tz=TZ,
 
     只统计能解出非空正文的消息（与旧口径一致）；role 由 Name2Id 的 self_id 判断。
     没有 self_id 时 sent/received 为 0、unknown_sender=total，不猜发送方。
+    被跳过的范围如实计数：unreadable_tables（会话表查询异常）、
+    empty_content_messages（正文解出为空）、skipped_shards（打开阶段失败，由调用方合并）。
     """
     if start_ts is None:
         start_ts = int(datetime(year, 1, 1, tzinfo=tz).timestamp())
@@ -310,6 +312,8 @@ def collect_chat_stats_multi(conns, year, name_map, self_id=None, *, tz=TZ,
              'months': [0] * 12, 'days': set()}
     month_contact = [Counter() for _ in range(12)]
     excluded_chats = []
+    unreadable_tables = 0
+    empty_content_messages = 0
     first_ts = None
     last_ts = None
     word_counts = Counter()
@@ -347,12 +351,14 @@ def collect_chat_stats_multi(conns, year, name_map, self_id=None, *, tz=TZ,
             c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'Msg_%'")
             sessions = [r[0] for r in c.fetchall()]
 
-        if not chat_filter:
-            sessions = sessions[:200]
         for talker in sessions:
             tbl = f"Msg_{hashlib.md5(talker.encode()).hexdigest()}" if not str(talker).startswith('Msg_') else talker
             name = name_map.get(talker, talker)
             if chat_filter and str(talker) != str(chat_filter) and str(name) != str(chat_filter):
+                continue
+            if not _is_chat_session(talker, name):
+                continue
+            if visibility_state is not None and not visibility_mod.is_visible(talker, visibility_state):
                 continue
             try:
                 c.execute(f'SELECT COUNT(*) FROM sqlite_master WHERE name="{tbl}"')
@@ -371,14 +377,13 @@ def collect_chat_stats_multi(conns, year, name_map, self_id=None, *, tz=TZ,
                         (start_ts, end_ts))
                     rows = [(ts, sid, 0, content) for ts, sid, content in c.fetchall()]
             except Exception:
+                # A table that cannot be queried is not "empty": count it so
+                # callers can tell partial coverage from a complete read.
+                unreadable_tables += 1
                 continue
 
             rows.sort(key=lambda r: int(r[0] or 0))
             is_group = '@chatroom' in str(talker)
-            if not _is_chat_session(talker, name):
-                continue
-            if visibility_state is not None and not visibility_mod.is_visible(talker, visibility_state):
-                continue
             if is_group and not chat_filter and ad_filter:
                 # 自动屏蔽广告群：群名命中广告词且内容促销占比高，或内容高度促销。
                 text_n = promo_n = 0
@@ -403,6 +408,7 @@ def collect_chat_stats_multi(conns, year, name_map, self_id=None, *, tz=TZ,
             for ts, sender_id, local_type, content in rows:
                 text = decode_content(content)
                 if not text:
+                    empty_content_messages += 1
                     continue
                 try:
                     ts = int(ts or 0)
@@ -687,6 +693,8 @@ def collect_chat_stats_multi(conns, year, name_map, self_id=None, *, tz=TZ,
         'word_cloud_engine': word_engine,
         'excluded_chats': excluded_chats,
         'skipped_shards': [],
+        'unreadable_tables': unreadable_tables,
+        'empty_content_messages': empty_content_messages,
     }
 
 def collect_chat_stats(conn, year, name_map, self_id=None):
@@ -1308,7 +1316,16 @@ def _extra_css():
 # ====== Main ======
 
 RICH_LAYOUT = Path(__file__).resolve().parent / 'data' / 'annual_report_rich.html'
-_REPORT_THEMES = ['warm-editorial', 'swiss-mono', 'linear-bento', 'precision-data', 'song-block', 'tanaka']
+# Keep the existing CSS-only names separate from the interactive editions.
+_RICH_PRESETS = {
+    'rich-letter': 'warm-editorial',
+    'rich-press': 'swiss-mono',
+    'rich-orbit': 'linear-bento',
+    'rich-atlas': 'precision-data',
+    'rich-ink': 'song-block',
+    'rich-pop': 'tanaka',
+}
+_REPORT_THEMES = list(_RICH_PRESETS.values())
 
 
 def parse_tz(value):
@@ -1488,8 +1505,8 @@ def apply_template(html: str, template: str, templates_dir: Path | None = None) 
     return html.replace('</head>', extra + '\n</head>', 1)
 
 
-def render_rich_html(stats, show_names=True):
-    """渲染完整版式（单文件：6 套设计工作台主题 + 隐私开关 + 故事 + 海报）。"""
+def render_rich_html(stats, show_names=True, initial_theme='warm-editorial'):
+    """渲染完整版式（单文件：6 套插画版式 + 隐私开关 + 故事 + 海报）。"""
     if not RICH_LAYOUT.is_file():
         raise ValueError('完整版式模板不存在: %s' % RICH_LAYOUT.name)
     template = RICH_LAYOUT.read_text(encoding='utf-8')
@@ -1500,6 +1517,7 @@ def render_rich_html(stats, show_names=True):
     payload['presentation'] = {
         'privacy_default': not show_names,
         'themes': list(_REPORT_THEMES),
+        'initial_theme': initial_theme,
     }
     raw = json.dumps(payload, ensure_ascii=False, allow_nan=False)
     # 以 JSON 规范化后的形态比对：直接扫描得到的榜单可能是 tuple，
@@ -1532,8 +1550,8 @@ def main():
     parser.add_argument('--skip-ai', action='store_true', help='跳过 AI 总结')
     parser.add_argument('--format', choices=['html', 'json'], default='html',
                         help='输出格式；json = 纯本地结构化统计（不写文件、不调用 AI）')
-    parser.add_argument('--template', default='classic',
-                        help='HTML 模板：classic/minimal/dark/warm-editorial/swiss-mono/linear-bento/precision-data/song-block/tanaka，或 rich（完整交互版式，6 主题）')
+    parser.add_argument('--template', default='rich',
+                        help='HTML 模板：默认 rich 交互年报（可用 rich-letter/rich-press/rich-orbit/rich-atlas/rich-ink/rich-pop 指定首屏）；旧 CSS 模板 classic/minimal/dark/warm-editorial/swiss-mono/linear-bento/precision-data/song-block/tanaka 仍可显式指定')
     parser.add_argument('--since', help='起始日期 YYYY-MM-DD（含当天；与 year 边界互斥）')
     parser.add_argument('--until', help='截止日期 YYYY-MM-DD（含当天）')
     parser.add_argument('--tz', help='时区偏移，如 +08:00 / -05:30 / Z（默认 +08:00）')
@@ -1573,13 +1591,16 @@ def main():
     except ValueError as exc:
         return fail(str(exc))
 
-    template_name = args.template or 'classic'
-    if args.format == 'html' and template_name != 'rich':
+    template_name = args.template or 'rich'
+    rich_theme = _RICH_PRESETS.get(template_name)
+    if template_name == 'rich':
+        rich_theme = _RICH_PRESETS['rich-letter']
+    if args.format == 'html' and rich_theme is None:
         try:
             apply_template('</head>', template_name)
         except ValueError as exc:
             return fail(str(exc))
-    if args.format == 'html' and template_name == 'rich' and not RICH_LAYOUT.is_file():
+    if args.format == 'html' and rich_theme and not RICH_LAYOUT.is_file():
         return fail('完整版式模板不存在')
 
     year = args.year
@@ -1650,6 +1671,8 @@ def main():
                     start_ts=start_ts, end_ts=end_ts, chat_filter=args.chat,
                     top=args.top, self_ids=self_ids, word_cloud=not args.no_word_cloud,
                     ad_filter=not args.no_ad_filter, visibility_state=visibility_state)
+                # The collector only sees open connections. Keep failures from the opener.
+                chat_stats['skipped_shards'] = stats.get('skipped_shards', []) + chat_stats.get('skipped_shards', [])
                 stats.update(chat_stats)
                 note(f'  ✓ 聊天数据: {chat_stats["total_msgs"]:,} 条消息')
                 if not args.chat:
@@ -1719,9 +1742,9 @@ def main():
             stats['editorial_summary'] = ai_summary
             note('  ✓ AI 总结生成完成')
 
-    if template_name == 'rich':
+    if rich_theme:
         try:
-            html = render_rich_html(stats, show_names=show_names)
+            html = render_rich_html(stats, show_names=show_names, initial_theme=rich_theme)
         except ValueError as exc:
             return fail(str(exc))
     else:

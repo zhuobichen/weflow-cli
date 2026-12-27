@@ -18,6 +18,16 @@ purpose** - a hand-written "latest is X" is exactly the claim that goes stale he
 
 All notable user-facing changes are recorded here. This project follows [Semantic Versioning](https://semver.org/).
 
+## 1.39.0
+
+> 验证过的微信：**4.2.1.11**（`WECHAT_VERIFIED`）。本版为交互年报与年报统计覆盖修复，主要使用合成数据验证，未增加新的客户端版本验证，沿用上一版基线。
+
+- **年度报告** 新增六套可直接指定的交互版式。使用 `--template rich` 打开「见字如面」，也可在报告中切换到「对话年鉴」「夜航电台」「时间图谱」「浮生小记」「快乐切片」。故事卡、海报和打印版同步更新。修复整卷打印时文章图表重名导致一张图表空白的问题。
+
+- **年报默认模板** 改为 `rich`（六套交互版式，首屏「见字如面」）；旧 `classic`/`minimal`/`dark`/`warm-editorial` 等九套 CSS 模板仍可显式 `--template <name>` 指定，不删代码。依赖“省略 `--template` 即 classic”的脚本请显式传 `--template classic`。
+
+- **年报统计** 修复账号年报按分片只统计前 200 个会话的问题。若部分分片未能打开，汇总可读消息后仍保留未读取提示。已有的统计 JSON 不会自动补齐，需重新统计。会话表查询失败与空正文/解码为空分别计入 `unreadable_tables` / `empty_content_messages`，非 0 时交互年报封面告警；`integrity.ok` 仍只代表已统计合计自洽。
+
 ## 1.38.1
 
 > 验证过的微信：**4.2.1.11**（`WECHAT_VERIFIED`）。本版为 1.38.0 的复查修复；不涉及新的微信版本验证，沿用上一版基线。

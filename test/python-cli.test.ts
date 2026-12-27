@@ -155,6 +155,13 @@ test('Report generators expose content-free previews and reject unconfirmed JSON
   assert.equal(previews[0].aiEnabled, false)
   assert.equal(previews[1].usesAi, true)
   assert.equal(previews[2].aiEnabled, false)
+  assert.equal(previews[2].template, 'rich', 'annual-report 默认模板应为 rich')
+
+  const classicPreview = spawnSync(process.execPath, [
+    '--import', 'tsx', entry, 'annual-report', '2026', '--skip-ai', '--dry-run', '--json', '--template', 'classic',
+  ], { cwd: process.cwd(), encoding: 'utf8' })
+  assert.equal(classicPreview.status, 0, classicPreview.stderr || classicPreview.stdout)
+  assert.equal(JSON.parse(classicPreview.stdout).template, 'classic', '显式 classic 仍可用')
 
   for (const command of ['report', 'review', 'annual-report']) {
     const result = spawnSync(process.execPath, ['--import', 'tsx', entry, command, '--json'], {

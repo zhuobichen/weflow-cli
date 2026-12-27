@@ -7258,3 +7258,43 @@ ad-hoc 重签；只在 4.2.1 + Ventura(x86_64) 验证过。
 **Alternatives.** ① 只在提示词里叮嘱模型「没找到别说没有」——模型组句路径仍可能越界，且无法离线断言；现改为 compose/verify 两层确定性守卫 + 越界断言检测。② 把 `no evidence` 一律降级成 `answered=false`——会让「已兑现」「被催过」这类有原话的事实被整段弃答（B3 明确要防止全部弃答）；现按「正向事实可引用、否定判断须有完整覆盖」区分。③ 日报只在 stderr 打一行警告——产物（README/JSON/助手/MCP）看不到，用户仍会当成完整日报；现进入结构化 `sourceStatus` 与正文。④ 删除/隐藏打不开的分片或失败来源——会改变分片数与「已验证」语义；现原位保留并报告缺口。
 
 **Consequences.** `ask` 返回新增 `coverage/shards/warnings/withheld/ambiguous`，引用新增 `talkerId/ts/identity` 及 `E{n}f`（后续原话）/`E{n}b`（另一事项原话）；`ask` 的否定句模板统一为「在完整读取的范围内没有找到…／未读部分…不能据此断言未完成或未兑现」；`get_messages`/`search_messages` 输出附覆盖说明；`sourceStatus`/README「来源状态」为新增字段，旧数据无此字段时下游静默不显示（不推断为完整）。评测集 `test/fixtures/ask_boundary/`（固定 12 例 + 长期 50 例）与 `test/ask_boundary_eval_test.py`、`test/ask-boundary.test.ts` 留存为回归门。未做：真实微信数据与真实模型组句路径未跑（仅本地假 composer/守卫回退）；日报 `browser-history`/`feed-memory` 内部吞异常时显示 `empty` 而非 `failed` 的问题已由 D-260 修复；`promises.classify` 的同一事项判据已由 D-260 统一（不传 `promise_text` 的兼容路径仍按旧行为）；A1 `chatService` 隐藏会话哨兵名在 `failure.detail` 的泄露由主线在 A 文件修复（本分支只钉住隐藏名字/正文不泄露 + `success/code` 同错），D-260 的 CLI 回归已钉住哨兵不泄露。D-250 的可见性口径不变，问答补上了隐藏会话源头过滤。
+
+## D-262 交互年报的六套插画版式（2026-12-27）
+
+**决定** 在原有 rich 交互年报中重排六套主题，用 `rich-*` 名字指定初始版式。此前同名 CSS 模板的渲染方式、默认的 `classic`、JSON 统计和姓名显示默认值保持不变。`presentation.initial_theme` 只注入 HTML。六套版式共用统计、遮罩、章节与打印逻辑，封面、故事和海报复用内联 Canvas 绘图，无外部插画、字体请求或新增运行时依赖。
+
+**【实测】** 合成样例通过 Python 初始版式与 Node 章节切换、姓名遮罩、空数据、分片告警、整卷打印及海报回归。整卷中的两张文章图表使用不同的画布 ID。**【未知】** 不同操作系统的字体回退和浏览器自定义纸张支持仍会影响排版，保留原 A4 回退。
+
+## D-263 年报会话枚举与分片提示（2026-12-27）
+
+**【实测】** 每个会话一条消息的合成分片中，单查第 201 个会话可见该消息，原账号年报返回 200 条且合计校验通过。另一个夹具模拟一个可读分片和一个打开失败的分片，统计结果中的空列表覆盖了打开阶段的失败记录。
+
+**决定** 移除前 200 个候选会话的切片，先执行会话类型、单会话范围与可见性筛选，再读取符合条件的记录。合并两阶段的 `skipped_shards`，合计校验仍只验证数字自洽。保留原有可见性、广告过滤和榜单数量限制。旧统计文件需重新生成。
+
+**【未知】** 大量会话在不同设备上的额外耗时仍待实测。分片打开失败信息无法反映所有表级查询或消息解码问题（D-264 已补 `unreadable_tables` / `empty_content_messages` 计数）。
+
+## D-264 年报覆盖计数：逐表查询异常与空内容不再静默（2026-12-27）
+
+**背景**：D-263 之后 `skipped_shards` 只覆盖分片打开失败；逐表查询异常、正文解出为空的消息会被静默跳过，`integrity.ok` 仍为 true，使用者无法区分「完整读取」与「有记录没计入」。
+
+**决定**：`collect_chat_stats_multi` 增加两个计数并随 JSON 输出、`--stats-json` 透传、交互年报展示：
+- `unreadable_tables`：会话表存在但查询异常（缺列/查询失败回退仍失败）的会话表数量；表不存在不计数（旧口径跳过）。
+- `empty_content_messages`：范围内 `decode_content` 解出空串而跳过的消息条数；`decode_content` 的坏 zstd 字节回退若解出非空仍计入，因此不能靠该计数判断语义正确。
+- 交互年报封面在任一计数非 0 时追加警告；海报底部状态改为「仅含部分可读记录」。旧统计 JSON 缺字段按 0 处理，不回溯补数。
+- `integrity.ok` 仍只校验已统计三项合计自洽，不升格为「覆盖完整」；`skipped_shards` 语义不变。
+
+**验证**：新增回归覆盖 201 会话 + 2 个打开失败 + `--chat`、`chat_filter` 不能绕过白/黑名单/空名单、坏表计 1 且空正文计 1、来源 JSON 缺字段按 0；封面告警与计数为 0 不加告警。维护者设备只读核对：当前年度范围内可统计会话记录全部解出非空文本，坏表/空正文均为 0；`--no-ad-filter` 总数与「计入 + 5 个广告群排除」精确相等；新旧版同条件耗时持平（当前账号会话数未触及旧每分片 200 上限，合成 201/1000 会话另行验证）。不记录具体账号统计。
+
+**未知**：真实数据尚未出现坏表/空正文，两个计数在真实损坏数据上的表现未实测；坏表只有数量没有表名/原因；`decode_content` 乱码仍按非空计入。
+
+## D-265 年报默认模板改为 rich（2026-12-27）
+
+**背景**：六套交互版式已是推荐入口；`classic` 是历史默认。维护者确认旧模板不再作为默认路径，但保留代码与显式入口以兼容既有脚本。
+
+**决定**：CLI（`bin/weflow-cli.ts`）与 `scripts/annual_report.py` 的 `--template` 默认值从 `classic` 改为 `rich`（首屏见字如面）；`rich-*` 指定首屏。旧九套 CSS 模板（`classic`/`minimal`/`dark`/`warm-editorial`/`swiss-mono`/`linear-bento`/`precision-data`/`song-block`/`tanaka`）保留文件与显式 `--template <name>` 行为，`apply_template` 仍只处理旧模板。`--dry-run --json` 的 `template` 字段随默认值显示 `rich`。
+
+**兼容性**：不传 `--template` 的调用从 classic 变为 rich 单文件 HTML；显式传 `--template classic` 的输出不变。属于用户可见的行为变更（按 SemVer 随 1.39.0 发布；CHANGELOG 1.39.0 已注明）；依赖隐式 classic 的自动化脚本需显式指定。
+
+**验证**：Python 无 `--template` 生成 rich（`initial_theme: warm-editorial`、含嵌入数据），显式 `--template classic` 仍走旧模板（不含 `weflow-report-data`、含真实联系人提示）；CLI `--dry-run --json` 默认 `template=rich`、显式 classic 为 `classic`；README 中英同步、ANNUAL_REPORT 默认/兼容说明更新；全量回归见交付记录。
+
+**未知**：旧模板仍在仓库中（未清理）；依赖默认 classic 的旧脚本在升级后会得到 rich，需用户按 CHANGELOG 指引改显式参数。

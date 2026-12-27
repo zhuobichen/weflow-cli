@@ -3,7 +3,7 @@
 `weflow-cli annual-report` 现在分两层：
 
 1. **统计层**：`annual_report.py --format json` 只产出可核对的统计（不写文件、不调用 AI、不生成 HTML）。
-2. **展示层**：`--template` 的 CSS 主题（`classic`/`minimal`/`dark` + 6 套设计工作台主题）或 `--template rich` 的完整交互版式。
+2. **展示层**：`--template` 默认 `rich`（完整交互版式，可在六套插画版式间切换）；旧 CSS 主题（`classic`/`minimal`/`dark` + 6 套设计工作台主题）仍可显式指定。
 
 ## 常用命令
 
@@ -16,7 +16,7 @@ weflow-cli annual-report 2026 --template rich --stats-json output/annual-report-
 
 可用选项：
 
-- `--template`：`classic`（默认）/`minimal`/`dark`/`warm-editorial`/`swiss-mono`/`linear-bento`/`precision-data`/`song-block`/`tanaka`，或 **`rich`**（单文件完整交互版式，内置 6 套设计工作台主题切换）。
+- `--template`：**`rich`（默认）**，单文件完整交互版式，可在六套插画版式之间切换；`rich-letter`/`rich-press`/`rich-orbit`/`rich-atlas`/`rich-ink`/`rich-pop` 指定首屏。旧的 `classic`/`minimal`/`dark`/`warm-editorial`/`swiss-mono`/`linear-bento`/`precision-data`/`song-block`/`tanaka` 仍可显式指定，不删代码；依赖“省略 `--template` 即 classic”的脚本请显式传 `--template classic`。
 - `--since YYYY-MM-DD` / `--until YYYY-MM-DD`：按日期区间统计（含当天）；不传时用整年。
 - `--tz +08:00`：统计边界与分桶时区（支持 `+HH:MM`、`-HH:MM`、`Z`；默认 `+08:00`）。
 - `--chat <username或显示名>`：只统计一个会话；单会话/区间报告建议用 `rich` 版式（不混入账号整体文章/收藏/朋友圈数据）。
@@ -45,7 +45,9 @@ weflow-cli annual-report 2026 --template rich --stats-json output/annual-report-
 - `integrity`：三项自检（`sent+received+unknown == total`、`sum(monthly_activity) == total`、`sum(daily) == total`）；报告顶部和 JSON 都会给出结果
 - 叙事辅助：`monthly_top_chats[]`（每月私聊前 3）、`first_message`/`last_message`、`calendar_days`、`avg_per_active_day`/`avg_per_calendar_day`/`active_ratio`、`emoji_total`
 - `scope`：年份/区间/时区/会话/榜单条数
+- 账号级年报按分片枚举候选会话，不再只取前 200 个。仍按可见性和广告过滤规则统计。会话较多时，首次统计可能耗时更长。`integrity.ok` 只表示已统计的合计相符，不能证明所有记录都已读到。升级后要补齐旧年报，请从原数据重新生成，重绘旧 JSON 无法补回遗漏数据。
 - `skipped_shards`：打不开的分片会如实提示，不把缺数据当成 0
+- `unreadable_tables` / `empty_content_messages`：会话表查询异常、正文解出为空而跳过的计数（旧统计 JSON 没有这两个字段时按 0）。非 0 时交互年报的封面会提示「仅含部分可读记录」；`integrity.ok` 仍只校验已统计合计自洽，不等于所有记录都已读到。`decode_content` 对损坏的 zstd 会回退成按字节解码，解出的乱码仍会按非空正文计入，因此这两个计数为 0 也不能证明每条内容都语义正确。
 
 ## 广告群自动过滤
 
@@ -64,8 +66,27 @@ weflow-cli annual-report 2026 --template rich --stats-json output/annual-report-
 
 ## 版式
 
-- **旧主题**：`classic`/`minimal`/`dark` + `warm-editorial`/`swiss-mono`/`linear-bento`/`precision-data`/`song-block`/`tanaka`（来自设计工作台）。HTML 无外部 CDN（图表为内联 Canvas JS），可离线打开。
-- **`rich`**：单文件**章节叙事**版式（Hash 路由；封面 / 年度肖像 / 年度节奏 / 聊天搭档 / 回复速度 / 表达方式 / 阅读与知识 / 更多维度 / 分享海报）。内置 6 套设计工作台主题切换、隐私开关、故事模式（键盘 ←/→/Esc）、365 天日历热力、12 个月主角卡墙、7×24 热力、回复分布、类型占比、扩展卡片、词云/年度注记位、9:16 / 3:4 海报 Canvas 导出。**打印 / 存 PDF（整卷）**：点击或浏览器 Ctrl+P 时临时把封面到“更多年度维度”的全部章节按顺序铺成连续卷轴（跳过仅含操作按钮的分享章），单张长页卷轴（按内容高度动态设置 @page；不支持时回退 A4 连续流）、不强制按章分页，打印结束后恢复当前章节。CSP 禁止外部资源。
+`--template rich` 默认打开「见字如面」。也可以指定下表中的名字。打开 HTML 后，顶部下拉框可切换版式，保留当前章节和姓名显示状态。切换在本页生效，重新打开文件时恢复命令行选定的版式。
+
+| 版式 | `--template` 参数 | 封面和阅读重点 |
+| --- | --- | --- |
+| 见字如面 | `rich-letter` | 暖色明信片，灯塔、海面和第一条消息的时间 |
+| 对话年鉴 | `rich-press` | 黑白红套印，大年份和消息最多的一天 |
+| 夜航电台 | `rich-orbit` | 星球与波形，午夜至早上六点前的消息占比 |
+| 时间图谱 | `rich-atlas` | 24 小时表盘，线长对应各小时消息量，黄色标记高峰 |
+| 浮生小记 | `rich-ink` | 竖排书名和远山，最长连续活跃天数 |
+| 快乐切片 | `rich-pop` | 几何拼贴和微信表情出现次数 |
+
+封面只使用已有统计。缺少对应数据时省略细节。六套版式共用内嵌绘图代码，支持故事卡片、两种比例的 PNG 海报和整卷打印。建议用新版浏览器打开。不同系统的中文字体会略有差异。
+
+在源码目录可用内置的合成统计预览，无需读取聊天记录。
+
+```bash
+node cli.cjs annual-report 2026 --template rich-ink --stats-json scripts/data/annual_report_sample.json --skip-ai --hide-names --yes --output output/ink.html
+```
+
+- **旧主题（显式指定）**：`classic`/`minimal`/`dark` + `warm-editorial`/`swiss-mono`/`linear-bento`/`precision-data`/`song-block`/`tanaka`（来自设计工作台）。HTML 无外部 CDN（图表为内联 Canvas JS），可离线打开。默认不再走这里，但参数与输出保持不变。
+- **`rich`**：单文件**章节叙事**版式（Hash 路由；封面 / 年度肖像 / 年度节奏 / 聊天搭档 / 回复速度 / 表达方式 / 阅读与知识 / 更多维度 / 分享海报）。内置六套插画版式、隐私开关、故事模式（键盘 ←/→/Esc）、365 天日历热力、12 个月主角卡墙、7×24 热力、回复分布、类型占比、扩展卡片、词云/年度注记位、9:16 / 3:4 海报 Canvas 导出。**打印 / 存 PDF（整卷）**：点击或浏览器 Ctrl+P 时临时把封面到“更多年度维度”的全部章节按顺序铺成连续卷轴（跳过仅含操作按钮的分享章），单张长页卷轴（按内容高度动态设置 @page；不支持时回退 A4 连续流）、不强制按章分页，打印结束后恢复当前章节。CSP 禁止外部资源。
 - 合成样例：`docs/showcase/annual-report-sample.html`（数据来自 `scripts/data/annual_report_sample.json`，**非真实统计**）。
 - 借鉴思路（**只借鉴信息架构/交互，不复用代码或资产**）：
   - wxkit：离线单文件、隐私开关、海报与校验、模板切换；
@@ -82,7 +103,7 @@ weflow-cli annual-report 2026 --template rich --stats-json output/annual-report-
 1. 先 `weflow-cli check --json` 确认环境；确认账号、年份/区间、时区、会话范围与保存路径。
 2. 跑 `weflow-cli annual-report <year> --report-format json --skip-ai`（或加 `--chat/--since/--until/--tz`）；核对 `integrity.ok`、`skipped_shards`、`total_msgs == sent+received+unknown_sender == sum(monthly_activity) == sum(daily)`。
 3. 只解析成功命令的 stdout；有分片缺口必须注明“仅覆盖可读消息”，不要补造零值。
-4. 用 `--template rich`（或显式 CSS 主题）生成 HTML；**默认显示真实姓名**；分享/截图前用 `--hide-names`（rich 里也可点隐私开关）。
+4. 直接运行即可生成默认 `rich` 交互年报（或显式 `--template rich-*` / 旧 CSS 主题）；**默认显示真实姓名**；分享/截图前用 `--hide-names`（rich 里也可点隐私开关）。
 5. 输出前核对文件存在、大小、隐私默认值；不要把本地路径/报告内容贴到公开处。
 6. 词云默认在本地自动生成（`--no-word-cloud` 可关闭）；不调用云端 AI；需要 AI 总结时必须显式 `--api-key`/`DEEPSEEK_API_KEY` 并自行确认数据出境。
 

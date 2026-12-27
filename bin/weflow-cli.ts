@@ -4541,7 +4541,7 @@ program
     .option('--share', '分享模式（紧凑卡片）')
     .option('--api-key <key>', 'DeepSeek API key')
     .option('--skip-ai', '跳过 AI 总结')
-    .option('--template <name>', 'HTML 主题模板（scripts/data/annual_templates/<name>.html），或 rich（完整交互版式，6 套设计工作台主题）', 'classic')
+    .option('--template <name>', 'HTML 主题模板：默认 rich 交互年报（可用 rich-letter/rich-press/rich-orbit/rich-atlas/rich-ink/rich-pop 指定首屏）；旧 CSS 模板 classic/minimal/dark/warm-editorial/swiss-mono/linear-bento/precision-data/song-block/tanaka 仍可显式指定', 'rich')
     .option('--report-format <format>', '报告格式：html（默认）| json（纯本地结构化统计，不写文件/不调用 AI）', 'html')
     .option('--output <file>', '输出文件')
     .option('--since <date>', '起始日期 YYYY-MM-DD（含当天）')
@@ -4561,7 +4561,7 @@ program
       const reportYear = parseCliInteger(year || String(new Date().getFullYear()), 'year', 1970, 2100, opts.json)
       const reportFormat = requireCliChoice(opts.reportFormat, ['html', 'json'], 'report-format', !!opts.json)
       const reportTop = parseCliInteger(opts.top || '15', 'top', 1, 50, !!opts.json)
-      if (!/^[A-Za-z0-9_-]+$/.test(String(opts.template || 'classic'))) {
+      if (!/^[A-Za-z0-9_-]+$/.test(String(opts.template || 'rich'))) {
         const msg = 'template 只能包含字母/数字/下划线/连字符'
         if (opts.json) console.log(JSON.stringify({ success: false, code: 'INVALID_ARGUMENT', field: 'template', error: msg }))
         else console.log(chalk.red(msg))
@@ -4576,7 +4576,7 @@ program
         shareMode: !!opts.share,
         aiEnabled: !opts.skipAi && !wantsJson,
         format: wantsJson ? 'json' : 'html',
-        template: opts.template || 'classic',
+        template: opts.template || 'rich',
         since: opts.since || null,
         until: opts.until || null,
         tz: opts.tz || '+08:00',

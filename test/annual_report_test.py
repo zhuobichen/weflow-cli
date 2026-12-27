@@ -60,6 +60,21 @@ def make_conn():
     return conn
 
 
+def make_many_sessions(count):
+    """One message per synthetic session, so the 201st table is the one old code dropped."""
+    conn = sqlite3.connect(':memory:')
+    conn.execute('CREATE TABLE Name2Id (user_name TEXT, is_session INTEGER)')
+    for i in range(count):
+        label = f'sample{i}'
+        conn.execute('INSERT INTO Name2Id VALUES (?, 1)', (label,))
+        table = 'Msg_' + hashlib.md5(label.encode()).hexdigest()
+        conn.execute(f'CREATE TABLE {table} (create_time INTEGER, real_sender_id INTEGER, '
+                     'local_type INTEGER, message_content TEXT)')
+        conn.execute(f'INSERT INTO {table} VALUES (?,?,?,?)', (ts(2026, 2, 1, 9) + i, 1, 1, '示例消息'))
+    conn.commit()
+    return conn
+
+
 class AnnualStatsTests(unittest.TestCase):
     def test_structured_stats(self):
         conn = make_conn()
@@ -220,6 +235,89 @@ class AnnualStatsTests(unittest.TestCase):
             self.assertEqual(res['with_media'], 1)
             self.assertEqual(res['with_link'], 1)
             self.assertEqual(res['months'].count(0), 10)
+
+    def test_chat_filter_cannot_bypass_visibility(self):
+        conn = make_many_sessions(201)
+        orig = ar.decode_content
+        ar.decode_content = lambda raw: raw
+        try:
+            def collect(**kw):
+                return ar.collect_chat_stats_multi([conn], 2026, {}, self_id=1, word_cloud=False, **kw)
+            wl_last = {'mode': 'whitelist', 'allowed': {'sample200'}, 'blocked': set()}
+            wl_first = {'mode': 'whitelist', 'allowed': {'sample0'}, 'blocked': set()}
+            blacklist = {'mode': 'blacklist', 'allowed': set(), 'blocked': {'sample200'}}
+            empty_wl = {'mode': 'whitelist', 'allowed': set(), 'blocked': set()}
+            off = {'mode': 'off', 'allowed': set(), 'blocked': set()}
+            self.assertEqual(collect(visibility_state=wl_last)['total_msgs'], 1)
+            self.assertEqual(collect(visibility_state=wl_last, chat_filter='sample200')['total_msgs'], 1)
+            # Asking for a hidden chat by name must not reveal its count.
+            self.assertEqual(collect(visibility_state=wl_last, chat_filter='sample0')['total_msgs'], 0)
+            self.assertEqual(collect(visibility_state=wl_first, chat_filter='sample200')['total_msgs'], 0)
+            self.assertEqual(collect(visibility_state=blacklist, chat_filter='sample200')['total_msgs'], 0)
+            self.assertEqual(collect(visibility_state=empty_wl)['total_msgs'], 0)
+            self.assertEqual(collect(visibility_state=off)['total_msgs'], 201)
+        finally:
+            ar.decode_content = orig
+            conn.close()
+
+    def test_table_errors_and_empty_content_are_counted_not_silent(self):
+        conn = sqlite3.connect(':memory:')
+        conn.execute('CREATE TABLE Name2Id (user_name TEXT, is_session INTEGER)')
+        for label in ('sample0', 'sample1', 'sample2', 'sample3'):
+            conn.execute('INSERT INTO Name2Id VALUES (?, 1)', (label,))
+        t0 = 'Msg_' + hashlib.md5(b'sample0').hexdigest()
+        t1 = 'Msg_' + hashlib.md5(b'sample1').hexdigest()
+        t2 = 'Msg_' + hashlib.md5(b'sample2').hexdigest()
+        t3 = 'Msg_' + hashlib.md5(b'sample3').hexdigest()
+        # sample0: one readable + one empty body (counted as empty, not as a message)
+        conn.execute(f'CREATE TABLE {t0} (create_time INTEGER, real_sender_id INTEGER, local_type INTEGER, message_content TEXT)')
+        conn.execute(f'INSERT INTO {t0} VALUES (?,?,?,?)', (ts(2026, 2, 1, 9), 1, 1, '示例消息'))
+        conn.execute(f'INSERT INTO {t0} VALUES (?,?,?,?)', (ts(2026, 2, 1, 10), 1, 1, ''))
+        conn.execute(f'CREATE TABLE {t1} (create_time INTEGER, real_sender_id INTEGER, local_type INTEGER, message_content TEXT)')
+        conn.execute(f'INSERT INTO {t1} VALUES (?,?,?,?)', (ts(2026, 2, 2, 9), 1, 1, '另一条'))
+        # sample2: queryable table but missing the expected columns -> query raises
+        conn.execute(f'CREATE TABLE {t2} (create_time INTEGER)')
+        conn.execute(f'INSERT INTO {t2} VALUES (?)', (ts(2026, 2, 3, 9),))
+        # sample3: no Msg_ table at all -> skipped without being called "unreadable"
+        conn.commit()
+        orig = ar.decode_content
+        ar.decode_content = lambda raw: raw
+        try:
+            stats = ar.collect_chat_stats_multi([conn], 2026, {}, self_id=1, word_cloud=False)
+            self.assertEqual(stats['total_msgs'], 2)
+            self.assertEqual(stats['empty_content_messages'], 1)
+            self.assertEqual(stats['unreadable_tables'], 1)
+            self.assertTrue(ar.compute_integrity(stats)['ok'])
+            only_bad = ar.collect_chat_stats_multi([conn], 2026, {}, self_id=1, word_cloud=False,
+                                                   chat_filter='sample2')
+            self.assertEqual(only_bad['total_msgs'], 0)
+            self.assertEqual(only_bad['unreadable_tables'], 1)
+        finally:
+            ar.decode_content = orig
+            conn.close()
+
+    def test_sessions_beyond_200_participate_but_still_obey_visibility(self):
+        with contextlib.closing(sqlite3.connect(':memory:')) as db, \
+                patch.object(ar, 'decode_content', side_effect=lambda raw: raw):
+            db.execute('CREATE TABLE Name2Id (user_name TEXT, is_session INTEGER)')
+            for i in range(201):
+                label = f'sample{i}'
+                db.execute('INSERT INTO Name2Id VALUES (?, 1)', (label,))
+                table = 'Msg_' + hashlib.md5(label.encode()).hexdigest()
+                db.execute(f'CREATE TABLE {table} (create_time INTEGER, real_sender_id INTEGER, '
+                           'local_type INTEGER, message_content TEXT)')
+                db.execute(f'INSERT INTO {table} VALUES (?,?,?,?)', (ts(2026, 2, 1, 9) + i, 1, 1, '示例消息'))
+
+            def collect(**kwargs):
+                return ar.collect_chat_stats_multi([db], 2026, {}, self_id=1, word_cloud=False, **kwargs)
+
+            self.assertEqual(collect(chat_filter='sample200')['total_msgs'], 1)
+            all_stats = collect()
+            self.assertEqual(all_stats['total_msgs'], 201)
+            self.assertTrue(ar.compute_integrity(all_stats)['ok'])
+            visible = collect(visibility_state={'mode': 'whitelist', 'allowed': {'sample200'}, 'blocked': set()})
+            self.assertEqual(visible['total_msgs'], 1)
+            self.assertEqual(visible['top_contacts'], [('sample200', 1)])
 
     def test_read_visibility_filters_chat_stats_before_counting(self):
         conn = make_conn()
@@ -434,6 +532,80 @@ class MainModeTests(unittest.TestCase):
                                         '--output', str(out)])
             self.assertEqual(code, 0, text)
             self.assertTrue(out.is_file())
+
+    def test_open_failures_survive_merge_with_readable_chat_stats(self):
+        for failures in ([], [{'name': 'synthetic.db', 'reason': 'OPEN_FAILED'}]):
+            with self.subTest(failures=failures), contextlib.closing(make_conn()) as db:
+                source = types.SimpleNamespace(connect_message_shards_detailed=lambda *_: ([('sample', db)], failures))
+                output = io.StringIO()
+                argv = ['annual_report.py', '2026', '--format', 'json', '--chat', '联系人A', '--no-word-cloud']
+                with patch.dict(sys.modules, {'nt_decrypt': source}), patch.object(sys, 'argv', argv), \
+                     patch.object(ar, 'load_config', return_value={'ntDbPath': 'synthetic'}), \
+                     patch.object(ar, 'get_name_map', return_value={'wxid_peer': '联系人A'}), \
+                     patch.object(ar, 'decode_content', side_effect=lambda raw: raw), \
+                     patch.object(ar, 'decrypt_lock', return_value=''), contextlib.redirect_stdout(output):
+                    self.assertEqual(ar.main(), 0)
+                result = json.loads(output.getvalue())
+                self.assertEqual(result['total_msgs'], 7)
+                self.assertEqual(result['skipped_shards'], failures)
+
+    def test_open_failures_survive_with_201_sessions(self):
+        failures = [{'name': 'a.db', 'reason': 'OPEN_FAILED'},
+                    {'name': 'b.db', 'reason': 'OPEN_FAILED'}]
+        for flags, expected in ((['--chat', 'sample200'], 1), ([], 201)):
+            with self.subTest(flags=flags), contextlib.closing(make_many_sessions(201)) as db:
+                source = types.SimpleNamespace(connect_message_shards_detailed=lambda *_: ([('sample', db)], failures))
+                output = io.StringIO()
+                argv = ['annual_report.py', '2026', '--format', 'json', '--no-word-cloud', *flags]
+                with patch.dict(sys.modules, {'nt_decrypt': source}), patch.object(sys, 'argv', argv),                      patch.object(ar, 'load_config', return_value={'ntDbPath': 'synthetic'}),                      patch.object(ar, 'get_name_map', return_value={}),                      patch.object(ar, 'decode_content', side_effect=lambda raw: raw),                      patch.object(ar, 'decrypt_lock', return_value=''), contextlib.redirect_stdout(output):
+                    self.assertEqual(ar.main(), 0)
+                result = json.loads(output.getvalue())
+                self.assertEqual(result['total_msgs'], expected)
+                self.assertEqual(result['skipped_shards'], failures)
+                self.assertTrue(result['integrity']['ok'])
+
+    def test_default_template_is_rich_and_classic_stays_explicit(self):
+        sample_path = SCRIPTS / 'data' / 'annual_report_sample.json'
+        with tempfile.TemporaryDirectory() as tmp:
+            default_out = Path(tmp) / 'default.html'
+            code, text = self._run(['2026', '--stats-json', str(sample_path), '--skip-ai',
+                                    '--output', str(default_out)])
+            self.assertEqual(code, 0, text)
+            page = default_out.read_text(encoding='utf-8')
+            self.assertIn('id="weflow-report-data"', page, '默认应生成 rich 交互年报')
+            self.assertIn('"initial_theme": "warm-editorial"', page)
+            self.assertIn('"privacy_default": false', page)
+            classic_out = Path(tmp) / 'classic.html'
+            code, text = self._run(['2026', '--stats-json', str(sample_path), '--template', 'classic',
+                                    '--skip-ai', '--output', str(classic_out)])
+            self.assertEqual(code, 0, text)
+            old_page = classic_out.read_text(encoding='utf-8')
+            self.assertNotIn('id="weflow-report-data"', old_page, '显式 classic 应仍走旧模板')
+            self.assertIn('<html', old_page)
+            self.assertIn('本报告含真实联系人/公众号名称', old_page)
+
+    def test_rich_presets_select_initial_theme_and_preserve_stats(self):
+        sample_path = SCRIPTS / 'data' / 'annual_report_sample.json'
+        sample = json.loads(sample_path.read_text(encoding='utf-8'))
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / 'edition.html'
+            for preset, theme in [('rich', 'warm-editorial'), ('rich-letter', 'warm-editorial'),
+                                  ('rich-press', 'swiss-mono'), ('rich-orbit', 'linear-bento'),
+                                  ('rich-atlas', 'precision-data'), ('rich-ink', 'song-block'),
+                                  ('rich-pop', 'tanaka')]:
+                with self.subTest(preset=preset):
+                    code, text = self._run(['2026', '--stats-json', str(sample_path), '--template', preset,
+                                            '--skip-ai', '--hide-names', '--output', str(out)])
+                    self.assertEqual(code, 0, text)
+                    page = out.read_text(encoding='utf-8')
+                    raw = page.split('id="weflow-report-data" type="application/json">')[1].split('</script>')[0]
+                    data = json.loads(raw)
+                    self.assertEqual(data['presentation']['initial_theme'], theme)
+                    self.assertTrue(data['presentation']['privacy_default'])
+                    self.assertEqual(data['daily'], sample['daily'])
+            code, text = self._run(['2026', '--template', 'rich-missing'])
+            self.assertEqual(code, 1, text)
+            self.assertEqual(json.loads(text.strip().splitlines()[-1])['code'], 'ANNUAL_REPORT_FAILED')
 
     def test_rich_render_stats_json_privacy_and_placeholder(self):
         sample_path = SCRIPTS / 'data' / 'annual_report_sample.json'
