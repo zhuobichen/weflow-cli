@@ -18,6 +18,15 @@ purpose** - a hand-written "latest is X" is exactly the claim that goes stale he
 
 All notable user-facing changes are recorded here. This project follows [Semantic Versioning](https://semver.org/).
 
+## 1.38.1
+
+> 验证过的微信：**4.2.1.11**（`WECHAT_VERIFIED`）。本版为 1.38.0 的复查修复；不涉及新的微信版本验证，沿用上一版基线。
+
+- **历史缺口的重放清除规则修正**：`sync --full` 现在能覆盖有日期的旧缺口（此前 `--since` 后的缺口用 `--full` 重放读齐 6 条仍显示未补齐）；同时全历史缺口不会因为第二次 `--full` 提前清空——即使窗口覆盖、剩余分片都干净，原先失败的分片若消失/改名/仍不可读，缺口继续保留（`shard-missing`）。有日期的重放不能替代全历史。四种组合（full/since × 恢复/消失）的 run、两种 `status` 与重复 `verify`（不改状态）都有回归。（D-261）
+- **全部读取失败不再推进同步成功时间**：读取层返回明确 failure（全部分片不可读/连接或查询失败）时，`sync run` 在计算覆盖、推进 `lastSuccessfulRun`、写检查点之前失败，返回 `code: SYNC_READ_FAILED` + 非零退出，保留原成功时间、进度与待补缺口，只记一条 failed 任务记录；`messages` 仍为 `READ_FAILED`。`unverified`（可读部分可用/后端无分片报告）不因此被当作失败。（D-261）
+- **健康跨页不再误报截断**：NT 把时间下界推入 SQL 后，501/1001 行的末页短页曾带上 `RANGE_TRUNCATED_EARLY`，导致 `messages --start` 误报 partial、按日期增量导出被拒、续传新增 500/501 条时卡死。现在后面的短页用一次受限的下一行探针确认：探针为空→真正耗尽；探到更旧行→仍标 `short-page`/截断（保留导出保护）；探针失败→保留 failure。同秒跨页、499/500/501/1000/1001 行与续传 499/500/501 均有回归。（D-261）
+- **失败路径的 `--json` 可被直接解析**：非 Windows 上 WCDB 原生服务缺失的平台提示改走 stderr，`messages` / `sync` 全部不可读时的 stdout 现在恰好是一份 JSON；失败路径测试改为直接 `JSON.parse` 整份 stdout（不再从第一个 `{` 截取）。（D-261）
+
 ## 1.38.0
 
 > 验证过的微信：**4.2.1.11**（`WECHAT_VERIFIED`）。本版新增 Windows 4.2 订阅号信息流的内存读取与本地留存（M-05）；不涉及新的微信版本验证，沿用上一版基线。

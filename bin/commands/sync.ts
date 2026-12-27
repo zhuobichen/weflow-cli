@@ -163,9 +163,19 @@ export function registerSyncCommands(program: Command): void {
             mayHaveMore: result.mayHaveMore,
             partial: result.partial,
             warnings: result.warnings,
+            ...(result.failure ? { failure: result.failure } : {}),
             jobId: result.jobId,
           }))
           if (!result.success) process.exit(1)
+          return
+        }
+        if (result.code === 'SYNC_READ_FAILED') {
+          console.error(chalk.red(`
+✗ 同步读取失败，本次未更新检查点与成功时间（${result.failure?.message || '读取失败'}）`))
+          if (result.failure?.next) console.error(chalk.yellow(`  下一步：${result.failure.next}`))
+          for (const warning of result.warnings) console.log(chalk.yellow(`  ⚠ ${warning}`))
+          console.log('')
+          process.exit(1)
           return
         }
         const mark = result.cumulativeCoverage === 'complete' ? '✓' : result.cumulativeCoverage === 'unverified' ? '!' : '✗'

@@ -198,3 +198,76 @@ test('A1/M1: a later page failure keeps earlier rows and never reports complete'
     ;(configService as any).get = origGet
   }
 })
+
+test('P1 #3: same-second rows across a page boundary stay complete; a genuine short page probe is conservative', async () => {
+  const { chatService } = await import('../src/services/chatService.js')
+  const { configService } = await import('../src/services/configService.js')
+  const origGet = (configService as any).get
+  const origRead = (chatService as any).getMessagesWithShards
+  ;(configService as any).get = (key: string) => key === 'readVisibility' ? 'off' : origGet(key)
+  const make = (n: number) => Array.from({ length: n }, (_, i) => ({
+    localId: i + 1, serverId: `s${i}`,
+    localType: 1,
+    // 499 and 500 share a second across the 500-row boundary; the rest differ.
+    createTime: 1_700_000_000 + (i >= 499 ? 500 : i),
+    isSend: 0, senderUsername: 'synthetic-sender', content: `m${i}`, rawContent: `m${i}`, parsedContent: `m${i}`,
+  }))
+  const shards = {
+    scanned: 1, opened: 1, failed: 0,
+    items: [{ name: 'message_0.db', opened: true, hasTalkerTable: true, rowsForTalker: 0, reason: null }],
+  }
+
+  try {
+    // Healthy 501 rows: page 2 is short; the one-row probe at 501 is empty -> exhausted.
+    const rows = make(501)
+    let sawProbe = false
+    ;(chatService as any).getMessagesWithShards = async (_talker: string, limit: number, offset: number) => {
+      if (limit === 1 && offset === 501) { sawProbe = true; return { messages: [], shards } }
+      return { messages: rows.slice(offset, offset + limit), shards }
+    }
+    const healthy = await chatService.getMessagesInRangeDetailed('wxid_synthetic', 2000, 1_699_999_999)
+    assert.equal(healthy.messages.length, 501)
+    assert.equal(sawProbe, true, 'later short page must be confirmed with one bounded probe')
+    assert.equal(healthy.truncatedEarly, false)
+    assert.equal(healthy.pagination?.mayHaveMore, false)
+    const sameSecond = healthy.messages.filter((m: any) => m.createTime === 1_700_000_500)
+    assert.equal(sameSecond.length, 2, 'same-second rows across the boundary are both kept')
+    assert.equal(buildReadMeta({ shards: healthy.shards, truncatedEarly: healthy.truncatedEarly }).coverage, 'complete')
+
+    // Genuine premature short page: page 2 returns just 1 row although row
+    // 501 exists; the probe finds it -> keep the warning/refusal.
+    const rowsExtra = make(502)
+    let shortExtra = false
+    ;(chatService as any).getMessagesWithShards = async (_talker: string, limit: number, offset: number) => {
+      if (limit === 500 && offset === 500) return { messages: rowsExtra.slice(500, 501), shards }
+      if (limit === 1 && offset === 501) {
+        shortExtra = true
+        return { messages: rowsExtra.slice(501, 502), shards }
+      }
+      return { messages: rowsExtra.slice(offset, offset + limit), shards }
+    }
+    const short = await chatService.getMessagesInRangeDetailed('wxid_synthetic', 2000, 1_699_999_999)
+    assert.equal(shortExtra, true)
+    assert.equal(short.messages.length, 501, 'probe row is not appended; the short page is flagged instead')
+    assert.equal(short.truncatedEarly, true)
+    assert.equal(short.pagination?.mayHaveMore, true)
+    assert.equal(buildReadMeta({ shards: short.shards, truncatedEarly: short.truncatedEarly }).coverage, 'partial')
+
+    // Probe read failure: carry the failure, never report complete.
+    ;(chatService as any).getMessagesWithShards = async (_talker: string, limit: number, offset: number) => {
+      if (limit === 1 && offset === 501) {
+        return { messages: [], failure: { code: 'query-failed', message: 'synthetic probe failure', next: 'check' } }
+      }
+      return { messages: rows.slice(offset, offset + limit), shards }
+    }
+    const failed = await chatService.getMessagesInRangeDetailed('wxid_synthetic', 2000, 1_699_999_999)
+    assert.equal(failed.messages.length, 501)
+    assert.ok(failed.failure, 'probe failure carried')
+    const meta = buildReadMeta({ shards: failed.shards, failure: !!failed.failure })
+    assert.equal(meta.coverage, 'partial')
+    assert.ok(meta.warnings.includes('READ_FAILED'))
+  } finally {
+    ;(chatService as any).getMessagesWithShards = origRead
+    ;(configService as any).get = origGet
+  }
+})

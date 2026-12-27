@@ -494,8 +494,40 @@ export class ChatService {
         break
       }
       if (page.messages.length < pageSize) {
-        stoppedBy = pages === 1 ? 'exhausted' : 'short-page'
-        truncatedEarly = stoppedBy === 'short-page' && !reachedFrom
+        if (pages === 1) {
+          // A short first page is unambiguous: nothing has shifted yet.
+          stoppedBy = 'exhausted'
+          reachedFrom = true
+          break
+        }
+        // A later short page: the lower bound may have been pushed into SQL
+        // (NT does), so every returned row is >= from and "oldest < from"
+        // can never fire - a healthy last page of 501/1001 rows used to look
+        // like early truncation. Confirm exhaustion with ONE bounded probe at
+        // the next offset when a lower bound is present:
+        //  - empty probe  -> genuinely exhausted (healthy 501 etc.);
+        //  - any row      -> older rows exist after a short page: real early
+        //                    truncation / paging shift (keep refusing exports);
+        //  - probe failure -> carry the failure; never claim complete.
+        if (from !== undefined) {
+          const probe = await this.getMessagesWithShards(target, 1, offset, from)
+          if (probe.failure) {
+            failure = probe.failure
+            break
+          }
+          if (probe.shards) reports.push(probe.shards)
+          if (probe.messages.length > 0) {
+            stoppedBy = 'short-page'
+            truncatedEarly = true
+            mayHaveMore = true
+            break
+          }
+          stoppedBy = 'exhausted'
+          reachedFrom = true
+          break
+        }
+        stoppedBy = 'short-page'
+        truncatedEarly = !reachedFrom
         break
       }
     }

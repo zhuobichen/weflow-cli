@@ -677,7 +677,10 @@ export class WcdbCore {
         if (process.platform === 'win32') {
           console.error('WCDB数据服务不存在:', dllPath)
         } else {
-          console.log(`（${process.platform} 上没有 WCDB 原生服务，读库走 Python + sqlcipher3；这条不影响文本导出）`)
+          // stderr, never stdout: `--json` callers parse stdout as one JSON
+          // document; a platform hint before `{` broke direct JSON.parse on
+          // Linux failure paths (PATCH-REVIEW P1 #4).
+          console.error(`（${process.platform} 上没有 WCDB 原生服务，读库走 Python + sqlcipher3；这条不影响文本导出）`)
         }
         this.writeLog(`[bootstrap] native wcdb unavailable (platform=${process.platform}) path=${dllPath}`, true)
         return false

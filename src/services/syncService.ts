@@ -7,9 +7,11 @@
 import type { Message } from '../types.js'
 import type { ShardReport } from '../core/ntCore.js'
 import { effectiveCoverage } from './readCoverage.js'
+import type { ReadFailure } from './readFailure.js'
 import {
   DEFAULT_OVERLAP_SECONDS,
   SYNC_SOURCE,
+  JOB_SCHEMA,
   emptySyncState,
   makeJobId,
   syncStateStore,
@@ -180,12 +182,24 @@ export function mergePendingCoverage(
   }
 
   if (!pending) return null
-  if (pending.from === null) {
-    return input.window.full ? null : pending
+  // One shared coverage rule for full and dated gaps:
+  //  - a --full request (window.from === null) covers any pending lower bound,
+  //    including a dated one;
+  //  - a dated request can only cover a dated pending lower bound it starts
+  //    at/before; it can never stand in for a full-history gap (from: null);
+  //  - a full-history gap (from: null) still needs the same failed-shard check
+  //    below: a vanished failed shard must not look "covered" just because the
+  //    second run was --full.
+  let coversLower: boolean
+  if (input.window.from === null) {
+    coversLower = true
+  } else if (pending.from === null) {
+    coversLower = false
+  } else {
+    coversLower = input.window.from <= pending.from
   }
-  const startsAtOrBefore = input.window.from !== null && input.window.from <= pending.from
   const reachesEnd = pending.to === null || input.window.to >= pending.to
-  if (!startsAtOrBefore || !reachesEnd) return pending
+  if (!coversLower || !reachesEnd) return pending
   // A replay only clears the gap if every shard that failed in the gap is
   // present AND opened cleanly now. A shard removed/renamed since then must
   // not turn "its rows were never read" into "everything is covered".
@@ -328,7 +342,7 @@ export interface SyncRunOptions extends WindowOptions {
     talker: string,
     limit: number,
     from: number | null
-  ) => Promise<{ messages: Message[]; shards?: ShardReport }>
+  ) => Promise<{ messages: Message[]; shards?: ShardReport; failure?: ReadFailure }>
   write?: boolean
   /** Defaults to the real store; tests pass one rooted in a temp directory. */
   store?: SyncStateStore
@@ -353,6 +367,8 @@ export interface SyncRunResult {
   warnings: string[]
   jobId: string | null
   state: SyncState | null
+  /** Preserved reader failure for an explicitly failed run (code SYNC_READ_FAILED). */
+  failure?: ReadFailure
 }
 
 /**
@@ -377,6 +393,64 @@ export async function runSync(talker: string, options: SyncRunOptions): Promise<
 
   const limit = options.limit ?? 0
   const read = await options.read(talker, limit, window.from)
+
+  // An explicit read failure (all shards unreadable / connection or query
+  // failure) is not "unverified data": do not derive coverage, advance
+  // lastSuccessfulRun, rewrite the checkpoint or touch the pending gap.
+  // Record a failed job attempt only; the prior state file stays untouched.
+  if (read.failure) {
+    const nowStamp = isoFromSeconds(options.now ?? Math.floor(Date.now() / 1000))
+    const priorPending = prior?.pendingCoverage ?? null
+    const failWarnings = ['read-failed']
+    if (priorPending) failWarnings.push('pending-coverage')
+    let jobId: string | null = null
+    if (options.write !== false) {
+      jobId = makeJobId()
+      const job: JobRecord = {
+        schema: JOB_SCHEMA,
+        jobId,
+        kind: 'sync.messages',
+        state: 'failed',
+        createdAt: nowStamp,
+        updatedAt: nowStamp,
+        window: { from: window.from, to: window.to },
+        progress: { completed: 0, total: 0 },
+        resumeable: false,
+        result: {
+          records: 0,
+          recordsDeduplicated: 0,
+          shardsFailed: read.shards?.failed ?? 0,
+          coverage: 'unverified',
+          failure: read.failure.code,
+        },
+        error: 'SYNC_READ_FAILED',
+      }
+      store.writeJob(job)
+    }
+    return {
+      success: false,
+      code: 'SYNC_READ_FAILED',
+      action: 'sync.messages',
+      scope,
+      window,
+      recordsRead: 0,
+      recordsDeduplicated: 0,
+      recordsReturned: 0,
+      ...(read.shards ? { shards: read.shards } : {}),
+      coverage: 'unverified',
+      cumulativeCoverage: prior
+        ? effectiveCoverage(prior.coverage, prior.pendingCoverage ?? null)
+        : 'unverified',
+      pendingCoverage: priorPending,
+      mayHaveMore: false,
+      partial: false,
+      warnings: failWarnings,
+      failure: read.failure,
+      jobId,
+      state: prior,
+    }
+  }
+
   const { unique, duplicateCount } = dedupeMessages(read.messages, source, talker)
 
   // The window is applied here as well as being pushed down, and this filter -

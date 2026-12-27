@@ -7212,6 +7212,22 @@ ad-hoc 重签；只在 4.2.1 + Ventura(x86_64) 验证过。
 **没做的**（有意留到下一阶段）：进展/决策的语义摘要（需要 AI 归纳）；定时自动扫描（交给 cron 即可）；
 人工标注的关联准确率/召回评测。建议里的 90%/85%/−50% 是目标不是实测，当前实测只有增量重复 0 与 ref/why 覆盖 100%。
 
+## D-261 第二轮复查修复：重放清除规则、全失败不推进同步、健康跨页探针、失败输出 JSON（2026-12-27）
+
+**背景**：1.38.0 复查（`PATCH-REVIEW.md`）发现四个问题：① `mergePendingCoverage` 的清除分支把全历史/日期范围与失败分片复核拆开——`--full` 不能清日期缺口，且全历史缺口在第二次 `--full` 时跳过失败分片复核被提前清空；② `runSync` 忽略读取层 `failure`，全部分片不可读时仍返回成功并推进 `lastSuccessfulRun`；③ NT 把 `from` 下界推入 SQL 后，健康 501/1001 行的短末页被误判为 `RANGE_TRUNCATED_EARLY`，`messages --start` 报 partial、按日期增量导出被拒、续传新增 500/501 条卡住；④ 非 Windows 上 WCDB 缺失提示写到 stdout，全部不可读时 `--json` 前多出一行，不能直接 `JSON.parse`。
+
+**决定**：
+- **清除规则统一**：`window.from === null`（`--full`）覆盖任何 pending 下界（含日期缺口）；有日期的请求只能覆盖不晚于它的日期下界，不能替代全历史；覆盖下界与结束时间后，仍必须通过 `failedShards` 复核（失败分片必须在本次报告中存在且 opened 且无 reason），任何一条缺失都保留 pending（`shard-missing`）。`verify` 只读、重复执行不改状态。
+- **显式读取失败前置**：`SyncRunOptions.read` 保留 `failure`；`runSync` 在任何覆盖计算/状态写入前处理 failure：`success:false`、`code:'SYNC_READ_FAILED'`、非零退出，原状态文件（`lastSuccessfulRun`/进度/`pendingCoverage`）不动，仅写一条 `state:'failed'` 的 job；`messages` 仍 `READ_FAILED`。`unverified`（可读部分可用、无分片报告后端、健康空集）不按失败处理；`partial` 仍 `SYNC_PARTIAL`。
+- **短末页探针**：`getMessagesInRangeDetailed` 遇到后面的短页且带 `from` 时，用 `getMessagesWithShards(target, 1, nextOffset, from)` 做一次受限探针：空→`exhausted`；有行→保持 `short-page`/`truncatedEarly`/`mayHaveMore`（不把真实提前截断判完整）；探针 failure→携带 failure 并按 partial。探针行不加入结果；跨页同秒按消息身份保留；`collectMessagesInRange` 旧接口不变。
+- **平台提示走 stderr**：`wcdbCore.initialize` 非 win32 的 WCDB 缺失提示改 `console.error`；`test/cli-read-failure.test.ts` 的失败路径改为直接 `JSON.parse` 整份 stdout，并加源码守卫。
+- **回归**：新增 `test/recheck-cli.test.ts`（四种重放组合 + 两种 status + verify 两次；全失败 sync；499/500/501/1000/1001；续传 499/500/501；失败 stdout 直接解析）；`test/read-coverage.test.ts` 加同秒跨页/探针成功/截断/失败对照；`test/sync-service`、`test/cli-read-failure` 同步更新。
+- **版本**：1.38.1（patch）；保留第一轮全部改进；未改 `WECHAT_VERIFIED`/Agent 行为（agentVersion 仍 1.3.0）。
+
+**理由**：覆盖清除必须先证明范围覆盖、再证明原失败分片确实重新读到，不能因「本次窗口干净」或「本次是 --full」跳过复核；读取失败不是未知数据，不能推进成功时间；健康末页与真实截断必须靠一次可承受的探针区分而不是删掉保护；`--json` 的 stdout 是一份文档，提示属于 stderr。
+
+**后果**：`SYNC_READ_FAILED` 新失败码；`--full` 可清日期缺口且全历史缺口仍受 failedShards 约束；501/1001 行范围读取/增量导出恢复完整，真实短页仍拒绝；Linux 失败路径 stdout 可直接解析。未做：真实客户端/真实旧归档/真实 RSS/模型验证；`jobId` 的 10 秒回绕排序问题（与本次无关，另行处理）；探针在实时写入下的并发语义仍按「保守标记截断」处理。
+
 ## D-260 B 组收尾：A 组验收补测、promises/leads 覆盖边界、日报来源失败与 rss-feeds 默认路径（2026-12-27）
 
 **背景**：A 组复审与行动单逐条对照后，仍有几处只在手工脚本/间接路径验证：`messages` 范围/分页/零命中/隐藏同形、导出各格式与批量警告、同步的显式更晚 `--since`/limit/同秒跨片/dry-run；B3 残留 `promises`/`leads` 无覆盖边界、`biz_daily --rss-feeds-file` 默认锚仓库 `output/`、浏览记录/信息流内部吞异常显示 `empty`。
@@ -7222,9 +7238,11 @@ ad-hoc 重签；只在 4.2.1 + Ventura(x86_64) 验证过。
 - 日报：`resolve_rss_feeds_file()` 默认 `output_root()/rss-feeds.json`（自定义 `WEFLOW_OUTPUT_DIR` 不再误读仓库 output；显式相对路径仍锚仓库根、绝对路径原样）；`browser_history_articles`/`feed_memory_articles` 真正读取失败时抛给 `biz_daily`，来源记 `failed`（`BROWSER_HISTORY_READ_FAILED`/`FEED_MEMORY_READ_FAILED`），目录不存在/无数据仍为 `empty`；浏览历史库异常时确保关闭连接。
 - 文档：A 组验收补测与 D-260；`ASK_EVIDENCE_MAP`/D-259 的「未做」清单同步（promises/leads 边界、browser/feed 失败、rss-feeds 默认已修）；ARCHITECTURE 测试计数 350（190 TS/160 Python）。
 
+**后续（2026-12-27，随 1.38.0 发布后补）**：新增 `test/mcp-promises-leads.test.ts`（真起 MCP stdio，验证 `wechat.promises`/`wechat.leads` 返回 `coverage`/`note`）与 `test/daily_source_failure_test.py` 的离线 E2E（`--browser-history` 遇到坏 History 时 `sourceStatus` 记 `failed`、成功来源文章保留、README 写失败）；`docs/MCP.md` 补覆盖说明。均为测试/文档，不改运行时行为，不需要新版本。
+
 **理由**：行动单的价值在可回归的断言与明确边界，不在一次性手工通过；零条/未读数据不能支撑否定结论，这是 B3 的验收核心；默认路径应跟随用户配置的输出根。
 
-**后果**：新增 5 个测试文件与 1 个 TS CLI 回归；promises/leads JSON 增加 `coverage`/`note`（旧字段不变，旧读者可忽略）；`--rss-feeds-file` 默认解析变化只影响自定义 `WEFLOW_OUTPUT_DIR` 且未显式传参的用户（现在读自己的输出根；旧位置仍可用显式相对路径复现）；日报来源失败状态更准确（不再把读失败算未更新）。未做：真实微信/真实旧归档/真实 RSS/真实模型；`browser-history`/`feed-memory` 仅单元验证失败传播，未跑真实客户端；`promises` 的旧 `classify` 在不传 `promise_text` 的调用方（兼容路径）仍按旧口径。
+**后果**：新增 6 个测试文件（含 `read-coverage-cli` 全链路、MCP promises/leads 协议级、日报浏览历史失败 E2E）与 1 个 TS CLI 回归；promises/leads JSON 增加 `coverage`/`note`（旧字段不变，旧读者可忽略）；`--rss-feeds-file` 默认解析变化只影响自定义 `WEFLOW_OUTPUT_DIR` 且未显式传参的用户（现在读自己的输出根；旧位置仍可用显式相对路径复现）；日报来源失败状态更准确（不再把读失败算未更新）。未做：真实微信/真实旧归档/真实 RSS/真实模型；`browser-history`/`feed-memory` 仅单元验证失败传播，未跑真实客户端；`promises` 的旧 `classify` 在不传 `promise_text` 的调用方（兼容路径）仍按旧口径。
 
 ## D-259 问答与日报在缺数据时说清边界（B3，2026-12-26）
 

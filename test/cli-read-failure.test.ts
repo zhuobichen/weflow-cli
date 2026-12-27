@@ -87,9 +87,14 @@ test('sessions：已初始化但读不出来时，JSON 是 success:false 且带�
   if (!home) return t.skip('本机没有可用的 sqlcipher3，跳过需要真实加密库的用例')
 
   const r = runCli(['sessions', '--json'], home)
-  const start = r.stdout.indexOf('{')
-  assert.ok(start >= 0, `没有输出 JSON：${r.stdout}${r.stderr}`)
-  const json = JSON.parse(r.stdout.slice(start))
+  // PATCH-REVIEW P1 #4: failure stdout must be exactly one JSON document;
+  // a platform hint printed before `{` used to force slice-from-brace parsing.
+  let json: any
+  try {
+    json = JSON.parse(r.stdout.trim())
+  } catch (e) {
+    assert.fail(`stdout 不是可直接解析的整份 JSON：${String(r.stdout).slice(0, 300)} / ${String(r.stderr).slice(0, 200)}`)
+  }
 
   assert.equal(json.success, false, `读失败不能报 success:true（实际：${r.stdout.slice(0, 300)}）`)
   assert.equal(json.code, 'READ_FAILED')
@@ -113,10 +118,25 @@ test('messages：读不出来时同样带 failure，而不是「未找到消息�
   const home = brokenHome()
   if (!home) return t.skip('本机没有可用的 sqlcipher3')
   const r = runCli(['messages', 'wxid_demo', '--json'], home)
-  const start = r.stdout.indexOf('{')
-  assert.ok(start >= 0, `没有输出 JSON：${r.stdout}${r.stderr}`)
-  const json = JSON.parse(r.stdout.slice(start))
+  // Direct parse of the whole stdout: failure output must not be preceded by
+  // a platform hint / stray prose (PATCH-REVIEW P1 #4).
+  let json: any
+  try {
+    json = JSON.parse(r.stdout.trim())
+  } catch (e) {
+    assert.fail(`stdout 不是可直接解析的整份 JSON：${String(r.stdout).slice(0, 300)} / ${String(r.stderr).slice(0, 200)}`)
+  }
+  assert.notEqual(r.status, 0, '读失败必须有非 0 退出码')
   assert.equal(json.success, false)
   assert.equal(json.code, 'READ_FAILED')
   assert.ok(json.failure?.message)
+})
+
+
+test('P1 #4：非 win32 的 WCDB 平台提示走 stderr，不能污染 --json 的 stdout', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const src = readFileSync(join(process.cwd(), 'src', 'core', 'wcdbCore.ts'), 'utf8')
+  assert.match(src, /console\.error\(`（\$\{process\.platform\} 上没有 WCDB/, '平台提示必须用 console.error')
+  assert.ok(!/console\.log\(`（\$\{process\.platform\} 上没有 WCDB/.test(src), '不能用 console.log 写 stdout')
 })

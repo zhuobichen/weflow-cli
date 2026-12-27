@@ -114,12 +114,21 @@ CLI 无法知道那个分片里有没有本会话的消息。如实标成 `unver
 
 - 本次 `coverage` 不是 `complete` 时记录/合并缺口：`from` 是本次窗口下界（`--full` 记 `null`，表示全历史未知，只有 `--full` 的完整重读能清）；`to` 是窗口上界；`reasons` 只放聚合码（`shard-unverified`/`shard-read-failed`/`limit-reached`/`shard-report-unavailable`/`legacy-checkpoint`），不放分片名/路径/异常/正文。
 - 多个缺口保守合并：最早 `from`（`null` 优先）、最晚 `to`、最差 `coverage`（`partial` 优先）、原因并集。
-- 默认续跑窗口是 `newest - overlap`，晚于旧缺口起点时**不会**清除 pending；`--since` 早于或等于 `pending.from` 且 `to` 覆盖 pending 上界、且本次 `complete`，才清除。`--full` 的 `complete` 可清除任何 pending。
+- 清除条件统一为：**范围覆盖**（`--full`，即 `window.from === null`，覆盖任意 pending 下界，包括日期缺口；有日期的请求只能覆盖不晚于它的日期下界，不能替代全历史）+ **到达结束时间** + **`failedShards` 都在本次报告里存在且打开干净**。全历史缺口在第二次 `--full` 时同样要过 `failedShards` 复核，不会因本次是 `--full` 提前清空；任何失败分片消失/改名/仍不可读都保留 pending（`shard-missing`）。默认续跑仍是 `newest - overlap`，不会清除旧缺口。
 - `status --json` 的 `scopes[].coverage` 是**累计值**（pending 存在时 `unverified`/`partial`），`lastRunCoverage` 才是本次结果；`pendingCoverage` 原样给出。`status <会话> --json` 的 `state` 同含该字段。
 - `verify` 增加 `pending-coverage` 检查：pending 存在时 `success:false`、退出码 1；核验不会清除 pending，也不会替代重读。
 - 读旧 v1 检查点（无 `pendingCoverage` 字段）时，把其已记录的 `coveredFrom..coveredTo` 视为 `legacy-checkpoint` 待核对（`unverified`），不追溯为完整历史；重放该范围即可清除，不强制全量重建。新写入的文件总是带该字段（`null` 或对象），不会被误判为旧文件。
 
 `partial` 仍会令本次运行 `success:false`、`code:SYNC_PARTIAL`；`unverified` 的本次运行可 `success:true`（可读部分可用），但 `cumulativeCoverage`/`status.coverage` 保持未确认，不能由本次 `success` 推导历史完整。
+
+### 显式读取失败：`SYNC_READ_FAILED`
+
+`unverified` 不是失败（可读部分可用 / 后端无分片报告 / 健康空集），但读取层返回明确 `failure`（全部分片不可读、连接或查询失败）时，本次不是可用的「未知数据」：
+
+- 在任何覆盖计算、`lastSuccessfulRun` 推进与状态写入**之前**失败：`success:false`、`code:'SYNC_READ_FAILED'`、退出码 1，结果带读取层 `failure`；
+- 原状态文件（`lastSuccessfulRun`、进度、`pendingCoverage`）保持字节不变；不写检查点；只追加一条 `state:'failed'`、`error:'SYNC_READ_FAILED'` 的 job 记录（`write:false` 不写）；
+- `sync run --json` 仍是一份可直接 `JSON.parse` 的文档（平台提示走 stderr）；
+- `partial`（已读部分可用但有分片读失败/limit）仍按 `SYNC_PARTIAL` 处理，不混用。
 
 ### 时间窗下推：是优化，不是正确性来源
 
@@ -180,7 +189,7 @@ talker|l:<localId>|t:<createTime>     否则
 本轮只实现 `running | completed | partial | failed`，其余是预留（不实现的不写进状态机文档当既有能力）。
 
 `partial` 是本项目新增的一档，**不算成功**。`error` 只放既有的大写错误码
-（`NOT_INITIALIZED`、`CONFIRMATION_REQUIRED`、`INVALID_ARGUMENT`、`SYNC_PARTIAL`、
+（`NOT_INITIALIZED`、`CONFIRMATION_REQUIRED`、`INVALID_ARGUMENT`、`SYNC_PARTIAL`、`SYNC_READ_FAILED`、
 `DATABASE_CONNECTION_FAILED` 等），不写中文长句供机器解析。
 
 **幂等**：同一范围重复提交应返回已有任务或明确新建，不得静默重复写入。本轮用

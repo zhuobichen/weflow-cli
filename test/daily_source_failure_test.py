@@ -64,3 +64,54 @@ class SourceFailureTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class DailySourceFailureE2ETest(unittest.TestCase):
+    """离线跑一次 biz_daily：浏览历史库坏了，来源记 failed；成功来源文章保留。"""
+
+    def test_browser_history_failure_is_reported_as_failed_source_not_empty(self):
+        import json
+        import subprocess
+
+        repo = SCRIPTS.parent
+        runner = repo / 'test' / 'fixtures' / 'ask_boundary' / 'run_daily_offline.py'
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            home = base / 'home'
+            out = base / 'out'
+            appdata = base / 'appdata'
+            home.mkdir()
+            prof = appdata / 'Tencent' / 'xwechat' / 'radium' / 'web' / 'profiles' / 'Default'
+            prof.mkdir(parents=True)
+            (prof / 'History').write_bytes(b'not a sqlite database')  # 真正的读取失败
+            articles = base / 'articles.json'
+            articles.write_text(json.dumps({'articles': [{
+                'title': '成功来源文章', 'date': '2026-12-26',
+                'account_name': '测试号', 'time': '09:10', 'summary': '摘要',
+            }]}, ensure_ascii=False), encoding='utf-8')
+            env = {k: v for k, v in os.environ.items() if not k.upper().startswith('WEFLOW')}
+            env.update({
+                'HOME': str(home), 'USERPROFILE': str(home), 'TEMP': tmp, 'TMP': tmp,
+                'APPDATA': str(appdata), 'WEFLOW_OUTPUT_DIR': str(out), 'PYTHONUTF8': '1',
+                'PATH': str(Path(sys.executable).parent) + os.pathsep + env.get('PATH', ''),
+            })
+            proc = subprocess.run([
+                sys.executable, str(runner), '--date', '2026-12-26', '--no-ai',
+                '--browser-history', '--articles-json', str(articles),
+            ], cwd=str(repo), env=env, capture_output=True, text=True, encoding='utf-8',
+                errors='replace', timeout=180)
+            self.assertEqual(proc.returncode, 0, (proc.stderr or proc.stdout)[-400:])
+            day = out / 'biz-daily' / '2026-12-26'
+            payload = json.loads((day / '.articles.json').read_text(encoding='utf-8'))
+            status = payload.get('sourceStatus') or {}
+            sources = {s.get('name'): s for s in status.get('sources') or []}
+            self.assertIn('browser-history', sources)
+            self.assertEqual(sources['browser-history']['state'], 'failed',
+                             'corrupt History is a failed source, not empty/未更新')
+            self.assertEqual(sources['browser-history']['error'], 'BROWSER_HISTORY_READ_FAILED')
+            self.assertEqual((status.get('summary') or {}).get('failed'), 1)
+            titles = [a.get('title') for a in payload.get('articles') or []]
+            self.assertIn('成功来源文章', titles, 'successful source articles are kept')
+            readme = (day / 'README.md').read_text(encoding='utf-8')
+            self.assertIn('失败', readme)
+            self.assertIn('成功来源文章', readme)

@@ -103,6 +103,7 @@ by this switch. The mapping is implemented in `mcp-server/toolNaming.ts` and pin
 - **Prompts** (templates only; they do not call tools): `daily_brief`, `chat_brief`, `concept_lesson`,
   `who_owes_reply`.
 - **Tool output redaction**: `wechat.storage_overview` strips `accountDir` and raw `wxid` values; `wechat.bonds` / `promises` / `leads` redact wxid-like strings to `[redacted]` in their JSON output.
+- **Coverage on hand-written rule tools**: `wechat.promises` / `wechat.leads` return the script JSON as-is, including `coverage {coverage, shards, warnings}` and a boundary `note` when coverage is incomplete or the range has zero hits. A zero-hit rule list means "not found in the readable range", not proof that no promise/lead exists; hidden talkers are skipped at the source and do not reveal a count.
 - **Tool annotations** (MCP hints): every tool carries `readOnlyHint`, `destructiveHint`,
   `idempotentHint` and `openWorldHint`. Local reads are `openWorldHint: false`; tools that send user
   text to cloud models (`who_owes_reply`, `search_chats`, `search_semantic`, `draft_reply`) are

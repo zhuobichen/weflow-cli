@@ -35,7 +35,9 @@
   「就绪 → 最小读取 → 完整/缺片回执」三步示例（`meta.coverage`/`warnings`、`EXPORT_COVERAGE_INCOMPLETE`）。
   绝对耗时只作本机记录、不进共享 CI；详见 D-257。
 
-- **行动单 A/B 收尾（D-260，2026-12-27）**：A 组验收补测落成仓库回归（`test/read-coverage-cli.test.ts`、`export_shard_report_test.py` 等），`messages` 范围/分页/零命中/隐藏同形、全部导出格式与 `export-batch` 的 `meta`/警告、无分片后端增量、显式更晚 `--since`/limit/同秒跨片/dry-run 均已钉住；B3 残留的 `promises`/`leads` 覆盖与零条边界（含手写 MCP 返回）、`--rss-feeds-file` 默认输出根、浏览记录/信息流失败计入 `failed` 已修并有测试。实测最终：TS 全量、Python 全量、固定 12/50 例离线评测、Q1–Q3 外部脚本通过。未做：真实微信/真实旧归档/真实 RSS/真实模型与 Linux/macOS 实机；`promises.classify` 的同一事项判据已统一（不传 `promise_text` 的兼容路径仍按旧行为）。
+- **行动单 A/B 收尾（D-260，2026-12-27）**：A 组验收补测落成仓库回归（`test/read-coverage-cli.test.ts`、`export_shard_report_test.py` 等），`messages` 范围/分页/零命中/隐藏同形、全部导出格式与 `export-batch` 的 `meta`/警告、无分片后端增量、显式更晚 `--since`/limit/同秒跨片/dry-run 均已钉住；B3 残留的 `promises`/`leads` 覆盖与零条边界（含手写 MCP 返回）、`--rss-feeds-file` 默认输出根、浏览记录/信息流失败计入 `failed` 已修并有测试。实测最终：TS 全量、Python 全量、固定 12/50 例离线评测、Q1–Q3 外部脚本通过；1.38.0 发布后补 MCP promises/leads 协议级用例与浏览历史失败 E2E（测试/文档，不改运行时）。未做：真实微信/真实旧归档/真实 RSS/真实模型与 Linux/macOS 实机；`promises.classify` 的同一事项判据已统一（不传 `promise_text` 的兼容路径仍按旧行为）。
+
+- **第二轮复查修复（D-261，2026-12-27，1.38.1）**：① `sync` 重放清除规则统一：`--full` 可清日期缺口、全历史缺口仍需 `failedShards` 复核（消失/不可读分片保留 `shard-missing`），四种组合 run/两种 status/重复 verify 有 CLI 回归；② 全部读取失败时 `sync` 返回 `SYNC_READ_FAILED` + 非零退出，不推进成功时间、不改检查点/待补缺口，只记 failed job；③ NT 短末页用一次受限探针区分真正耗尽与提前截断，修复 501/1001 行误报 `RANGE_TRUNCATED_EARLY`、增量导出被拒与续传 500/501 卡住（同秒跨页/探针失败对照已加）；④ 非 Windows WCDB 缺失提示改走 stderr，`messages`/`sync` 失败 stdout 可直接 `JSON.parse`。`test/recheck-cli.test.ts` 钉住两轮复查场景；两轮外部验收脚本与全量测试通过。
 
 ## Purpose
 
