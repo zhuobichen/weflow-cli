@@ -32,6 +32,7 @@ except ImportError:
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from nt_common import (discover_message_shards, derive_database_key,
                        table_columns, MESSAGE_ANCHOR_COLUMNS, connect_readonly)
+import visibility as visibility_mod  # noqa: E402
 
 PAGE_SIZE = 4096
 MSG_TYPES = {
@@ -2961,6 +2962,13 @@ def main():
     parser.add_argument('--contact-key', default=os.environ.get('WEFLOW_CONTACT_KEY', ''), help='Contact database key hex')
     parser.add_argument('--contact-salt', default=os.environ.get('WEFLOW_CONTACT_SALT', ''), help='Contact database salt hex')
     args = parser.parse_args()
+
+    talker = str(args.talker or '').strip()
+    args.talker = talker
+    vis_state = visibility_mod.load_state()
+    if not talker or not visibility_mod.is_visible(talker, vis_state):
+        print("No messages found!")
+        sys.exit(1)
 
     os.makedirs(args.out, exist_ok=True)
 

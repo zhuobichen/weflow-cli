@@ -37,6 +37,7 @@ sys.path.insert(0, SCRIPT_DIR)
 
 import _utils                      # noqa: E402
 import export_chat_html as E       # noqa: E402
+import visibility as visibility_mod  # noqa: E402
 from _cli import emit  # 方向 4：统一信封（排版与 ensure_ascii 保持原样）
 
 # 取到的图放在仓库的 output/.cache 下（与抓取缓存同一层），键是 (talker, local_id)。
@@ -230,6 +231,11 @@ def main():
     parser.add_argument('--json', action='store_true', help='输出 JSON（本脚本只输出 JSON）')
     args = parser.parse_args()
 
+    talker = str(args.talker or '').strip()
+    if not talker:
+        return _fail('--talker 不能为空')
+    args.talker = talker
+
     raw_file_id = str(args.file_id or '').strip()
     has_local = args.local_id is not None
     has_file = bool(raw_file_id)
@@ -238,6 +244,11 @@ def main():
     file_id = _normalize_file_id(raw_file_id) if has_file else ''
     if has_file and not file_id:
         return _fail('--file-id 必须是 32 位十六进制（可带 .dat / _t.dat 后缀）')
+
+    config = _utils.load_config()
+    vis_state = visibility_mod.load_state(config)
+    if not visibility_mod.is_visible(talker, vis_state):
+        return _ok({'reason': '本机没有这张图的副本'})
 
     verify = bool(args.verify) and has_file
     cache_key = args.local_id if has_local else 'file_%s' % file_id
@@ -249,7 +260,6 @@ def main():
             emit(cached)
             return 0
 
-    config = _utils.load_config()
     db_path = config.get('ntDbPath') or ''
     if not db_path or not os.path.exists(db_path):
         return _fail('配置里没有可用的 ntDbPath')

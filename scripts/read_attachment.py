@@ -29,6 +29,7 @@ import export_chat_html as E       # noqa: E402
 import wechat_voice as WV          # noqa: E402
 import media_index as MI           # noqa: E402
 import read_image as RI            # noqa: E402
+import visibility as visibility_mod  # noqa: E402
 from _cli import emit              # noqa: E402
 
 MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024
@@ -196,6 +197,11 @@ def main():
     parser.add_argument('--json', action='store_true', help='输出 JSON（本脚本只输出 JSON）')
     args = parser.parse_args()
 
+    talker = str(args.talker or '').strip()
+    if not talker:
+        return _fail('--talker 不能为空', 'INVALID_ARGUMENT')
+    args.talker = talker
+
     raw_file_id = str(args.file_id or '').strip()
     has_local = args.local_id is not None
     has_file = bool(raw_file_id)
@@ -206,6 +212,9 @@ def main():
         return _fail('--file-id 必须是 32 位十六进制（可带 .dat/_t.dat 后缀）', 'INVALID_ARGUMENT')
 
     config = _utils.load_config()
+    vis_state = visibility_mod.load_state(config)
+    if not visibility_mod.is_visible(talker, vis_state):
+        return _ok({'reason': '本机没有这条消息的附件副本'})
     db_path = config.get('ntDbPath') or ''
     if not db_path or not os.path.exists(db_path):
         return _fail('配置里没有可用的 ntDbPath', 'NOT_CONFIGURED')

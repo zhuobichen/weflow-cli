@@ -22,8 +22,10 @@ try:
 except ImportError:
     print("请安装: pip install sqlcipher3"); sys.exit(1)
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _utils import load_config, decrypt_lock, get_db_config, call_deepseek
 from nt_common import connect_readonly
+import visibility as visibility_mod  # noqa: E402
 
 OUTPUT_ROOT = 'output'
 AI_DELAY = (2, 4)  # AI 调用间隔 (min, max) 秒
@@ -43,18 +45,42 @@ def open_db(db_path, key_hex, salt_hex):
     return conn
 
 
-def get_sessions(conn):
+def get_sessions(conn, visibility_state=None):
     """Get active chat sessions from Name2Id (NT format)."""
     c = conn.cursor()
+    has_filter = bool(visibility_state and visibility_state.get('mode') != 'off')
     try:
         c.execute("SELECT user_name FROM Name2Id WHERE is_session = 1")
         sessions = [{'username': r[0]} for r in c.fetchall()]
+        if has_filter:
+            sessions = [
+                s for s in sessions
+                if s['username'] and visibility_mod.is_visible(s['username'], visibility_state)
+            ]
         return sessions
     except:
         pass
+    if has_filter:
+        return []
     # Fallback: scan Msg_ tables
     c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'Msg_%'")
     return [{'username': t, 'table': t} for t in [r[0] for r in c.fetchall()]]
+
+
+def select_report_sessions(sessions, target_wxids, explicit_filter, visibility_state=None):
+    """按可见性与显式过滤条件筛选月报目标会话。显式目标全被隐藏时返回空，不回退全量扫描。"""
+    has_filter = bool(visibility_state and visibility_state.get('mode') != 'off')
+    visible = [
+        s for s in sessions
+        if not has_filter or (s.get('username') and visibility_mod.is_visible(s['username'], visibility_state))
+    ]
+    if explicit_filter:
+        allowed_targets = {
+            w for w in target_wxids
+            if not has_filter or (w and visibility_mod.is_visible(w, visibility_state))
+        }
+        return [s for s in visible if s.get('username') in allowed_targets]
+    return visible
 
 
 def get_name_map(contact_db, contact_key, contact_salt):
@@ -144,6 +170,19 @@ def fmt_time(ts): return datetime.fromtimestamp(ts, tz=timezone(timedelta(hours=
 def fmt_date(ts): return datetime.fromtimestamp(ts, tz=timezone(timedelta(hours=8))).strftime('%Y-%m-%d')
 
 
+def parse_report_talkers(cli_talkers, env_talkers=''):
+    """解析 CLI / WEFLOW_REPORT_TALKERS 传入的目标列表，并返回是否显式指定过目标（含纯空白项）。"""
+    if cli_talkers:
+        cleaned = [str(item).strip() for item in cli_talkers if str(item).strip()]
+        return cleaned, True
+    if env_talkers:
+        parsed = json.loads(env_talkers)
+        if isinstance(parsed, list):
+            cleaned = [str(item).strip() for item in parsed if str(item).strip()]
+            return cleaned, len(parsed) > 0
+    return [], False
+
+
 def main():
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
     p = argparse.ArgumentParser(description='微信聊天月报')
@@ -155,14 +194,11 @@ def main():
     args = p.parse_args()
 
     env_talkers = os.environ.get('WEFLOW_REPORT_TALKERS', '')
-    if env_talkers and not args.talker:
-        try:
-            parsed_talkers = json.loads(env_talkers)
-            if isinstance(parsed_talkers, list):
-                args.talker = [str(item) for item in parsed_talkers if str(item).strip()]
-        except (TypeError, ValueError, json.JSONDecodeError):
-            print('[ERROR] invalid report talker selection')
-            sys.exit(1)
+    try:
+        args.talker, explicit_talker_arg = parse_report_talkers(args.talker, env_talkers)
+    except (TypeError, ValueError, json.JSONDecodeError):
+        print('[ERROR] invalid report talker selection')
+        sys.exit(1)
 
     # Time range
     tz = timezone(timedelta(hours=8))
@@ -201,14 +237,19 @@ def main():
     print(f'AI: {"关闭" if args.no_ai else "DeepSeek V4"}')
 
     # Resolve talker filter
+    vis_state = visibility_mod.load_state(config)
+    has_vis_filter = vis_state.get('mode') != 'off'
+    explicit_filter = bool(explicit_talker_arg or args.from_whitelist)
     target_wxids = set()
     if args.talker:
-        # Need to resolve nicknames to wxids
+        # Need to resolve nicknames to wxids (only from visible sessions)
         conn = open_db(db['nt_db'], db['nt_key'], db['nt_salt'])
         name_map = get_name_map(db['contact_db'], db['contact_key'], db['contact_salt'])
-        c = conn.cursor()
-        c.execute("SELECT user_name FROM Name2Id WHERE is_session = 1")
-        all_sessions = {r[0]: name_map.get(r[0], r[0]) for r in c.fetchall()}
+        all_sessions = {
+            s['username']: name_map.get(s['username'], s['username'])
+            for s in get_sessions(conn, vis_state)
+            if s.get('username')
+        }
         conn.close()
         for t in args.talker:
             t = t.strip()
@@ -216,13 +257,17 @@ def main():
             for wxid, name in all_sessions.items():
                 if t in (wxid, name) or t.lower() in name.lower():
                     target_wxids.add(wxid); found = True; break
-            if not found:
+            if not found and (not has_vis_filter or visibility_mod.is_visible(t, vis_state)):
                 # Try as wxid directly
                 target_wxids.add(t)
         if target_wxids:
             print(f'选定联系人: {len(target_wxids)} 人')
     if args.from_whitelist:
-        wl = config.get('whitelist', [])
+        wl_raw = config['whitelistEntries'] if 'whitelistEntries' in config and config.get('whitelistEntries') is not None else config.get('whitelist', [])
+        wl = [item.get('wxid') if isinstance(item, dict) else item for item in (wl_raw or [])]
+        wl = [w.strip() for w in wl if isinstance(w, str) and w.strip()]
+        if has_vis_filter:
+            wl = [w for w in wl if visibility_mod.is_visible(w, vis_state)]
         if wl: target_wxids.update(wl); print(f'白名单: {len(wl)} 人')
 
     # Connect
@@ -233,16 +278,19 @@ def main():
 
     # Get sessions
     print('获取会话...')
-    sessions = get_sessions(conn)
-    if target_wxids:
-        sessions = [s for s in sessions if s['username'] in target_wxids]
+    sessions = select_report_sessions(get_sessions(conn, vis_state), target_wxids, explicit_filter, vis_state)
 
     print(f'活跃会话: {len(sessions)}')
 
     # Build sender map
-    c = conn.cursor()
-    c.execute("SELECT rowid, user_name FROM Name2Id")
-    sender_map = {rowid: uname for rowid, uname in c.fetchall()}
+    sender_map = {}
+    if sessions:
+        try:
+            c = conn.cursor()
+            c.execute("SELECT rowid, user_name FROM Name2Id")
+            sender_map = {rowid: uname for rowid, uname in c.fetchall()}
+        except Exception:
+            sender_map = {}
 
     # Phase 1: Collect
     print(f'\n=== Phase 1: 采集消息 ===\n')
