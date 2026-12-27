@@ -48,7 +48,7 @@ export function getReadVisibilityState(): ReadVisibilityState {
   return {
     mode,
     allowed: wxidSet(configService.getWhitelistEntries()),
-    blocked: wxidSet(configService.getBlacklistEntries()),
+    blocked: wxidSet([...configService.getBlacklistEntries(), ...configService.getBlacklist()]),
   }
 }
 

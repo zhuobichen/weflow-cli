@@ -23,6 +23,22 @@ function filterSessionsByKeyword(sessions: ChatSession[], keyword?: string): Cha
   )
 }
 
+/** 名单管理（whitelist/blacklist add）专用的最小候选形状，不含消息摘要 summary。 */
+export interface TargetCandidate {
+  username: string
+  displayName: string
+}
+
+/** 仅按 username/displayName 过滤，避免通过名单添加命令间接按消息摘要探测隐藏会话。 */
+function filterTargetCandidatesByKeyword(sessions: ChatSession[], keyword?: string): ChatSession[] {
+  if (!keyword) return sessions
+  const kw = keyword.toLowerCase()
+  return sessions.filter(s =>
+    (s.username || '').toLowerCase().includes(kw) ||
+    (s.displayName || '').toLowerCase().includes(kw)
+  )
+}
+
 /** Result shape for a detailed single-talker read (additive to the old `{messages}`). */
 export interface MessagesDetailedResult {
   messages: Message[]
@@ -279,41 +295,60 @@ export class ChatService {
     return { sessions: filterVisible(result.sessions ?? [], s => s.username) }
   }
 
-  async listSessions(keyword?: string, limit = 50): Promise<ChatSession[]> {
+  private async fetchRawSessions(keyword?: string): Promise<ChatSession[] | null> {
     const conn = await this.connect()
-    if (!conn.success) return []
-
-    let sessions: ChatSession[] = []
+    if (!conn.success) return null
 
     if (this.ntCore) {
       const cached = this.consumeProbedSessions()
-      if (cached !== null) {
-        sessions = cached
-      } else {
-        const result = await this.ntCore.getSessions(keyword)
-        if (!result.success || !result.sessions) return []
-        sessions = result.sessions
-      }
-    } else if (this.activeVersion === '4.x') {
-      if (this.useRawSqlite4x) {
-        const result = await sqlcipherCore.getSessions()
-        if (!result.success || !result.sessions) return []
-        sessions = result.sessions
-      } else {
-        const result = await wcdbCore.getSessions()
-        if (!result.success || !result.sessions) return []
-        sessions = result.sessions
-      }
-    } else if (this.activeVersion === '3.x') {
-      const result = await sqlcipherCore.getSessions()
-      if (!result.success || !result.sessions) return []
-      sessions = result.sessions
+      if (cached !== null) return cached
+      const result = await this.ntCore.getSessions(keyword)
+      if (!result.success || !result.sessions) return null
+      return result.sessions
     }
+    if (this.activeVersion === '4.x') {
+      const core = this.useRawSqlite4x ? sqlcipherCore : wcdbCore
+      const result = await core.getSessions()
+      if (!result.success || !result.sessions) return null
+      return result.sessions
+    }
+    if (this.activeVersion === '3.x') {
+      const result = await sqlcipherCore.getSessions()
+      if (!result.success || !result.sessions) return null
+      return result.sessions
+    }
+    return []
+  }
 
-    sessions = filterVisible(sessions, s => s.username)
+  async listSessions(keyword?: string, limit = 50): Promise<ChatSession[]> {
+    const raw = await this.fetchRawSessions(keyword)
+    if (!raw) return []
+
+    let sessions = filterVisible(raw, s => s.username)
     sessions = filterSessionsByKeyword(sessions, keyword)
 
     return sessions.slice(0, limit)
+  }
+
+  /**
+   * 仅供名单管理（`whitelist add` / `blacklist add`）解析目标会话使用。
+   *
+   * 开启 `readVisibility=whitelist/blacklist` 时，`listSessions` 会过滤掉隐藏会话，导致无法按昵称添加目标。
+   * 这里跳过读取侧可见性过滤，但只返回 `{ username, displayName }`，且不按消息摘要（`summary`）匹配；
+   * 空白关键字直接返回空数组，不枚举隐藏会话；未传 `limit` 时返回完整匹配集以便上层做精确重名判定。
+   */
+  async listTargetCandidates(keyword: string, limit?: number): Promise<TargetCandidate[]> {
+    const trimmed = String(keyword || '').trim()
+    if (!trimmed) return []
+    const raw = await this.fetchRawSessions(trimmed)
+    if (!raw) return []
+
+    const matched = filterTargetCandidatesByKeyword(raw, trimmed)
+    const sliced = typeof limit === 'number' && limit > 0 ? matched.slice(0, limit) : matched
+    return sliced.map(s => ({
+      username: s.username,
+      displayName: s.displayName || '',
+    }))
   }
 
   /**

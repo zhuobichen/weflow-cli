@@ -41,12 +41,13 @@ def load_state(config=None):
     mode = normalize_mode(config.get('readVisibility'))
     if mode == 'off':
         return {'mode': mode, 'allowed': set(), 'blocked': set()}
-    # Keep key-presence semantics aligned with TS configService: if
-    # `*Entries` exists (even empty), do not fall back to the old string view.
+    # Keep whitelist key-presence semantics conservative (do not union old
+    # `whitelist` when `whitelistEntries` exists, which would expand read
+    # permissions). For blacklist (deny list), union both views so Python stays
+    # aligned with TS `visibilityService` / `WhitelistService`.
     wl = config['whitelistEntries'] if 'whitelistEntries' in config and config.get('whitelistEntries') is not None else config.get('whitelist')
-    bl = config['blacklistEntries'] if 'blacklistEntries' in config and config.get('blacklistEntries') is not None else config.get('blacklist')
     allowed = _wxid_set(wl)
-    blocked = _wxid_set(bl)
+    blocked = _wxid_set(config.get('blacklistEntries')) | _wxid_set(config.get('blacklist'))
     return {'mode': mode, 'allowed': allowed, 'blocked': blocked}
 
 
