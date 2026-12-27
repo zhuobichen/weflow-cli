@@ -82,7 +82,7 @@ def get_body_preview(text: str, max_chars=200) -> str:
     body_lines = []
     for line in lines:
         line = line.strip()
-        if line.startswith('# ') or line.startswith('> ') or line.startswith('---'):
+        if re.match(r'^#{1,6}\s', line) or line.startswith(('> ', '---')):
             continue
         if line:
             body_lines.append(line)
@@ -390,8 +390,13 @@ body {
     line-height: 1.8;
     -webkit-font-smoothing: antialiased;
 }
-.container { max-width: 1440px; margin: 0 auto; padding: 24px 32px; display: flex; gap: 28px; }
-.article-col { flex: 1; min-width: 0; }
+:root {
+    --bg: #fbf8f2; --bg-soft: #f4eee2; --bg-card: #fffdfa;
+    --text: #493e31; --text-title: #30251a; --text-muted: #756344; --accent: #86621c;
+}
+.container { max-width: 844px; margin: 0 auto; padding: 12px 36px 76px; overflow-wrap: anywhere; }
+body:has(.notes-sidebar.open) { padding-right: 340px; }
+.article-body table { display: block; overflow-x: auto; }
 .top-bar {
     display: flex; align-items: center; gap: 12px; padding: 12px 0;
     margin-bottom: 24px; border-bottom: 1px solid #d4c5a0;
@@ -404,10 +409,8 @@ body {
 }
 .btn-back:hover { color: var(--text-title); border-color: #c8963e; background: var(--bg-card); }
 .article-source { color: var(--accent); font-size: 17px; font-weight: 600; margin-left: auto; background: #c8963e10; padding: 2px 10px; border-radius: 6px; }
-.article-header { margin-bottom: 32px; padding-bottom: 20px; border-bottom: 1px solid #d4c5a0; }
+.article-header { margin: 32px 0 26px; }
 .article-header h1 { font-size: 30px; font-weight: 700; line-height: 1.4; margin-bottom: 12px; color: var(--text-title); }
-.article-header .meta-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 17px; color: #96876a; }
-.article-header .source-tag { background: #c8963e15; color: var(--accent); padding: 2px 10px; border-radius: 6px; font-size: 16px; }
 .tags-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
 .tag { font-size: 15px; padding: 2px 8px; background: #f0e8d5; border-radius: 6px; color: var(--text-muted); }
 .article-body { font-size: 20px; color: #4a4035; }
@@ -433,7 +436,8 @@ body {
 .loading { text-align: center; padding: 80px 20px; color: #96876a; font-size: 20px; }
 .error-box { background: #dc5b5b10; border: 1px solid #dc5b5b30; border-radius: 12px; padding: 20px; text-align: center; color: #b04444; margin: 40px 0; }
 @media (max-width: 768px) {
-    .container { padding: 16px 14px; flex-direction: column; }
+    body:has(.notes-sidebar.open) { padding-right: 0; }
+    .container { padding: 8px 18px 80px; }
     .article-header h1 { font-size: 24px; }
     .article-body { font-size: 19px; }
 }
@@ -456,7 +460,7 @@ body {
 .note-modal .btn-save:hover { background: #6b4c1e; }
 .note-modal .btn-cancel { background: #f0e8d5; color: var(--text-muted); }
 .note-modal .btn-cancel:hover { background: #e8dcc0; }
-.notes-sidebar { position: fixed; right: 0; top: 0; width: 340px; height: 100vh; background: var(--bg-card); border-left: 1px solid #d4c5a0; z-index: 500; overflow-y: auto; transform: translateX(100%); transition: transform .3s ease; }
+.notes-sidebar { padding-bottom: 80px; position: fixed; right: 0; top: 0; width: 340px; height: 100vh; background: var(--bg-card); border-left: 1px solid #d4c5a0; z-index: 500; overflow-y: auto; transform: translateX(100%); transition: transform .3s ease; }
 .notes-sidebar.open { transform: translateX(0); }
 .notes-sidebar-header { padding: 16px 20px; border-bottom: 1px solid #d4c5a0; display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; background: var(--bg-card); z-index: 2; }
 .notes-sidebar-header h3 { color: var(--text-title); font-size: 19px; font-weight: 700; }
@@ -480,9 +484,9 @@ body {
   <div class="loading">&#x1f4d6; 加载中...</div>
 </div>
 <script>
+const ARTICLE_ID = new URLSearchParams(location.search).get('file');
 (async function() {
-  const params = new URLSearchParams(location.search);
-  const file = params.get('file');
+  const file = ARTICLE_ID;
   if (!file) {
     document.getElementById('app').innerHTML = '<div class="error-box">\u274c \u7f3a\u5c11 file \u53c2\u6570</div>';
     return;
@@ -508,7 +512,7 @@ body {
           if (key === 'source') source = val;
           if (key === 'tags') {
             try { tags = JSON.parse(val); } catch(e) {
-              tags = val.replace(/[\\[\\]]/g, '').split(',').map(s => s.trim().replace(/["']/g, ''));
+              tags = val.replace(/^\[|\]$/g, '').split(',').map(s => s.trim().replace(/["']/g, ''));
             }
           }
         });
@@ -554,7 +558,6 @@ body {
       '</div>' +
       '<div class="article-header">' +
         '<h1>' + title + '</h1>' +
-        '<div class="meta-row">' + (source ? '<span class="source-tag">' + source + '</span>' : '') + '</div>' +
         tagsHtml +
       '</div>' +
       '<div class="article-body">' + htmlContent + '</div>' +
@@ -564,6 +567,7 @@ body {
         '<div id="notes-list"><div class="empty">\u9009\u4e2d\u6587\u5b57\u540e\u70b9\u51fb\u201c\u6807\u8bb0\u7b14\u8bb0\u201d\u5373\u53ef\u6dfb\u52a0</div></div>' +
       '</div>' +
       '<button class="btn-notes-toggle" id="btn-notes-toggle" onclick="toggleNotes()" title="\u7b14\u8bb0">\ud83d\udcdd<span class="badge" id="notes-badge" style="display:none">0</span></button>';
+    initNotesUI();
   } catch(e) {
     document.getElementById('app').innerHTML =
       '<div class="error-box">\u274c \u52a0\u8f7d\u5931\u8d25: ' + e.message + '<br><br><a href="./index.html" class="btn-back">\u2190 \u8fd4\u56de\u65e5\u62a5</a></div>';
@@ -572,9 +576,9 @@ body {
 
 // ---- Notes / Highlight Feature ----
 const NOTES_API = (location.hostname === 'localhost' || location.hostname === '127.0.0.1') ? '/api/notes' : null;
-const ARTICLE_ID = file;
 let allHighlights = [];
 let hlPopup = null, hlModal = null;
+let pendingQuote = '';
 
 function initNotesUI() {
   hlPopup = document.createElement('div');
@@ -582,32 +586,34 @@ function initNotesUI() {
   hlPopup.innerHTML = '<button onclick="startNote()">\ud83d\udcdd \u6807\u8bb0\u7b14\u8bb0</button>';
   document.body.appendChild(hlPopup);
 
-  document.addEventListener('mouseup', (e) => {
-    setTimeout(() => {
-      const sel = window.getSelection();
-      const text = sel ? sel.toString().trim() : '';
-      if (!text || text.length < 2 || text.length > 500) {
-        hlPopup.style.display = 'none';
-        return;
-      }
-      const range = sel.getRangeAt(0);
-      const rect = range.getBoundingClientRect();
-      hlPopup.style.display = 'block';
-      hlPopup.style.left = Math.min(rect.left + rect.width/2 - 50, window.innerWidth - 180) + 'px';
-      hlPopup.style.top = (rect.bottom + window.scrollY + 8) + 'px';
-    }, 10);
-  });
+  const article = document.querySelector('.article-body');
+  function updatePopup() {
+    const sel = window.getSelection();
+    const text = sel ? sel.toString().trim() : '';
+    if (hlModal?.isConnected || text.length < 2 || text.length > 500 ||
+        !article.contains(sel.anchorNode) || !article.contains(sel.focusNode)) {
+      hlPopup.style.display = 'none';
+      return;
+    }
+    pendingQuote = text;
+    const range = sel.getRangeAt(0);
+    const rect = range.getBoundingClientRect();
+    hlPopup.style.display = 'block';
+    hlPopup.style.left = Math.min(Math.max(8, rect.left + rect.width/2 - 72), window.innerWidth - 156) + 'px';
+    hlPopup.style.top = (rect.bottom + window.scrollY + 8) + 'px';
+  }
+  document.addEventListener('selectionchange', updatePopup);
+  hlPopup.addEventListener('mousedown', e => e.preventDefault());
 
   document.addEventListener('mousedown', (e) => {
     if (!hlPopup.contains(e.target)) hlPopup.style.display = 'none';
   });
 
-  if (NOTES_API) loadHighlights();
+  loadHighlights();
 }
 
 function startNote() {
-  const sel = window.getSelection();
-  const text = sel ? sel.toString().trim() : '';
+  const text = pendingQuote;
   if (!text) return;
   hlPopup.style.display = 'none';
   if (hlModal) hlModal.remove();
@@ -625,13 +631,12 @@ function startNote() {
       '</div>' +
     '</div>';
   document.body.appendChild(hlModal);
-  setTimeout(() => document.getElementById('note-input').focus(), 100);
+  document.getElementById('note-input').focus();
 }
 
 async function saveNote() {
   const noteText = document.getElementById('note-input').value.trim();
-  const sel = window.getSelection();
-  const hlText = sel ? sel.toString().trim() : '';
+  const hlText = pendingQuote;
   if (!hlText) return;
   if (!NOTES_API) {
     const local = JSON.parse(localStorage.getItem('weflow_hl_' + ARTICLE_ID) || '[]');
@@ -643,7 +648,7 @@ async function saveNote() {
   }
   try {
     const res = await fetch(NOTES_API, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({article: ARTICLE_ID, text: hlText, note: noteText})});
-    await res.json();
+    if (!res.ok || !(await res.json()).ok) throw new Error('HTTP ' + res.status);
     hlModal.remove();
     loadHighlights();
   } catch(e) { alert('\u4fdd\u5b58\u5931\u8d25: ' + e.message); }
@@ -776,8 +781,6 @@ function toggleNotes() {
   const sidebar = document.getElementById('notes-sidebar');
   if (sidebar) sidebar.classList.toggle('open');
 }
-
-setTimeout(initNotesUI, 500);
 </script>
 </body>
 </html>'''
@@ -911,7 +914,7 @@ def generate_html(date_str: str, topics: dict, action_suggestions_exist: bool, b
     --accent-glow: #c8963e15;
     --text: #3c3a38;
     --text-title: #2a2018;
-    --text-muted: #96876a;
+    --text-muted: #756344;
     --text-faint: #b8a080;
     --radius: 14px;
     --radius-sm: 10px;
@@ -926,7 +929,11 @@ def generate_html(date_str: str, topics: dict, action_suggestions_exist: bool, b
     --bg-hover: #2f2b28; --border: #3d3835; --border-soft: #332e2b;
     --accent: #c8963e; --accent-light: #d4a853; --accent-glow: #c8963e20;
     --text: #d4cfc8; --text-title: #e8e0d4; --text-muted: #968b7a;
-    --text-faint: #6b6358;
+    --text-faint: #b6a998;
+}}
+[data-theme="dark"] .header h1 {{ -webkit-text-fill-color: var(--text-title); }}
+[data-theme="dark"] .tag, [data-theme="dark"] .topic-heading .count {{
+    background: var(--bg-soft); color: var(--text);
 }}
 body {{
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
@@ -991,7 +998,7 @@ body {{
 }}
 .stats-bar {{
     display: flex; align-items: center; gap: 10px;
-    flex-wrap: wrap; padding: 8px 16px;
+    flex-wrap: wrap; padding: 8px 10px;
     background: var(--bg-soft); border: 1px solid var(--border-soft); border-radius: var(--radius-sm);
     font-size: 17px; color: var(--text-muted);
     box-shadow: var(--shadow-sm);
@@ -1001,7 +1008,7 @@ body {{
 .stats-divider {{ width: 1px; height: 18px; background: #d4c5a080; }}
 .btn-clear {{
     background: #f0e8d5; color: #5c4a32; border: 1px solid var(--border);
-    padding: 5px 13px; border-radius: 8px; cursor: pointer;
+    padding: 5px 8px; border-radius: 8px; cursor: pointer;
     font-size: 16px; font-weight: 500; transition: all var(--transition);
     white-space: nowrap;
 }}
@@ -1019,8 +1026,8 @@ body {{
 }}
 .tab-btn {{
     background: transparent; color: var(--text-muted); border: none;
-    padding: 8px 16px; border-radius: 9px; cursor: pointer;
-    font-size: 18px; font-weight: 500; transition: all var(--transition);
+    padding: 8px 7px; border-radius: 9px; cursor: pointer;
+    font-size: 16px; font-weight: 500; transition: all var(--transition);
     white-space: nowrap;
 }}
 .tab-btn:hover {{ color: var(--text); background: #f0e8d5; }}
@@ -1064,13 +1071,14 @@ body {{
     transform: translateY(-2px); box-shadow: var(--shadow-lg);
 }}
 .card:hover::before {{ background: var(--accent-light); }}
+.card.keyboard-focus {{ outline: 2px solid var(--accent); outline-offset: 2px; }}
 .card.read {{
-    opacity: 0.48; background: #f8f3ea; border-color: #d4c5a040;
+    opacity: 0.78; background: var(--bg-soft); border-color: #d4c5a040;
 }}
 
 
 .card.read:hover::before {{ background: #b8a080; }}
-.card.faved {{ border-color: #c8963e50; background: #fffcf3; box-shadow: 0 2px 12px #c8963e0a; }}
+.card.faved {{ border-color: #c8963e50; background: var(--bg-card); box-shadow: 0 2px 12px #c8963e0a; }}
 
 .card-header {{ margin-bottom: 6px; }}
 .card-title-row {{ display: flex; align-items: flex-start; gap: 10px; }}
@@ -1114,7 +1122,7 @@ body {{
 }}
 
 .card-preview {{
-    font-size: 17px; color: #a0987a; line-height: 1.7; margin-bottom: 12px;
+    font-size: 17px; color: var(--text); line-height: 1.7; margin-bottom: 12px;
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }}
 
@@ -1170,7 +1178,7 @@ body {{
     display: flex; align-items: center; gap: 6px;
 }}
 .briefing-text {{
-    font-size: 18px; color: #5c4a32; line-height: 1.8;
+    font-size: 18px; color: var(--text); line-height: 1.8;
 }}
 
 /* ---- Footer ---- */
@@ -1199,6 +1207,10 @@ body {{
 }}
 @media (max-width: 480px) {{
     .tabs {{ gap: 2px; padding: 4px; }}
+    .stats-group {{ flex-wrap: wrap; justify-content: center; }}
+    .stats-divider {{ display: none; }}
+    .header {{ padding-top: 42px; }}
+    .header .meta {{ font-size: 15px; text-wrap: balance; }}
     .tab-btn {{ padding: 7px 10px; font-size: 17px; }}
     .briefing {{ padding: 14px 16px; }}
 }}
@@ -1245,6 +1257,7 @@ body {{
     </nav>
 </div>
 
+<p id="no-results" role="status" hidden>没有找到匹配的文章。换个关键词，或检查「仅未读」筛选。</p>
             <section class="topic-section" id="section-收藏" data-topic="收藏">
                 <h2 class="topic-heading" style="--accent: #fbbf24">
                     ⭐ 收藏 <span class="count" id="fav-section-count">0 篇</span>
@@ -1323,7 +1336,20 @@ function applyState() {{
     const el = document.getElementById('unread-count');
     if (el) el.textContent = unread;
 }}
+function currentTopic() {{
+    const topics = [...document.querySelectorAll('.tab-btn')].map(b => b.dataset.topic);
+    const hash = window.location.hash.slice(1);
+    const fromHash = topics.find(t => encodeURIComponent(t) === hash || t === hash);
+    const saved = sessionStorage.getItem('weflow_tab_{date_str}');
+    return fromHash || (topics.includes(saved) ? saved : topics[0]);
+}}
 function switchTab(topic) {{
+    const search = document.querySelector('.search-box');
+    if (search.value) {{
+        search.value = '';
+        document.getElementById('no-results').hidden = true;
+        applyUnreadFilter();
+    }}
     document.querySelectorAll('.topic-section').forEach(s => s.classList.remove('active'));
     document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
     if (topic === '收藏') {{
@@ -1338,16 +1364,24 @@ function switchTab(topic) {{
 }}
 function doSearch(query) {{
     const q = query.toLowerCase().trim();
+    let matches = 0;
     document.querySelectorAll('.card').forEach(card => {{
         if (!q) {{ card.style.display = ''; return; }}
         const text = (card.getAttribute('data-id') + ' ' + card.textContent).toLowerCase();
-        card.style.display = text.includes(q) ? '' : 'none';
+        const show = text.includes(q) && !(unreadFilterOn && card.classList.contains('read'));
+        card.style.display = show ? '' : 'none';
+        if (show && !card.closest('#fav-cards')) matches++;
     }});
+    document.getElementById('no-results').hidden = !q || matches > 0;
     if (q) {{
-        document.querySelectorAll('.topic-section').forEach(s => s.classList.add('active'));
+        document.querySelectorAll('.topic-section').forEach(s => {{
+            const match = s.dataset.topic !== '收藏' && [...s.querySelectorAll('.card')].some(c => c.style.display !== 'none');
+            s.classList.toggle('active', match);
+        }});
         document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
     }} else {{
-        switchTab(window.location.hash.slice(1) || 'AI');
+        switchTab(currentTopic());
+        if (unreadFilterOn) applyUnreadFilter();
     }}
 }}
 
@@ -1462,6 +1496,8 @@ function toggleUnreadFilter() {{
     applyUnreadFilter();
 }}
 function applyUnreadFilter() {{
+    const query = document.querySelector('.search-box').value;
+    if (query.trim()) {{ doSearch(query); return; }}
     document.querySelectorAll('.card').forEach(card => {{
         if (!unreadFilterOn) {{ card.style.display = ''; return; }}
         card.style.display = card.classList.contains('read') ? 'none' : '';
@@ -1554,9 +1590,7 @@ function exportFav() {{
     }}
     // 无论是否 localhost，都应用已读状态到界面
     applyState();
-    const savedTab = sessionStorage.getItem('weflow_tab_{date_str}');
-    const hash = window.location.hash.slice(1);
-    switchTab(hash || savedTab || 'AI');
+    switchTab(currentTopic());
     initDarkMode(); initKeyboard();
 }})();
 
@@ -1579,25 +1613,41 @@ function initDarkMode() {{
 
 // ==== Keyboard Shortcuts ====
 function initKeyboard() {{
-    const cards = document.querySelectorAll('.card');
-    let focused = -1;
-    document.addEventListener('keydown', (e) => {{
-        if (e.target.closest('input, textarea, select, [contenteditable]')) return;
-        const cds = document.querySelectorAll('.card');
-        if (e.key === 'j' || e.key === 'J') {{ focused = Math.min(focused + 1, cds.length - 1); focusCard(cds); }}
-        else if (e.key === 'k' || e.key === 'K') {{ focused = Math.max(focused - 1, 0); focusCard(cds); }}
-        else if (e.key === 'Enter' && focused >= 0) {{ cds[focused]?.querySelector('a[href]')?.click(); }}
-        else if (e.key === 'Escape') {{ focused = -1; focusCard(cds); document.getElementById('search-input')?.focus(); }}
-        else if (e.key === 'f' || e.key === 'F') {{ const id = cds[focused]?.getAttribute('data-id'); if (id) toggleFav(id); }}
-    }});
-    function focusCard(cds) {{
-        cds.forEach((c, i) => {{
-            c.style.outline = i === focused ? '2px solid var(--accent)' : '';
-            c.style.transform = i === focused ? 'scale(1.01)' : '';
-            c.style.boxShadow = i === focused ? '0 4px 20px var(--accent-glow)' : '';
-            if (i === focused) c.scrollIntoView({{block:'center',behavior:'smooth'}});
-        }});
+    let focused = null;
+    function focusCard(card) {{
+        if (focused) focused.classList.remove('keyboard-focus');
+        focused = card;
+        if (!card) return;
+        card.classList.add('keyboard-focus');
+        card.scrollIntoView({{block:'center', behavior:'smooth'}});
     }}
+    document.querySelector('.search-box').addEventListener('input', () => focusCard(null));
+    document.querySelector('.toolbar').addEventListener('click', () => focusCard(null));
+    document.addEventListener('keydown', (e) => {{
+        if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing ||
+            e.target.closest('input, textarea, select, [contenteditable]')) return;
+        const key = e.key.toLowerCase();
+        if (key === 'escape') {{
+            focusCard(null);
+            document.querySelector('.search-box').focus();
+            return;
+        }}
+        if (!['j', 'k', 'enter', 'f'].includes(key)) return;
+        const cards = [...document.querySelectorAll('.topic-section.active .card')]
+            .filter(card => card.getClientRects().length);
+        if (!cards.length) return;
+        const index = cards.indexOf(focused);
+        if (key === 'j' || key === 'k') {{
+            e.preventDefault();
+            const next = index + (key === 'j' ? 1 : -1);
+            focusCard(cards[Math.max(0, Math.min(cards.length - 1, next))]);
+        }} else if (index >= 0 && key === 'enter') {{
+            e.preventDefault();
+            focused.querySelector('a[href]')?.click();
+        }} else if (index >= 0 && key === 'f') {{
+            toggleFav(focused.dataset.id);
+        }}
+    }});
 }}
 </script>
 </body>

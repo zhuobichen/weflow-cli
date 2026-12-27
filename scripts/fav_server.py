@@ -382,7 +382,7 @@ class FavHandler(SimpleHTTPRequestHandler):
             if '=' in p:
                 k, v = p.split('=', 1)
                 params[k] = v
-        article_id = params.get('article', '')
+        article_id = unquote(params.get('article', ''))
         notes = self._read_notes()
         if article_id:
             self._send_json(notes.get(article_id, []))
