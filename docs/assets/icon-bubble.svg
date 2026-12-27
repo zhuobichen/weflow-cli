@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-labelledby="bubbleTitle">
+  <title id="bubbleTitle">weflow-cli terminal bubble</title>
+  <defs>
+    <linearGradient id="bubbleFill" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b4fe0"/>
+      <stop offset="1" stop-color="#0037b8"/>
+    </linearGradient>
+  </defs>
+  <path d="M34 16h60c11.05 0 20 8.95 20 20v42c0 11.05-8.95 20-20 20H64L41.5 116.5c-2.9 1.8-6.5-.3-6.5-3.7V98.6C26.1 95 20 86.9 20 77V36c0-11.05 8.95-20 20-20z" fill="url(#bubbleFill)"/>
+  <path d="M42 44.5 62 64 42 83.5" fill="none" stroke="#ffffff" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="72" y="73" width="26" height="11" rx="3.5" fill="#2ee6e6"/>
+</svg>

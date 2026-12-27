@@ -7298,3 +7298,18 @@ ad-hoc 重签；只在 4.2.1 + Ventura(x86_64) 验证过。
 **验证**：Python 无 `--template` 生成 rich（`initial_theme: warm-editorial`、含嵌入数据），显式 `--template classic` 仍走旧模板（不含 `weflow-report-data`、含真实联系人提示）；CLI `--dry-run --json` 默认 `template=rich`、显式 classic 为 `classic`；README 中英同步、ANNUAL_REPORT 默认/兼容说明更新；全量回归见交付记录。
 
 **未知**：旧模板仍在仓库中（未清理）；依赖默认 classic 的旧脚本在升级后会得到 rich，需用户按 CHANGELOG 指引改显式参数。
+
+## D-266 品牌资产升级与 README 通用定位（2026-12-28）
+
+**背景**：维护者提供新主视觉（蓝发吉祥物 + `>_` 终端气泡 + 青色光标 + `weflow-cli` 字标，透明底 2174×723），并明确旧模板/旧字标不再作为 README 首屏；README 也应从「日报试读优先」回到通用本地微信数据工具与 AI 接入平台的定位。
+
+**决定**：
+- 源图入库 `docs/assets/brand/source.png`；`scripts/make_brand.py` 从源图生成 `hero-light.png` / `hero-dark.png`（2174×723 透明）、根 `logo.png`（1024×1024 透明，按 alpha 区域提取吉祥物/发夹/气泡/光标/星光，独立居中构图，去字标，不拉伸不硬裁）与 `docs/assets/icon-bubble.svg`（仅终端气泡的矢量小图标）。暗色版按颜色把 `weflow` 改浅色、`-cli` 改亮蓝，并只在吉祥物后加淡光晕；README 用 `<picture>` 按 `prefers-color-scheme` 切换，展示宽度 600px。
+- 旧资产保留回退：`hero.svg` / `hero-dark.svg` / `wordmark*.svg` 留在 `docs/assets/`；旧 `logo.png` 备份为 `docs/assets/legacy/logo-1254.png`；`scripts/make_wordmark.py` 不改动，只写旧 SVG 路径，不会覆盖新 `hero-light.png` / `hero-dark.png` / 根 `logo.png` / `icon-bubble.svg`。
+- 静态优先：不保留眨眼/光标动画，避免 GitHub 对动画 SVG/图片的兼容差异；若未来加动画，只做轻微眨眼与光标闪烁，提供 `prefers-reduced-motion: reduce` 静态回退。
+- README 中英同步为 12 段：品牌与定位（含「与同类工具怎么选」，保留 FAQ 锚点）→ 通用检索示例 → 快速安装 → 完整功能导航 → 聊天与导出 → 收藏与朋友圈 → 公众号日报 → 知识库 → 年度报告 → AI 助手与 MCP → 开发集成 → 隐私与安全；日报/年报实机截图放回对应章节，命令逐条按当前 CLI `--help` 核对。
+- 品牌/README 属未发布改动，记入 CHANGELOG `Unreleased`；不 bump 版本、不发版。
+
+**验证**：`make_brand.py --check`；浅/暗头图与方形 Logo 在 `#ffffff` / `#0d1117` 上实看；`logo.png` 与 `icon-bubble.svg` 在 32/64/128px 实看；`readme-counts` 5/5；`check_readme_commands --files README.md README.en.md` 0 处漂移；`pack-contents` 与 `npm pack --dry-run` 确认新图/源图/旧回退都在包内；GitHub 浅色/暗色/移动端截图与图标辨识度见交付记录。
+
+**未知**：新版头图与 Logo 是位图（不是 SVG 路径），600px 展示依赖源图 3.6× 采样；暗色版为颜色映射而非重绘；旧资产仍随包发布（供回退），未删除；真实 GitHub 深色/移动端以发布后实机为准。

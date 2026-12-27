@@ -18,6 +18,15 @@ purpose** - a hand-written "latest is X" is exactly the claim that goes stale he
 
 All notable user-facing changes are recorded here. This project follows [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+> 微信验证基线 **4.2.1.11**（`WECHAT_VERIFIED`）。这些改动尚未发布；品牌视觉与 README 使用合成素材，未增加客户端验证。
+
+- **品牌资产** 新蓝发吉祥物 + 终端气泡 + `weflow-cli` 字标：README 使用独立浅/暗两版透明头图（`<picture>` 自动切换，600px 展示）；根 `logo.png` 换成 1024×1024 透明方形构图（仅吉祥物/发夹/气泡/青色光标/星光，无字标）；新增极简终端气泡 SVG 小图标；新增 `scripts/make_brand.py` 生成脚本；旧版 SVG 头图/字标与旧 logo 保留在 `docs/assets/` 作回退；当前为静态资产（不带动画）。
+- **README 定位与结构** 中英同步改为「本地微信数据工具与 AI 接入平台」；按 品牌与定位 → 通用检索示例 → 快速安装 → 完整功能导航 → 聊天与导出 → 收藏与朋友圈 → 公众号日报 → 知识库 → 年度报告 → AI 助手与 MCP → 开发集成 → 隐私与安全 组织；日报与年报实机截图放回对应章节。
+- **内置日报阅读器** 无自定义模板时修复文章页笔记初始化、保存前选区保留、`/api/notes` 路径解码，正文单栏/笔记栏独立、390px 无横向溢出、首页主题持久化；新增虚构文章演示 `examples/daily-reader.py` 与阅读器截图。
+- **读取可见性补漏与名单管理**（issue #31，D-250）补齐富导出、单图/单附件、待办/聊天月报、未映射会话与 `chat_notes` 导入的 `readVisibility` 过滤；`whitelist/blacklist add` 的名称解析与 `readVisibility` 解耦，修复黑白名单冲突、双视图分歧、`rm` 判定、重复/空白条目与 Bot 会话 ID，黑名单双视图取并集（PR #33/#34）。
+
 ## 1.39.0
 
 > 验证过的微信：**4.2.1.11**（`WECHAT_VERIFIED`）。本版为交互年报与年报统计覆盖修复，主要使用合成数据验证，未增加新的客户端版本验证，沿用上一版基线。
