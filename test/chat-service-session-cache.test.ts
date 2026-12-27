@@ -61,6 +61,21 @@ test('session probe cache: first list reuses connect probe; keyword filter and o
     const detailed = await svc.listSessionsDetailed('hello', 50)
     assert.equal(calls, 1, 'detailed list reuses the probe too')
     assert.deepEqual(detailed.sessions.map((s: any) => s.username), ['wxid_a'])
+
+    // listTargetCandidates reuses the probe cache (one-shot), ignores summary-only hits,
+    // and leaves subsequent listSessions reading fresh + visibility-filtered data.
+    ;(configService as any).get = (key: string) => key === 'readVisibility' ? 'whitelist' : origGet(key as any)
+    svc.probedSessions = sessions
+    assert.deepEqual(await svc.listTargetCandidates('hello'), [], 'summary-only keyword must not match cached candidates')
+    assert.equal(calls, 1, 'listTargetCandidates reuses the connect probe')
+
+    svc.probedSessions = sessions
+    assert.deepEqual(await svc.listTargetCandidates('联系人B'), [{ username: 'wxid_b', displayName: '联系人B' }])
+    assert.equal(calls, 1, 'candidate lookup consumes probe without extra spawn')
+
+    const afterConsume = await svc.listSessions(undefined, 50)
+    assert.equal(calls, 2, 'probe was consumed by listTargetCandidates; next listSessions reads fresh')
+    assert.deepEqual(afterConsume, [], 'empty whitelist still hides sessions on read side')
   } finally {
     ;(configService as any).get = origGet
     ;(configService as any).getWhitelistEntries = origWl

@@ -199,19 +199,29 @@ function readCliSources(): string {
   return files.map(f => readFileSync(f, 'utf8')).join('\n')
 }
 
-test('resolveTalker 的每个调用点都把"机器模式"传进去', () => {
+test('resolveTalker / resolveListTarget 的每个调用点都把"机器模式"传进去', () => {
   const src = readCliSources()
-  const calls = src.split('\n')
-    .map((line, i) => ({ line, no: i + 1 }))
-    .filter(x => x.line.includes('resolveTalker(') && !x.line.includes('async function resolveTalker'))
-  // 反空扫 + 自对照：判据得先看得见这些调用点（实测 7 处），否则"全都合规"与"没扫到"分不清。
-  assert.ok(calls.length >= 5, `只找到 ${calls.length} 处 resolveTalker 调用，判据像是失效了`)
+  const lines = src.split('\n').map((line, i) => ({ line, no: i + 1 }))
+  const talkerCalls = lines.filter(x => x.line.includes('resolveTalker(') && !x.line.includes('async function resolveTalker'))
+  const listCalls = lines.filter(x => x.line.includes('resolveListTarget(') && !x.line.includes('async function resolveListTarget'))
+
+  // 独立反空扫：两条解析路径各自必须可见，防止其中一族调用点被删空却仍靠总数过关。
+  assert.ok(talkerCalls.length >= 5, `只找到 ${talkerCalls.length} 处 resolveTalker 调用，判据像是失效了`)
+  assert.ok(listCalls.length >= 2, `只找到 ${listCalls.length} 处 resolveListTarget 调用，whitelist/blacklist add 判据像是失效了`)
 
   // 拼起来的源码里"第 N 行"没有意义（多个文件拼在一起），只回显片段
-  const bad = calls.filter(x => !x.line.includes('opts.json'))
+  const badTalker = talkerCalls.filter(x => !x.line.includes('opts.json'))
     .map(x => x.line.trim().slice(0, 90))
-  assert.deepEqual(bad, [],
-    `这些调用点没传机器模式标志（第二个参数），JSON 模式下会打散文、成功时还会污染 stdout：${bad.join(' / ')}`)
+  assert.deepEqual(badTalker, [],
+    `这些 resolveTalker 调用点没传机器模式标志（第二个参数），JSON 模式下会打散文、成功时还会污染 stdout：${badTalker.join(' / ')}`)
+
+  // resolveListTarget 必须同时把 opts.json 传给 quiet（第 2 参）和 nonInteractive（第 3 参）
+  const badList = listCalls.filter(x => {
+    const args = callArgs(x.line, x.line.indexOf('resolveListTarget(')).split(',').map(s => s.trim())
+    return args.length < 3 || !args[1].includes('opts.json') || !args[2].includes('opts.json')
+  }).map(x => x.line.trim().slice(0, 90))
+  assert.deepEqual(badList, [],
+    `这些 resolveListTarget 调用点没把 opts.json 同时传给 quiet 和 nonInteractive：${badList.join(' / ')}`)
 })
 
 /**

@@ -6,10 +6,8 @@
 import type { Command } from 'commander'
 import chalk from 'chalk'
 import { prompt } from '../../src/utils/interactivePrompt.js'
-import { chatService } from '../../src/services/chatService.js'
 import { whitelistService } from '../../src/services/whitelistService.js'
-import { resolveTalker } from '../cliShared.js'
-import { isBotChannelUserId } from '../../src/utils/talkerUtils.js'
+import { resolveListTarget } from '../cliShared.js'
 import { join } from 'path'
 
 export function registerWhitelistCommands(program: Command): void {
@@ -46,34 +44,10 @@ export function registerWhitelistCommands(program: Command): void {
     .option('--yes', '确认执行')
     .option('--json', '输出 JSON 格式')
     .action(async (target: string, opts) => {
-      // 解析目标
-      let wxid: string
-      let displayName = target
-      if (target.startsWith('wxid_') || target.includes('@chatroom') || target.includes('@openim')
-          || isBotChannelUserId(target)) {
-        wxid = target
-      } else {
-        try {
-          wxid = await resolveTalker(target, !!opts.json, !!opts.json)
-          const sessions = await chatService.listSessions(undefined, 50)
-          const match = sessions.find(s => s.username === wxid)
-          if (match) displayName = match.displayName || target
-        } catch (e: any) {
-          if (opts.json) console.log(JSON.stringify({ success: false, code: 'TALKER_RESOLUTION_FAILED', error: e.message }))
-          else console.log(chalk.red(`✗ ${e.message}`))
-          if (opts.json) process.exit(1)
-          return
-        }
-      }
+      // 解析目标（统一由 resolveListTarget 做去空白、显式 ID 直通、可见序号与未过滤昵称解析）
+      const { wxid, displayName } = await resolveListTarget(target, !!opts.json, !!opts.json)
 
-      // 检查是否已在名单中
-      if (whitelistService.isAllowed(wxid)) {
-        if (opts.json) console.log(JSON.stringify({ success: true, action: 'whitelist.add', changed: false, target: { wxid, displayName } }))
-        else console.log(chalk.yellow(`"${displayName}" (${wxid}) 已在白名单中`))
-        return
-      }
-
-      // 黑名单中的目标禁止加入白名单
+      // 黑名单中的目标禁止加入白名单（优先于白名单条目检查，避免手工冲突项误报"已在白名单中"）
       if (whitelistService.isBlocked(wxid)) {
         if (opts.json) {
           console.log(JSON.stringify({ success: false, code: 'TARGET_BLOCKED', error: '目标位于黑名单中', target: { wxid, displayName } }))
@@ -81,6 +55,13 @@ export function registerWhitelistCommands(program: Command): void {
         }
         console.log(chalk.red(`\n❌ "${displayName}" (${wxid}) 在黑名单中, 禁止加入白名单`))
         console.log(chalk.gray(`  先解除: weflow-cli blacklist rm ${wxid}\n`))
+        return
+      }
+
+      // 检查是否已在白名单双视图中同时生效（若仅存在于单边视图，确认后继续补齐）
+      if (whitelistService.hasCompleteWhitelistEntry(wxid)) {
+        if (opts.json) console.log(JSON.stringify({ success: true, action: 'whitelist.add', changed: false, target: { wxid, displayName } }))
+        else console.log(chalk.yellow(`"${displayName}" (${wxid}) 已在白名单中`))
         return
       }
 
@@ -131,7 +112,7 @@ export function registerWhitelistCommands(program: Command): void {
     .option('--json', '输出 JSON 格式')
     .action(async (wxid: string, opts) => {
       const name = whitelistService.lookupName(wxid)
-      const exists = whitelistService.isAllowed(wxid)
+      const exists = whitelistService.hasWhitelistEntry(wxid)
       const preview = { action: 'whitelist.remove', target: { wxid, displayName: name } }
       if (!exists) {
         if (opts.json) console.log(JSON.stringify({ success: false, code: 'NOT_FOUND', error: '目标不在白名单中', ...preview }))

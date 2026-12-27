@@ -8,7 +8,7 @@ import { join } from 'path'
 import { homedir } from 'os'
 import { appendFileSync, mkdirSync, existsSync, readFileSync, statSync } from 'fs'
 import { configService, type ListEntry } from './configService.js'
-import { isBotChannelUserId, resolveTalker } from '../utils/talkerUtils.js'
+import { resolveListTarget } from '../utils/talkerUtils.js'
 
 const AUDIT_DIR = join(homedir(), '.weflow-cli')
 const AUDIT_FILE = join(AUDIT_DIR, 'audit-send.log')
@@ -46,10 +46,26 @@ export class WhitelistService {
 
   /** 查 wxid 对应的 displayName, 没有则返回 wxid */
   lookupName(wxid: string): string {
-    const e = configService.getWhitelistEntries().find(x => x.wxid === wxid)
+    const clean = String(wxid || '').trim()
+    const e = configService.getWhitelistEntries().find(x => x.wxid === wxid || (clean && x.wxid === clean))
     if (e?.displayName) return e.displayName
-    const b = configService.getBlacklistEntries().find(x => x.wxid === wxid)
-    return b?.displayName || wxid
+    const b = this.getBlacklistEntries().find(x => x.wxid === clean)
+    return b?.displayName || clean || wxid
+  }
+
+  /** 检查 wxid 是否在任一白名单存储视图中（不因同时位于黑名单而被掩盖，用于管理/移除判定）。 */
+  hasWhitelistEntry(wxid: string): boolean {
+    return configService.getWhitelistEntries().some(e => e.wxid === wxid)
+      || configService.getWhitelist().includes(wxid)
+  }
+
+  /**
+   * 检查 wxid 是否已在 `whitelistEntries` 与 `whitelist` 双视图中同时生效。
+   * 若手工编辑导致只存在于其中一边，确认后的添加操作应补齐该目标，而不是误报「已在白名单中」。
+   */
+  hasCompleteWhitelistEntry(wxid: string): boolean {
+    return configService.getWhitelistEntries().some(e => e.wxid === wxid)
+      && configService.getWhitelist().includes(wxid)
   }
 
   isAllowed(wxid: string): boolean {
@@ -58,37 +74,40 @@ export class WhitelistService {
     return configService.getWhitelist().includes(wxid)
   }
 
-  /** 直接添加 wxid（不解析昵称），用于 CLI 确认后的最终写入 */
+  /** 直接添加 wxid（不解析昵称），用于 CLI 确认后的最终写入；若双视图此前存在分歧，仅更新当前目标不改动无关目标权限。 */
   addDirect(wxid: string, displayName?: string): void {
-    const entries = configService.getWhitelistEntries()
-    if (!entries.some(e => e.wxid === wxid)) {
+    const entries = configService.getWhitelistEntries().map(e => ({ ...e }))
+    const legacy = [...configService.getWhitelist()]
+    let changed = false
+
+    const idx = entries.findIndex(e => e.wxid === wxid)
+    if (idx < 0) {
       entries.push({ wxid, displayName, addedAt: Date.now() })
-      configService.setWhitelistEntries(entries)
-    } else if (displayName) {
-      // 已存在但补全 displayName
-      const idx = entries.findIndex(e => e.wxid === wxid)
-      if (!entries[idx].displayName) {
-        entries[idx].displayName = displayName
-        configService.setWhitelistEntries(entries)
-      }
+      changed = true
+    } else if (displayName && !entries[idx].displayName) {
+      entries[idx].displayName = displayName
+      changed = true
     }
+
+    if (!legacy.includes(wxid)) {
+      legacy.push(wxid)
+      changed = true
+    }
+
+    if (!changed) return
+    configService.setWhitelistEntries(entries, legacy)
   }
 
   async add(target: string): Promise<{ success: boolean; error?: string; wxid?: string; displayName?: string }> {
     let wxid: string
     let displayName: string | undefined
 
-    // 已知格式直接使用，否则通过 resolveTalker 解析
-    if (target.startsWith('wxid_') || target.includes('@chatroom') || target.includes('@openim')
-        || isBotChannelUserId(target)) {
-      wxid = target
-      if (isBotChannelUserId(target)) displayName = target
-    } else {
-      try {
-        wxid = await resolveTalker(target)
-      } catch (e: any) {
-        return { success: false, error: `无法解析 "${target}": ${e.message}` }
-      }
+    try {
+      const resolved = await resolveListTarget(target)
+      wxid = resolved.wxid
+      displayName = resolved.displayName
+    } catch (e: any) {
+      return { success: false, error: `无法解析 "${target}": ${e.message}` }
     }
 
     // 黑名单中的目标禁止加入白名单
@@ -96,22 +115,23 @@ export class WhitelistService {
       return { success: false, error: `"${wxid}" 在黑名单中, 禁止加入白名单` }
     }
 
-    const entries = configService.getWhitelistEntries()
-    if (entries.some(e => e.wxid === wxid)) {
+    if (this.hasCompleteWhitelistEntry(wxid)) {
       return { success: false, error: `"${wxid}" 已在白名单中` }
     }
 
-    entries.push({ wxid, displayName, addedAt: Date.now() })
-    configService.setWhitelistEntries(entries)
+    this.addDirect(wxid, displayName)
     return { success: true, wxid, displayName }
   }
 
   remove(wxid: string): boolean {
-    const entries = configService.getWhitelistEntries()
-    const idx = entries.findIndex(e => e.wxid === wxid)
-    if (idx < 0) return false
-    entries.splice(idx, 1)
-    configService.setWhitelistEntries(entries)
+    const entries = configService.getWhitelistEntries().map(e => ({ ...e }))
+    const legacy = [...configService.getWhitelist()]
+    const nextEntries = entries.filter(e => e.wxid !== wxid)
+    const nextLegacy = legacy.filter(id => id !== wxid)
+    if (nextEntries.length === entries.length && nextLegacy.length === legacy.length) {
+      return false
+    }
+    configService.setWhitelistEntries(nextEntries, nextLegacy)
     return true
   }
 
@@ -121,64 +141,116 @@ export class WhitelistService {
 
   // ====== 黑名单 ======
 
+  /**
+   * 汇总规范去重后的有效黑名单条目：去空白后保留 `blacklistEntries` 元数据，并补齐仅存在于旧 `blacklist` 的 ID。
+   * 黑名单属于拒绝名单，合并双视图不会扩大允许权限，并可防止对单个目标增删时抹掉旧数组中的其他拉黑项或残留空白变体。
+   */
+  private getEffectiveBlacklistEntries(): ListEntry[] {
+    const entries: ListEntry[] = []
+    const byWxid = new Map<string, ListEntry>()
+    for (const raw of configService.getBlacklistEntries()) {
+      const wxid = String(raw?.wxid || '').trim()
+      if (!wxid) continue
+      const existing = byWxid.get(wxid)
+      if (!existing) {
+        const copy: ListEntry = { ...raw, wxid }
+        entries.push(copy)
+        byWxid.set(wxid, copy)
+      } else {
+        if (!existing.displayName && raw.displayName) existing.displayName = raw.displayName
+        if (!existing.reason && raw.reason) existing.reason = raw.reason
+      }
+    }
+    for (const rawWxid of configService.getBlacklist()) {
+      const wxid = String(rawWxid || '').trim()
+      if (wxid && !byWxid.has(wxid)) {
+        const entry: ListEntry = { wxid }
+        entries.push(entry)
+        byWxid.set(wxid, entry)
+      }
+    }
+    return entries
+  }
+
   getBlacklist(): string[] {
-    return configService.getBlacklist()
+    return this.getEffectiveBlacklistEntries().map(e => e.wxid)
   }
 
   getBlacklistEntries(): ListEntry[] {
-    return configService.getBlacklistEntries()
+    return this.getEffectiveBlacklistEntries()
+  }
+
+  /** 检查 wxid 是否在黑名单中（合并 `blacklistEntries` 与旧 `blacklist`，与可见性层同口径去空白）。 */
+  hasBlacklistEntry(wxid: string): boolean {
+    const clean = String(wxid || '').trim()
+    if (!clean) return false
+    return this.getEffectiveBlacklistEntries().some(e => e.wxid === clean)
   }
 
   isBlocked(wxid: string): boolean {
-    return configService.getBlacklist().includes(wxid)
+    return this.hasBlacklistEntry(wxid)
   }
 
   /** 直接添加 wxid 到黑名单 */
   blockDirect(wxid: string, displayName?: string, reason?: string): void {
-    const entries = configService.getBlacklistEntries()
-    if (!entries.some(e => e.wxid === wxid)) {
-      entries.push({ wxid, displayName, addedAt: Date.now(), reason })
+    const clean = String(wxid || '').trim()
+    if (!clean) return
+    const entries = this.getEffectiveBlacklistEntries()
+    const rawEntries = configService.getBlacklistEntries()
+    const rawLegacy = configService.getBlacklist()
+    const idx = entries.findIndex(e => e.wxid === clean)
+    let changed = entries.length !== rawEntries.length
+      || entries.length !== rawLegacy.length
+      || rawEntries.some((e, i) => e?.wxid !== entries[i]?.wxid)
+      || rawLegacy.some((id, i) => id !== entries[i]?.wxid)
+    if (idx < 0) {
+      entries.push({ wxid: clean, displayName, addedAt: Date.now(), reason })
+      changed = true
+    } else {
+      if (displayName && !entries[idx].displayName) {
+        entries[idx].displayName = displayName
+        changed = true
+      }
+      if (reason && !entries[idx].reason) {
+        entries[idx].reason = reason
+        changed = true
+      }
+    }
+    if (changed) {
       configService.setBlacklistEntries(entries)
     }
     // 同步从白名单移除 (黑名单优先级最高)
-    if (configService.getWhitelist().includes(wxid)) {
-      this.remove(wxid)
+    if (this.hasWhitelistEntry(clean)) {
+      this.remove(clean)
     }
   }
 
   async block(target: string, reason?: string): Promise<{ success: boolean; error?: string; wxid?: string; displayName?: string }> {
     let wxid: string
     let displayName: string | undefined
-    if (target.startsWith('wxid_') || target.includes('@chatroom') || target.includes('@openim')) {
-      wxid = target
-    } else {
-      try {
-        wxid = await resolveTalker(target)
-      } catch (e: any) {
-        return { success: false, error: `无法解析 "${target}": ${e.message}` }
-      }
+    try {
+      const resolved = await resolveListTarget(target)
+      wxid = resolved.wxid
+      displayName = resolved.displayName
+    } catch (e: any) {
+      return { success: false, error: `无法解析 "${target}": ${e.message}` }
     }
 
-    const entries = configService.getBlacklistEntries()
-    if (entries.some(e => e.wxid === wxid)) {
+    if (this.hasBlacklistEntry(wxid)) {
       return { success: false, error: `"${wxid}" 已在黑名单中` }
     }
 
-    entries.push({ wxid, displayName, addedAt: Date.now(), reason })
-    configService.setBlacklistEntries(entries)
-    // 同步从白名单移除
-    if (configService.getWhitelist().includes(wxid)) {
-      this.remove(wxid)
-    }
+    this.blockDirect(wxid, displayName, reason)
     return { success: true, wxid, displayName }
   }
 
   unblock(wxid: string): boolean {
-    const entries = configService.getBlacklistEntries()
-    const idx = entries.findIndex(e => e.wxid === wxid)
-    if (idx < 0) return false
-    entries.splice(idx, 1)
-    configService.setBlacklistEntries(entries)
+    const clean = String(wxid || '').trim()
+    if (!clean) return false
+    const entries = this.getEffectiveBlacklistEntries()
+    const next = entries.filter(e => e.wxid !== clean)
+    if (next.length === entries.length) return false
+    configService.setBlacklistEntries(next)
     return true
   }
 

@@ -61,6 +61,28 @@ class VisibilityTests(unittest.TestCase):
         })
         self.assertFalse(v.is_visible('wxid_legacy', st))
 
+    def test_blacklist_unions_entries_and_legacy_views_in_both_modes(self):
+        # Disjoint blacklistEntries + legacy blacklist: both must be hidden.
+        st_bl = v.load_state({
+            'readVisibility': 'blacklist',
+            'blacklistEntries': [{'wxid': 'wxid_a'}],
+            'blacklist': ['wxid_b'],
+        })
+        self.assertFalse(v.is_visible('wxid_a', st_bl))
+        self.assertFalse(v.is_visible('wxid_b', st_bl))
+        self.assertTrue(v.is_visible('wxid_c', st_bl))
+
+        # Explicitly empty blacklistEntries + populated legacy blacklist in whitelist mode:
+        # blacklist still wins over whitelistEntries.
+        st_wl = v.load_state({
+            'readVisibility': 'whitelist',
+            'whitelistEntries': [{'wxid': 'wxid_b'}, {'wxid': 'wxid_c'}],
+            'blacklistEntries': [],
+            'blacklist': ['wxid_b'],
+        })
+        self.assertFalse(v.is_visible('wxid_b', st_wl))
+        self.assertTrue(v.is_visible('wxid_c', st_wl))
+
     def test_semantic_old_chat_records_fail_closed_when_filter_active(self):
         import semantic_search as ss
         state = v.load_state({'readVisibility': 'blacklist',

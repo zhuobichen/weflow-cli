@@ -140,6 +140,40 @@ export async function resolveTalker(input: string, quiet = false, nonInteractive
   }
 }
 
+/**
+ * 名单管理（`whitelist add` / `blacklist add`）专用的打印版目标解析。
+ *
+ * 与 `resolveTalker` 同退出语义（失败按 `quiet` 输出 JSON 或红字并 `exit(1)`），
+ * 区别是名称检索走不受 `readVisibility` 过滤的候选列表，并直接带回 `displayName`，
+ * 不再额外回查受限的 `chatService.listSessions(undefined, 50)`。
+ */
+export async function resolveListTarget(
+  input: string,
+  quiet = false,
+  nonInteractive = false,
+): Promise<{ wxid: string; displayName: string }> {
+  const { isExplicitTalkerId, resolveListTarget: resolveListTargetCore } = await import('../src/utils/talkerUtils.js')
+  const chalk = (await import('chalk')).default
+  try {
+    const trimmed = String(input ?? '').trim()
+    const resolved = await resolveListTargetCore(trimmed, { interactive: !nonInteractive })
+    const displayName = resolved.displayName
+      || (resolved.fromIndex || isExplicitTalkerId(resolved.wxid) ? resolved.wxid : trimmed)
+    if (!quiet && !isExplicitTalkerId(resolved.wxid)) {
+      const prefix = resolved.fromIndex ? `序号[${trimmed.replace(/^\[|\]$/g, '')}] ` : ''
+      console.log(chalk.gray(`  → ${prefix}${displayName} (${resolved.wxid})`))
+    }
+    return { wxid: resolved.wxid, displayName }
+  } catch (e: any) {
+    if (quiet) {
+      console.log(JSON.stringify({ success: false, code: 'TALKER_RESOLUTION_FAILED', error: e.message }))
+      process.exit(1)
+    }
+    console.log(chalk.red(`\n❌ ${e.message}\n`))
+    process.exit(1)
+  }
+}
+
 /** 同上但**不退出进程**：批量路径要自己收集失败项（`export-batch` 用）。 */
 export async function resolveTalkerQuiet(raw: string): Promise<{ ok: boolean; talker?: string; error?: string }> {
   const { resolveTalker: resolveTalkerCore } = await import('../src/utils/talkerUtils.js')

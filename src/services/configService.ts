@@ -352,10 +352,10 @@ export class ConfigService {
     return this.config.whitelistEntries || []
   }
 
-  setWhitelistEntries(entries: ListEntry[]): void {
+  setWhitelistEntries(entries: ListEntry[], whitelist?: string[]): void {
     this.config.whitelistEntries = entries
-    // 同步 string[] 视图, 供旧代码使用
-    this.config.whitelist = entries.map(e => e.wxid)
+    // 同步 string[] 视图, 供旧代码使用；双视图存在手工分歧时允许调用方显式保留原 whitelist
+    this.config.whitelist = whitelist ? [...whitelist] : entries.map(e => e.wxid)
     this.dirty.add('whitelistEntries')
     this.dirty.add('whitelist')
     this.save()

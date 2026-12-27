@@ -49,7 +49,7 @@ import { registerExtrasCommands } from './commands/extras.js'
 import { registerStorageCommands } from './commands/storage.js'
 import { registerProjectGraphCommands } from './commands/project_graph.js'
 import { resolvePackageRoot, openLocalUrl, pythonProcessEnv,
-         startDetachedDailyReader, defaultDailyDate, resolveTalker, resolveTalkerQuiet,
+         startDetachedDailyReader, defaultDailyDate, resolveTalker, resolveListTarget, resolveTalkerQuiet,
          runOneExport,
          installPromptCancelGuard} from './cliShared.js'
 import { registerSyncCommands } from './commands/sync.js'
@@ -2224,25 +2224,9 @@ blacklistCmd
   .option('--yes', '确认执行')
   .option('--json', '输出 JSON 格式')
   .action(async (target: string, opts) => {
-    let wxid: string
-    let displayName = target
-    if (target.startsWith('wxid_') || target.includes('@chatroom') || target.includes('@openim')) {
-      wxid = target
-    } else {
-      try {
-        wxid = await resolveTalker(target, !!opts.json, !!opts.json)
-        const sessions = await chatService.listSessions(undefined, 50)
-        const match = sessions.find(s => s.username === wxid)
-        if (match) displayName = match.displayName || target
-      } catch (e: any) {
-        if (opts.json) console.log(JSON.stringify({ success: false, code: 'TALKER_RESOLUTION_FAILED', error: e.message }))
-        else console.log(chalk.red(`✗ ${e.message}`))
-        if (opts.json) process.exit(1)
-        return
-      }
-    }
+    const { wxid, displayName } = await resolveListTarget(target, !!opts.json, !!opts.json)
 
-    if (whitelistService.isBlocked(wxid)) {
+    if (whitelistService.hasBlacklistEntry(wxid)) {
       if (opts.json) console.log(JSON.stringify({ success: true, action: 'blacklist.add', changed: false, target: { wxid, displayName } }))
       else console.log(chalk.yellow(`"${displayName}" (${wxid}) 已在黑名单中`))
       return
@@ -2288,7 +2272,7 @@ blacklistCmd
   .option('--json', '输出 JSON 格式')
   .action(async (wxid: string, opts) => {
     const name = whitelistService.lookupName(wxid)
-    const exists = whitelistService.isBlocked(wxid)
+    const exists = whitelistService.hasBlacklistEntry(wxid)
     const preview = { action: 'blacklist.remove', target: { wxid, displayName: name } }
     if (!exists) {
       if (opts.json) console.log(JSON.stringify({ success: false, code: 'NOT_FOUND', error: '目标不在黑名单中', ...preview }))
