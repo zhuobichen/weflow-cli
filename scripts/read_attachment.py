@@ -126,7 +126,8 @@ def _md5_referenced_by_talker(config, db_path, talker, md5):
     salt = config.get('ntSalt', '')
     passphrase = RI._passphrase(config)
     try:
-        messages = E.fetch_messages_from_shards(db_path, key_hex, salt, talker, '', passphrase)
+        # 同 main()：返回 (messages, report)，这里只关心消息行。
+        messages, _report = E.fetch_messages_from_shards(db_path, key_hex, salt, talker, '', passphrase)
     except Exception as exc:  # noqa: BLE001
         return None, '读消息失败: %s' % exc
     referenced = set()
@@ -256,14 +257,20 @@ def main():
     salt = config.get('ntSalt', '')
     passphrase = RI._passphrase(config)
     try:
-        messages = E.fetch_messages_from_shards(db_path, key_hex, salt, args.talker, '', passphrase)
+        # fetch_messages_from_shards returns (messages, report) — unpacking was missing,
+        # so messages became a 2-tuple and every row lookup blew up on int(r[0]).
+        messages, _report = E.fetch_messages_from_shards(db_path, key_hex, salt, args.talker, '', passphrase)
     except Exception as exc:  # noqa: BLE001
         return _fail('读消息失败: %s' % exc)
     row = next((r for r in messages if int(r[0] or 0) == args.local_id), None)
     if row is None:
         return _ok({'reason': '这个会话里没有编号 #%d 的消息' % args.local_id})
-    local_type = int(row[2] or 0)
-    content = row[8] or ''
+    # WeChat packs flags into the high 32 bits of local_type (observed 25769803825 for a
+    # file card = 0x600000031, 244813135921 for a quote). The real type is the low 32 bits.
+    local_type = int(row[2] or 0) & 0xFFFFFFFF
+    # message_content 是 Zstandard 压缩的 bytes（magic 28 b5 2f fd）——不解压的话
+    # parse_file_appmsg/parse_* 全都拿不到 md5，最后只会报「不是可读取的文件」。
+    content = E.decode_message_content(row[8])
 
     if local_type == 3:
         result = _call_read_image(args.talker, local_id=args.local_id)

@@ -44,7 +44,10 @@ def run_main(argv, *, rows=(), voice_map=None, subprocess_result=None,
          contextlib.redirect_stdout(out):
         fu.load_config.return_value = CFG
         fu.decrypt_lock.side_effect = lambda v: v
-        fe.fetch_messages_from_shards.return_value = list(rows)
+        # fetch_messages_from_shards 现返回 (messages, report)；只解包 messages，报告由上层决定是否使用。
+        fe.fetch_messages_from_shards.return_value = (list(rows), {})
+        # 正文先经 Zstandard 解压（read_attachment 现在统一走 decode_message_content）；测试行是明文，原样返回。
+        fe.decode_message_content.side_effect = lambda v: v
         fe.parse_file_appmsg.side_effect = lambda content: parse_info
         fe.load_resource_media_map.return_value = {}
         fe.extract_media_md5s.side_effect = lambda v: __import__('re').findall(
