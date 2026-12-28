@@ -33,6 +33,7 @@
 """
 import argparse
 import ast
+import functools
 import glob
 import json
 import os
@@ -225,9 +226,27 @@ def _run_cli(args, timeout=CLI_TIMEOUT, merge=True):
         return out.read().decode('utf-8', 'replace')
 
 
+@functools.lru_cache(maxsize=None)
+def _cli_help_cached(path_tuple):
+    """同一进程里每个命令路径只问一次 `--help`。
+
+    为什么缓存：审计命令面时同一个命令会被多条文档行/多条 capabilities 串反复检查；
+    每次重跑一次真实 CLI（约 1–2 秒）会把几百条检查拖到十几分钟。帮助输出在一次检查内
+    是确定的；缓存只省重复启动，不放宽判据。`_run_cli` 的超时/异常仍会原样抛出（不缓存失败？——
+    lru_cache 会缓存异常，这里把异常转成不缓存：见下）。
+    """
+    return _run_cli([*path_tuple, '--help'])
+
+
 def cli_help(path, cli=None):
     """问真实 CLI。取不到（超时）就抛 `CliHelpTimeout` —— 由调用方报错，不许当成"没问题"。"""
-    return _run_cli([*path, '--help'])
+    key = tuple(path)
+    try:
+        return _cli_help_cached(key)
+    except CliHelpTimeout:
+        # 超时可能是临时的；不把失败留在缓存里，让下一次/另一条检查能重新判定。
+        _cli_help_cached.cache_clear()
+        raise
 
 
 def default_files():
@@ -405,6 +424,8 @@ def main():
                         help='要扫的 markdown（缺省：README + 仓库根那几份 + docs/*.md，'
                              '排除按性质记录过去的 CHANGELOG 与 DECISIONS）')
     parser.add_argument('--json', action='store_true')
+    parser.add_argument('--no-capabilities', action='store_true',
+                        help='只查 --files 的文档，跳过 capabilities --json 那半（定向反例测试用；默认仍全查）')
     parser.add_argument('--self-test', action='store_true', help='只跑判据的正对照')
     args = parser.parse_args()
 
@@ -430,7 +451,8 @@ def main():
             findings += check_python_call(name, lineno, script, rest)
 
     # 第二个手写面：`capabilities --json` 的 `cli:` 与 `preview:` 串（学这个项目的入口，也是手写的）。
-    caps = capability_commands()
+    # `--no-capabilities` 只给定向反例测试省时间；默认不关，且默认缺 caps 仍按反空扫失败处理。
+    caps = [] if args.no_capabilities else capability_commands()
     cap_forms = 0
     for where, command in caps:
         for form in command_forms(command):
@@ -470,7 +492,7 @@ def main():
     if not args.files and doc_checked == 0:
         print('反空扫失败：缺省文档里一条命令都没扫到，这次"通过"不作数。')
         return 2
-    if not caps:
+    if not args.no_capabilities and not caps:
         print('反空扫失败：`capabilities --json` 里一条 `cli:` 串都没读到，这一半没有被检查。')
         return 2
     return 1 if findings else 0

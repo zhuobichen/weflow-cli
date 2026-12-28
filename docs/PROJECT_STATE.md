@@ -1,5 +1,7 @@
 # Project State
 
+- **旧功能重审（D-267，2026-12-28，待发布；A–F 卡）** 菜单 21 项改走公开 argv 解析（`bin/menuPlan.ts`；sessions 直接/菜单各 1 次；`--` 保护会话名/正文；单人待办拒绝零查询；不补 `--yes`，副作用动作先确认；取消 130）；`capabilities.writesFiles` 由注解派生含 `export_chat`+`topic_scan`；`ask` 消费判据文档化（`unimplemented`/`answer:null`/`insufficient`，未补缺失路由）；`search_knowledge` 语义兜底四态分开（agent-v1.3.1 / EXP-055）；README 中英按任务重排（安装→一次查清→复核承诺→持续跟进→深度功能）、COMMANDS 全量入口索引（运行时核对 83 顶层）、AGENT 工具分栏/补漏、`--help` 选路示例；E 演示文本转录与 G 试用准备在 `output/review/audit-724aa30/`；F 守卫 `test/docs-guards.test.ts` + `scripts/check_command_index.mjs`；未 push、未发布。
+
 - **品牌与 README（D-266，2026-12-28，待发布）** 新蓝发吉祥物 + 终端气泡 + `weflow-cli` 字标；README 用独立浅/暗透明头图（600px `<picture>`），根 `logo.png` 为 1024² 透明方形构图（仅吉祥物/发夹/气泡/光标/星光），新增仅气泡的 `icon-bubble.svg`；`scripts/make_brand.py` 生成，旧 SVG/旧 logo 保留回退（旧 `make_wordmark.py` 不覆盖新素材）。README 中英改为「本地微信数据工具与 AI 接入平台」12 段顺序，日报/年报截图归位；静态资产不带动画。
 
 - **内置日报阅读器（待发布）** 无自定义模板时，文章页在正文加载完成后初始化笔记，保存前保留选区，读取时解码文章路径。内置文章页使用单栏正文和独立笔记栏。以虚构文章在 Linux Chromium 验证保存、刷新、删除和中文主题恢复。已有 `biz-daily/.template/article.html` 仍优先，历史 HTML 不会自动重写。

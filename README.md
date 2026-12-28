@@ -3,47 +3,14 @@
     <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/hero-dark.png">
     <img src="./docs/assets/hero-light.png" width="600" alt="weflow-cli — 本地微信数据工具与 AI 接入平台">
   </picture>
-  <h3>把微信里的数据，变成可检索、可阅读、可交给 AI 的本地资产。</h3>
-  <p>聊天记录、收藏与朋友圈、公众号日报、知识库和年度报告，在自己的电脑上读、搜、导出；也能把这些只读能力接给 Agent。</p>
-  <p><a href="#通用检索示例"><b>检索</b></a>　·　<a href="#快速安装">安装</a>　·　<a href="#完整功能导航">功能</a>　·　<a href="#ai-助手与-mcp">AI / MCP</a>　·　<a href="#年度报告">年度报告</a>　·　<a href="./docs/README.md">文档</a>　·　<a href="./README.en.md">English</a></p>
+  <h3>把微信里说过的话找回来，把答应的事跟下去。</h3>
+  <p>weflow-cli 从你有权访问的本机微信数据中检索聊天、整理阅读资料和导出记录。可以在终端直接用，也可以交给你常用的 AI 工具。</p>
+  <p><a href="#安装与检查"><b>安装</b></a>　·　<a href="#一次查清">一次查清</a>　·　<a href="#复核承诺">复核承诺</a>　·　<a href="#持续跟进">持续跟进</a>　·　<a href="#与同类工具怎么选">怎么选</a>　·　<a href="#ai-助手与-mcp">AI / MCP</a>　·　<a href="./docs/README.md">文档</a>　·　<a href="./README.en.md">English</a></p>
 </div>
 
-## 品牌与定位
+**本地优先，默认无内置遥测。** 数据库一律只读打开；导出、日报、专题与索引落在本地。联网路径、模型调用与权限边界见 [隐私与安全](#隐私与安全)、[SECURITY.md](./SECURITY.md) 与 [Agent 指南](./docs/AGENT.md)。
 
-**weflow-cli 是本地优先的微信数据工具与 AI 接入平台。** 它把散落在微信里的聊天记录、收藏、朋友圈、公众号文章和阅读痕迹，整理成可检索、可导出、可翻阅的内容；同一套只读能力通过命令行、HTTP API 与 MCP 交给自己的 Agent。默认不登录你的账号、不上传聊天内容、无内置遥测。
-
-- **数据在自己的电脑上**：数据库一律只读打开；导出、日报、年报和索引都落在本地。可用 `readVisibility` 限制可见会话，默认关闭。
-- **三种使用方式**：终端命令与 JSON、本地浏览器页面（日报阅读器、导出网页、交互年报）、MCP / 内置助手。
-- **AI 是可选层**：`ask`、知识库问答、MCP 与助手按需接入自己的模型；不发工具调用外的地方就不出网，详见 [安全说明](./SECURITY.md)。
-- 本项目与微信、腾讯无官方隶属关系；请只处理本人或明确获授权的数据。
-
-### 与同类工具怎么选
-
-| 使用方式 | weflow-cli | 适合谁 |
-| --- | --- | --- |
-| 浏览器阅读 | 日报、导出网页、年度报告 | 喜欢直接翻阅的人 |
-| 命令行与 JSON | 可组合的查询和导出命令 | 需要定期归档或处理数据的人 |
-| MCP 接入 | ✅ 47 个工具 | 希望用自己的 Agent 查询的人 |
-
-偏好双击启动的桌面应用，可以看看 [WeFlow](https://github.com/hicccc77/WeFlow) 和 [Moect](https://github.com/mofan6/Moect)。本项目与它们相互独立。已有项目集成可参考 [WeChatAgent](https://github.com/sourcepro5/WeChatAgent)、[she-love-me](https://github.com/863401402/she-love-me) 和 [wechat-bridge](https://github.com/zakir300408/wechat-bridge)。
-
-## 通用检索示例
-
-装好之后，最常用的三个只读动作：
-
-```bash
-weflow-cli messages "联系人A" -n 5 --json
-weflow-cli search-messages -q "在船上" --since 30d
-weflow-cli ask "上个月我答应过谁什么"
-```
-
-- `messages` 读取指定会话最近几条，发送方、时间与回执一起给出；`--json` 外层带 `meta.coverage`、分片统计和下一步建议。
-- `search-messages` 在本地聊天全文索引里按关键词、时间与类型找原话，纯本地不出网。
-- `ask` 走「路由 → 取证据 → 判定 → 组句 → 校验」，每条结论挂原话；想完全不把问题送出本机时用 `weflow-cli ask "…" --profile offline`。
-
-> 看结果时先看覆盖范围：`meta.coverage` 为 `partial` 或 `unverified` 时，不能凭空白结果断言「从没说过」。即使是 `complete`，也只针对本次查询范围；翻页还要看 `meta.pagination.mayHaveMore`。
-
-## 快速安装
+## 安装与检查
 
 处理自己的数据时，需要 **Node.js 22.13+、Python 3.10+** 和已登录本人微信的电脑。先看 [Windows、macOS、Linux 的实测范围](./docs/COMPATIBILITY.md)。
 
@@ -53,25 +20,79 @@ weflow-cli setup
 weflow-cli check --json
 ```
 
-`setup` 安装运行依赖。`check` 返回的 `success` 表示检查执行成功；请核对 `configuration.initialized`、`dependencies` 和 `nextSteps`，未就绪时按 [安装指南](./docs/SETUP.md) 排查。也可以使用文末的安装脚本。
+`setup` 安装运行依赖，可能联网。`check` 返回的 `success` 表示检查命令执行成功，不等于数据一定可读；请核对 `configuration.initialized`、`dependencies` 和 `nextSteps`，未就绪时按 [安装指南](./docs/SETUP.md) 排查。本地数据可读、模型可用、消息通道登录与守护进程运行是分别就绪的，见 [Agent 指南](./docs/AGENT.md)。只想先试读日报阅读器，可以不接微信，直接看 [公众号日报](#公众号日报) 一节。
 
-## 完整功能导航
+## 一次查清
 
-| 想做什么 | 从这里开始 |
-| --- | --- |
-| 聊天记录：读取、搜索、同步、导出 | [聊天与导出](#聊天与导出) · `messages` / `search-messages` / `export` |
-| 微信收藏与朋友圈本地缓存 | [收藏与朋友圈](#收藏与朋友圈) · `fav` / `sns` |
-| 公众号日报生成、阅读、划线笔记 | [公众号日报](#公众号日报) · `daily` / `daily-server` |
-| 知识库：概念页、语义搜索、问答、Obsidian Vault | [知识库](#知识库) · `wiki` / `search` / `vault` / `ask` |
-| 年度数字生活报告（六套交互版式） | [年度报告](#年度报告) · `annual-report` |
-| 内置助手、终端对话与 MCP 接入 | [AI 助手与 MCP](#ai-助手与-mcp) · `agent` / `assistant` / `mcp-config` |
-| 本地 HTTP API、JSON 契约、项目图谱与二次开发 | [开发集成](#开发集成) · `serve` / `project-graph` |
-| 可见性、隐私边界与安全模型 | [隐私与安全](#隐私与安全) · `readVisibility` |
-| 全部命令与参数 | [COMMANDS.md](./docs/COMMANDS.md) · [JSON 契约](./docs/DATA_CONTRACT.md) · [HTTP API](./docs/HTTP_API.md) |
+**“周五交最终版”是谁说的？** 先在本地全文索引里按关键词找候选，再打开会话核对原话。
+
+```bash
+weflow-cli search-messages -q "最终版" --since 30d --json
+```
+
+从命中里核对时间、说话人和会话。若会话确为“示例群”，再读最近一段；最近 20 条可能还没覆盖那条消息。
+
+```bash
+weflow-cli messages "示例群" -n 20 --json
+```
+
+看结果先看覆盖：`meta.coverage` 为 `partial` 或 `unverified` 时，不能凭空白结果断言“从没说过”；即使是 `complete`，也只针对本次查询范围，翻页还要看 `meta.pagination.mayHaveMore`。没有命中时先查时间范围和索引（`weflow-cli index status --json`）。刚开完会、想先看刚才错过什么，可用 `weflow-cli new-messages --since 1h --json` 按时间窗看增量，它不是微信未读。
+
+## 复核承诺
+
+**我答应了什么，后来办了吗？** 先看候选与原话，再查同一事项的后续；只看到“收到”不等于交付。
+
+```bash
+weflow-cli promises --days 30 --talker "联系人A" --json
+```
+
+也可以用 `ask` 走已实现的取证路径：
+
+```bash
+weflow-cli ask "我答应过谁什么" --profile offline --json
+```
+
+`ask` 当前只实现 `promises` / `search_chats` / `stats` 三条路由，不回答所有问题。看结果时分开三件事：
+
+- `success` 与退出码只表示命令执行；
+- `verdict=unimplemented` 且 `answer:null`：这条问题尚未实现，按 `note` / `suggest` 去 `weflow-cli search` 等现成命令（例如知识库问题会建议 `search`）；
+- `verdict=answered` 且 `verified=true` 并有 `citations`：有可回查的证据；`verdict=insufficient`：路由已实现，但证据不足，按证据缺口保留未知。
+
+`--profile offline` 只让这次 `ask` 的已实现路由留在本机，不承诺整个会话或产品不出网。`awaiting`（谁在等我回话）会读取聊天正文并调用已配置的判断模型；`draft` 会调用判断与生成模型。两者都先 `--dry-run` 看范围，确认后才 `--yes`；`draft` 默认只出候选文本，只有 `--pick N --send --yes` 才真的发送。已登记的待办看 `todos`，询价/合作信号看 `leads`；它们和“我承诺了什么”的候选不是同一张表。
+
+## 持续跟进
+
+**明天打开，书展又多了什么？** 已有相关日报或待办时，第一次建专题；之后重复最后两行。创建、扫描会更新本地专题文件；先看扫描成功的来源和警告，再看收进来的材料。
+
+```bash
+weflow-cli topic create "秋季书展" --keywords "书展"
+weflow-cli topic scan "秋季书展"
+weflow-cli topic show "秋季书展"
+```
+
+`topic show` 默认只是浏览，不消费未读；只有准备把未读项标为已读时才加 `--new`：
+
+```bash
+weflow-cli topic show "秋季书展" --new
+```
+
+支持 MCP 的助手可用 `wechat.get_topic` 的 `new_only=true` 预览未读，它保留未读状态；`wechat.topic_scan` 会写本地专题文件，需要显式调用。专题只按关键词归集线索并保留引用，不替你总结决策；知识库存的是概念，记忆存的是偏好，三者不能相互充当原始证据。
+
+**已有 DSH 或其他助手？** 能调命令就从上面的 `--json` 开始；客户端支持 MCP 时运行 `weflow-cli mcp-config` 查看接入配置，先只列工具，再按任务授权。想直接在终端继续聊，用 `weflow-cli agent --dry-run --json` 查看引擎与记忆身份。实际提问前核实模型、记忆和日志设置；不要把配置、身份和聊天原文贴到公开渠道。
+
+## 与同类工具怎么选
+
+| 使用方式 | weflow-cli | 适合谁 |
+| --- | --- | --- |
+| 浏览器阅读 | 日报、导出网页、年度报告 | 喜欢直接翻阅的人 |
+| 命令行与 JSON | 可组合的查询和导出命令 | 需要定期归档或处理数据的人 |
+| MCP 接入 | ✅ 47 个工具 | 希望用自己的 Agent 查询的人 |
+
+偏好双击启动的桌面应用，可以看看 [WeFlow](https://github.com/hicccc77/WeFlow) 和 [Moect](https://github.com/mofan6/Moect)。本项目与它们相互独立。已有项目集成可参考 [WeChatAgent](https://github.com/sourcepro5/WeChatAgent)、[she-love-me](https://github.com/863401402/she-love-me) 和 [wechat-bridge](https://github.com/zakir300408/wechat-bridge)。更多问答见 [FAQ](./docs/FAQ.md)。
 
 ## 聊天与导出
 
-`sessions` 看会话；`messages` 读一个会话；`search-messages` 跨会话找原话；`export` 把一段聊天导出成可分享的网页或其他格式，`export-batch` 批量处理多个会话（失败隔离）。
+`sessions` 看会话；`messages` 读一个会话；`search-messages` 跨会话找原话；`new-messages` 按时间窗看增量；`export` 把一段聊天导出成可分享的网页或其他格式，`export-batch` 批量处理多个会话（失败隔离）。
 
 ```bash
 weflow-cli sessions
@@ -81,8 +102,8 @@ weflow-cli export-batch html --batch "联系人A,联系人B"
 ```
 
 - `export` 支持 `html` / `json` / `md` / `txt` / `csv` / `excel` 等格式；`--media` 可同时抽出图片、文件与语音原音频（SILK→WAV），`--contract weflow-v1` 输出稳定 JSON 契约。
-- 增量导出与续传：`export --incremental` / `--resume`；分片未读全时写盘前拒绝（`EXPORT_COVERAGE_INCOMPLETE`），已有文件与检查点保持不变。
-- 同步检查点：`weflow-cli sync run/status/verify` 记录重叠窗口与累计覆盖；`partial` 与「未知」分开，`--json` 回执里带 `pendingCoverage` 与下一步。
+- 增量导出与续传：`export --incremental` / `--resume`；分片未读全时写盘前拒绝（`EXPORT_COVERAGE_INCOMPLETE`），已有文件与检查点保持不变。`--append` 只往 JSONL 末尾追加，**不去重**；重复跑同一范围会重复行。
+- 同步检查点：`weflow-cli sync run/status/verify` 记录重叠窗口与累计覆盖；`partial` 与「未知」分开，`--json` 回执里带 `pendingCoverage` 与下一步。核对已有覆盖先用 `sync status` / `sync verify`，缺片不当完成。
 - 覆盖口径与边界见 [SYNC_CONTRACT.md](./docs/SYNC_CONTRACT.md) 和 [DATA_CONTRACT.md](./docs/DATA_CONTRACT.md)。
 
 ## 收藏与朋友圈
@@ -101,7 +122,9 @@ weflow-cli sns export -o output/sns --media
 
 ## 公众号日报
 
-`daily` 抓取订阅号文章并生成本地日报；`daily-server` 启动内置阅读器，可搜索、筛选未读、收藏、选中文字写笔记、故事/海报和整卷打印。内置阅读页默认不安装自定义模板，已有 `biz-daily/.template/article.html` 时仍优先使用。
+`daily` 抓取订阅号文章并生成本地日报；`daily-server` 打开内置阅读器，可搜索、筛选未读、收藏、选中文字写笔记、故事/海报和整卷打印。内置阅读页默认不安装自定义模板，已有 `biz-daily/.template/article.html` 时仍优先使用。
+
+**生成和读取是两件事**：`daily` 生成会抓取、按需调用 AI 并写盘，`daily --no-ai` 只关 AI（抓取文章或图片仍可能联网，生成仍会写盘），`daily --dry-run` 只预览文章、不调用 AI 或写入日报；`daily-server` 与 MCP `wechat.get_daily` 只读取已有日报，没有那天的日报时不会替你自动生成。
 
 ![公众号日报列表实机截图。八篇示例文章分为五个主题，可以搜索来源、筛选未读和收藏。](./docs/images/daily-reader.png)
 
@@ -112,7 +135,7 @@ weflow-cli daily --date YYYY-MM-DD --no-ai
 weflow-cli daily-server --date YYYY-MM-DD --open
 ```
 
-`--no-ai` 关闭本次 AI 处理（抓取文章或图片仍可能联网）；已有日报可直接运行第二条命令。`--yesterday` 可补跑昨天，`--skip-images` / `--keep-images` 控制图片缓存。
+已有日报可直接运行第二条命令。`--yesterday` 可补跑昨天，`--skip-images` / `--keep-images` 控制图片缓存。
 
 ![公众号日报阅读器实机截图。左边是文章和两处划线，右边是对应的原句与笔记。](./docs/images/daily-notes.png)
 
@@ -139,8 +162,10 @@ weflow-cli ask "上个月我答应过谁什么" --profile offline
 weflow-cli chat "上次聊到的方案" --line all --yes
 ```
 
-- `search` 支持 `--line wiki|chat|all`，默认文章线；`chat` / `vault rag` 会把筛选后的上下文交给模型，需自行确认出境；`--profile offline` 的 `ask` 不出网。
-- 笔记与知识卡：`chat-notes`、`article-notes`、`fav-notes`、`user-notes`、`pdf-notes` 只写本地，不发送；`vault` 可同步/检索 Obsidian Vault。
+- `search` 默认只搜文章线，支持 `--line wiki|chat|all`；语义检索需先建索引，向量嵌入与（默认）重排可能访问云端。`--phrase` 做纯本地精确短语检索；`--dry-run` 只预览；`--yes` 是执行确认。
+- `chat` / `vault rag` 会把筛选后的上下文交给模型，先 `--dry-run` 看范围，确认后才 `--yes`；`ask --profile offline` 只覆盖已实现路由，不是全产品离线承诺。
+- 笔记与知识卡：`chat-notes`、`article-notes`、`fav-notes`、`user-notes`、`pdf-notes` 不替你发送消息，但会把选取的正文或笔记发给生成模型（先 `--dry-run`，确认后才 `--yes`）。`pdf-notes` 的本机 OCR 与生成分开：`--ocr auto` 在本机引擎不可用时可能走云端，`--ocr local` 强制本机，`--ocr-only` 只做识别不调生成模型；`article-notes --refresh-summaries` 是本地步骤。`vault` 可同步/检索 Obsidian Vault：`vault sync` 推送远端、`vault tag` / `vault rag` 调模型、`vault sync-weread` 请求微信读书，均以 `--dry-run` 预览、`--yes` 显式确认。
+- 内置助手与 MCP 的 `search_knowledge` 先查本地概念页；本地无命中且配置了 `dashscopeApiKey` 时，会把查询词发给 dashscope 做语义兜底（没有 `confirm` 门），未配置时明确说“未检索语义索引”，不把未查说成没有。
 - 证据与评测口径见 [ASK_EVIDENCE_MAP.md](./docs/ASK_EVIDENCE_MAP.md) 和 [提示词示例](./docs/prompts.md)。
 
 ## 年度报告
@@ -153,20 +178,27 @@ weflow-cli chat "上次聊到的方案" --line all --yes
 weflow-cli annual-report 2026 --hide-names --skip-ai
 ```
 
+- 交互终端会先确认；脚本或 JSON 场景用 `--dry-run` 预览、`--yes` 确认。默认 HTML 版在有配置时可能把统计摘要发给 AI 服务；`--skip-ai` 跳过 AI 总结，只做本地统计与 HTML；`--report-format json` 是纯本地结构化统计，不写文件、不调 AI。
 - 用 `--template rich-ink`（或 `rich-letter` / `rich-press` / `rich-orbit` / `rich-atlas` / `rich-pop`）指定首屏；旧 CSS 模板仍可显式 `--template classic` 等使用。
 - [下载示例 HTML](https://github.com/zhuobichen/weflow-cli/raw/refs/heads/master/docs/showcase/annual-report-sample.html) 可在浏览器翻阅；统计口径、字段与隐私说明见 [ANNUAL_REPORT.md](./docs/ANNUAL_REPORT.md)。
 - **分享前请检查画面。** `--hide-names` 只控制页面显示，原始 HTML 仍可含个人信息；建议只分享核对过的截图或海报。
 
 ## AI 助手与 MCP
 
-同一套只读能力也开放给 Agent：内置助手有 **43 个助手工具**；MCP 接口共 47 个工具（35 个由助手工具派生 + 12 个手写），两者有重叠。接入前请确认客户端会把哪些工具结果交给模型。
+同一套只读能力也开放给 Agent：内置助手有 **43 个助手工具**；MCP 接口共 47 个工具（35 个由助手工具派生 + 12 个手写），两者有重叠：共用 35 个，内置独有 8 个（含权限与内部控制），MCP 专有 12 个。接入前请确认客户端会把哪些工具结果交给模型。
+
+**内置助手适合“带着偏好、隔天继续查同一件事”**：同一记忆桶在 `agent`（终端入口）、`panel`（本机窗口）与已配置守护进程之间可复用记忆与场景；`agent` 每次是新进程，配额与串行队列不跨进程共享。只查一条记录、一次导出或固定统计，直接用命令更容易复核；已经有 DSH 等宿主时不必再装内置助手，从上面的 CLI JSON 或 MCP 接入即可。本地数据就绪、模型可用、消息通道登录和守护进程运行是四件分别确认的事，详见 [Agent 指南](./docs/AGENT.md)。
 
 ```bash
+weflow-cli agent --dry-run --json
 weflow-cli agent "帮我找上周答应过的两件事"
-weflow-cli assistant start --yes
 weflow-cli assistant status
 weflow-cli mcp-config
 ```
+
+要常驻（微信消息通道、本机面板/本机入口）时再评估 `assistant start`；它先 `--dry-run` 预览，真正启动需显式 `--yes`。`panel` 打开本机窗口同样以显式 `--yes` 确认。`--yes` 只表示对当前动作的确认，不是跳过所有确认的开关。
+
+**MCP 的权限与联网边界**：47 个工具里，会写本地文件的是 `wechat.export_chat` 与 `wechat.topic_scan`；会把内容发给云端模型并要求 `confirm:true` 的是 `who_owes_reply`、`search_chats`、`search_semantic`、`draft_reply`（不传 `confirm` 只返回预览）；`search_knowledge` 在本地无命中且配置 `dashscopeApiKey` 时会向 dashscope 发查询词；`fetch_article`、`search_public`、`read_favorite`、`get_weread` 会访问网络。`readOnlyHint` 只是 MCP 协议提示，不代表不联网。`wechat.get_topic` 预览不消费未读，CLI `topic show --new` 才消费；`wechat.promises` / `wechat.leads` 是 MCP 手写工具，内置助手没有同名专用工具，查承诺可用 CLI `promises` 或已实现的 `ask`。
 
 **把这段发给 Agent（两步接入）**：把下面这段发给能在本机运行命令的 Agent（Claude Code / Codex / Cursor 等）。
 
@@ -177,7 +209,7 @@ weflow-cli mcp-config
    不读取聊天正文，不导出文件，不把本机标识、路径或配置发到外部。
 ```
 
-[Agent 指南](./docs/AGENT.md) · [SKILL.md](./skills/weflow-cli/SKILL.md) · [LLM 索引](./docs/llms.txt) · [Registry 清单](./server.json)。内置助手与 MCP 不提供发送工具；`send` 只作为显式 CLI 命令存在。
+[Agent 指南](./docs/AGENT.md) · [SKILL.md](./skills/weflow-cli/SKILL.md) · [LLM 索引](./docs/llms.txt) · [Registry 清单](./server.json)。内置助手与 MCP 不提供发送工具；`send` 只作为显式 CLI 命令存在，`draft` 也只有显式 `--pick N --send --yes` 才会发送。
 
 ## 开发集成
 
@@ -204,10 +236,12 @@ python -m pytest test/
 ## 隐私与安全
 
 - 只在自己控制的设备上，处理本人账号中自己拥有或明确获授权的数据。请遵守当地法律和平台条款，留意第三方工具带来的账号风险。
-- 本地优先，默认无内置遥测。公众号抓取、云端问答路由、模型和外部客户端可能传出请求、问题或相关内容；导出文件也请妥善保管。
+- 本地优先，默认无内置遥测。**可能联网的不止模型**：公众号抓取与正文/图片下载、微信读书、公开文章搜索、`search`/`search-index` 的嵌入与重排、`chat`/`vault rag`/`ask`（非 offline）/`report`/`review`/`awaiting`/`draft`/`decide`/`timeline --ai`/笔记生成等的模型调用，以及配置了 `dashscopeApiKey` 时 `search_knowledge` 的语义兜底，都可能把请求、问题或相关内容发出本机。`daily --no-ai` 仍可能抓网与写盘；`ask --profile offline` 只覆盖已实现路由；`--dry-run`、`--skip-ai`、`--no-ai` 等开关只影响对应命令。导出文件也请妥善保管。
 - **可见性过滤**：`weflow-cli config set readVisibility blacklist --yes`（或 `whitelist`，默认 `off`）按会话限制 MCP 与只读链路；它保护的是读取视图，不是磁盘加密，也不覆盖群成员级与账户级统计。详见 [SECURITY.md](./SECURITY.md)。
 - **隐私显示**：`--hide-names` 只影响交互年报的显示（也可在页面切换）；原始 HTML 仍可能含真实数据，未知模板/历史文件也请先检查再分享。
-- MCP 与内置助手不提供发送工具；`send` / `draft --send` 等发送动作必须显式调用。
+- **确认边界**：模型、抓取、远端推送、写盘与发送各有自己的确认：CLI 的模型/外部动作通常先 `--dry-run`、再 `--yes`；MCP 的四个云端工具要求 `confirm:true`（默认只返回预览）；`draft` 默认只出候选文本，只有 `--pick N --send --yes` 才真的发送。MCP 与内置助手不提供发送工具；`send` / `draft --send` 等发送动作必须显式调用。
+- **MCP 提示不是安全边界**：`readOnlyHint` 不代表不联网，`openWorldHint` 与 `confirm` 也各管一件事；以 [docs/MCP.md](./docs/MCP.md) 与 `capabilities --json` 的 `safety.mcpSurface` 为准。
+- **不要把配置、身份和聊天原文贴到公开渠道**：wxid、token、密钥、本机路径、日志和聊天全文都按敏感信息处理；对外报问题时用 `weflow-cli check --report` 的脱敏结论。
 
 ---
 
@@ -222,6 +256,6 @@ python -m pytest test/
 
 </details>
 
-感谢 [SQLCipher](https://github.com/sqlcipher/sqlcipher)、[PyWxDump](https://github.com/xaoyaoo/PyWXDump)、[WeChatMsg](https://github.com/LC044/WeChatMsg)、[chatlog](https://github.com/sjzar/chatlog) 和每一位贡献者。
+感谢 [SQLCipher](https://github.com/sqlcipher/sqlcipher)、[PyWxDump](https://github.com/xaoyaoo/PyWxDump)、[WeChatMsg](https://github.com/LC044/WeChatMsg)、[chatlog](https://github.com/sjzar/chatlog) 和每一位贡献者。
 
 [MIT](./LICENSE) · 本项目与微信、腾讯无官方隶属关系。

@@ -475,8 +475,14 @@ def main() -> int:
         return 0
 
     if args.build_index:
-        print('正在建立补充索引（首次会扫全部分片，之后按消息库变更自动重建）…')
-        built = msg_index.build(config, progress=lambda m: print(m, flush=True), force=args.force)
+        if args.json:
+            # `--json` 时 stdout 必须是**一份** JSON；进度/提示走 stderr（与 search_index.py 同口径）。
+            print('正在建立补充索引（首次会扫全部分片，之后按消息库变更自动重建）…', file=sys.stderr, flush=True)
+            progress = lambda m: print(m, file=sys.stderr, flush=True)
+        else:
+            print('正在建立补充索引（首次会扫全部分片，之后按消息库变更自动重建）…')
+            progress = lambda m: print(m, flush=True)
+        built = msg_index.build(config, progress=progress, force=args.force)
         if args.json:
             emit({'success': bool(built.get('ok')), **built})
         elif built.get('ok'):

@@ -365,7 +365,8 @@ def main():
         if not api_key:
             print('[ERROR] 缺少 DeepSeek API key')
             sys.exit(1)
-        print(f'扫描最近 {args.days} 天的聊天记录...')
+        # `--json` 时 stdout 只留一份 JSON；扫描提示走 stderr（人读模式不变）。
+        print(f'扫描最近 {args.days} 天的聊天记录...', file=sys.stderr if getattr(args, 'json', False) else sys.stdout)
         result = extract_todos(api_key, days=args.days)
         emit(result, indent=2)
 

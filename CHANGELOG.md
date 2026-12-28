@@ -25,6 +25,7 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 - **品牌资产** 新蓝发吉祥物 + 终端气泡 + `weflow-cli` 字标：README 使用独立浅/暗两版透明头图（`<picture>` 自动切换，600px 展示）；根 `logo.png` 换成 1024×1024 透明方形构图（仅吉祥物/发夹/气泡/青色光标/星光，无字标）；新增极简终端气泡 SVG 小图标；新增 `scripts/make_brand.py` 生成脚本；旧版 SVG 头图/字标与旧 logo 保留在 `docs/assets/` 作回退；当前为静态资产（不带动画）。
 - **README 定位与结构** 中英同步改为「本地微信数据工具与 AI 接入平台」；按 品牌与定位 → 通用检索示例 → 快速安装 → 完整功能导航 → 聊天与导出 → 收藏与朋友圈 → 公众号日报 → 知识库 → 年度报告 → AI 助手与 MCP → 开发集成 → 隐私与安全 组织；日报与年报实机截图放回对应章节。
 - **内置日报阅读器** 无自定义模板时修复文章页笔记初始化、保存前选区保留、`/api/notes` 路径解码，正文单栏/笔记栏独立、390px 无横向溢出、首页主题持久化；新增虚构文章演示 `examples/daily-reader.py` 与阅读器截图。
+- **旧功能重审（A–F，D-267，agent-v1.3.1）** 交互菜单 21 项不再空操作：选择转公开 argv 执行（sessions 直接/菜单各 1 次），会话名与正文经 `--` 传递，取消退出 130；单人提取待办无等价范围时明确拒绝且不扫全库；不补 `--yes`，无自身确认门的助手/阅读器/日报/初始化先确认。MCP 写文件清单由注解派生，含 `export_chat` 与 `topic_scan`。`ask` 明确消费判据：`success`/退出码只代表命令执行，`verdict=unimplemented`+`answer:null` 表示未实现（给 `note/suggest`），`answered+verified+citations` 才算有证据，`insufficient` 表示无足够证据；`search_knowledge` 把未配置（没查）/执行失败/0 命中/命中分开说，不再把没查过写成「语义索引里也没找到」（`agent-v1.3.1`）。README 中英改为按任务入口（安装→一次查清→复核承诺→持续跟进→深度功能），`docs/COMMANDS.md` 增加结果判据/隐私分组/全量入口索引，`docs/AGENT.md` 工具表补漏并区分静态/动态/MCP；`--help` 增加选路示例；新增文档/契约守卫与合成演示转录（未上传/未发布）。
 - **读取可见性补漏与名单管理**（issue #31，D-250）补齐富导出、单图/单附件、待办/聊天月报、未映射会话与 `chat_notes` 导入的 `readVisibility` 过滤；`whitelist/blacklist add` 的名称解析与 `readVisibility` 解耦，修复黑白名单冲突、双视图分歧、`rm` 判定、重复/空白条目与 Bot 会话 ID，黑名单双视图取并集（PR #33/#34）。
 
 ## 1.39.0

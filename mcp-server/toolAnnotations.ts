@@ -93,8 +93,24 @@ const ANNOTATIONS: Record<string, ToolAnnotations> = {
   draft_reply: NON_IDEMPOTENT_NETWORK,
 
   // ---- 会写本地文件的 ----
+  // 目前 `readOnlyHint=false` 的 MCP 工具就是这两个本地写文件工具；`capabilities.safety.mcpSurface.writesFiles`
+  // 通过 `fileWriteToolNames()` 从同一份注解派生，不再手写单项清单（2026-12-28 审阅 B 卡）。
   export_chat: LOCAL_WRITE,
   topic_scan: LOCAL_WRITE,
+}
+
+/**
+ * 业务上会写本地文件的 MCP 工具短名（`wechat.` 前缀已去掉），按字典序返回。
+ *
+ * 单一事实源就是本文件的 `ANNOTATIONS`：`export_chat`、`topic_scan` 标了
+ * `readOnlyHint: false`。以后新增非只读工具时，注解与 `capabilities` 会一起变，
+ * 不会出现“机器清单只列了一项”的漂移。
+ */
+export function fileWriteToolNames(): string[] {
+  return Object.entries(ANNOTATIONS)
+    .filter(([, a]) => a.readOnlyHint === false)
+    .map(([name]) => name)
+    .sort()
 }
 
 function shortToolName(name: string): string {

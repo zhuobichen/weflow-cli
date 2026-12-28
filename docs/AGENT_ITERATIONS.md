@@ -15,7 +15,8 @@ Agent 有独立版本号（与 npm 包版本解耦，因为 Agent 迭代比发�
 
 | 版本 | 日期 | 摘要 | 对应决策/迭代 |
 |---|---|---|---|
-| **agent-v1.3.0**（当前） | 2026-12-26 | 缺数据时说清边界（B3）：`get_messages`/`get_messages`/`search_messages`/`search_chats` 带覆盖与边界说明（索引覆盖率不冒充分片覆盖率）；`ask` 在分片不可读/完整范围无交付/另一事项「已发」/重名/同秒时保留判断、不越界断言；`get_daily_report` 与 MCP `wechat.get_daily` 把来源「失败」与「未更新」分开计数并保留成功来源 | EXP-054 / D-259 |
+| **agent-v1.3.1**（当前） | 2026-12-28 | `search_knowledge` 语义兜底四态分开：未配置（没查）/执行失败/已执行 0 命中/命中；不再把没查过或查失败说成「语义索引里也没找到」（审阅 C 卡 S11/S12） | EXP-055 / D-267 |
+| agent-v1.3.0 | 2026-12-26 | 缺数据时说清边界（B3）：`get_messages`/`get_messages`/`search_messages`/`search_chats` 带覆盖与边界说明（索引覆盖率不冒充分片覆盖率）；`ask` 在分片不可读/完整范围无交付/另一事项「已发」/重名/同秒时保留判断、不越界断言；`get_daily_report` 与 MCP `wechat.get_daily` 把来源「失败」与「未更新」分开计数并保留成功来源 | EXP-054 / D-259 |
 | agent-v1.2.0 | 2026-12-26 | 读取侧会话可见性（issue #31）：`readVisibility=off\|blacklist\|whitelist` 时助手/MCP 读工具源头排除隐藏会话；默认 off，发送权限不变 | EXP-053 / D-250 |
 | agent-v1.1.0 | 2026-12-18 | 新增专题空间 3 个助手工具：`list_topics` / `topic_scan` / `get_topic`（按「一件事」跨聊天/公众号/收藏/待办汇集；增量、带 ref/why） | EXP-052 |
 | agent-v1.0.20 | 2026-12-17 | `search_messages` 的返回文本补上覆盖率与「没找到≠不存在」的说明（零命中同样带）；底层算好的 coverage 此前被组装文本时丢掉 | EXP-051 |
@@ -44,6 +45,20 @@ Agent 有独立版本号（与 npm 包版本解耦，因为 Agent 迭代比发�
 新增能力或行为语义变化 bump minor，修复/措辞/小调整 bump patch；同时在本表加一行、
 在 `agentVersion.ts` 更新 `version`/`released`/`note`、提交信息带 `agent-vX.Y.Z`。
 详细规则见 `AGENTS.md` Documentation Protocol。
+
+---
+
+## 2026-12-28 · `search_knowledge` 的“没查”不能写成“也没找到”（EXP-055，审阅 C 卡）
+
+**触发.** 外部审阅（`weflow-audit-724aa30` C 卡 S11/S12）：一页概念页查「书展」命中，未配置密钥查「海洋」却答「语义索引里也没找到」——模型和用户都会把“未执行/执行失败”读成阴性结论。
+
+**排查.** `src/services/assistantTools.ts` 的原实现把四种状态压进同一句：没有 `dashscopeApiKey` 时直接跳过语义检索，却返回「语义索引里也没找到」；`sem.ok` 为假（脚本失败/超时）也走同一句；只有 `sem.ok && success && results` 才返回命中。于是“没查过”与“查了 0 命中”在输出里不可区分。
+
+**改法.** 保持“不配置密钥就不隐式发请求”的既有分支，但把文案拆成四态：未配置（`未配置语义服务，没有检索语义索引`）、执行失败（`语义检索执行失败…不能据此说知识库里没有`）、已执行 0 命中（`语义检索已执行，0 命中`）、命中（原文标题/日期）；失败原因经 `privacyGate.redact`。`runPythonJson` 会把 `success:false` 归为 `ok:false`，所以不再保留不可达的“返回失败”分支。同步 `docs/ASK_EVIDENCE_MAP.md` 与测试（`test/assistant-tools-branches.test.ts`：本地命中不外调、无密钥不外调、错误/空/命中分开；`test/ask_pipeline_test.py` 与 `test/ask-consumer.test.ts` 钉住 `ask` 的三判断）。
+
+**试过但没用 / 未做.** 没有改 `search_knowledge` 的检索顺序/索引/模型调用，也没有给 `ask` 补缺失路由；`ask` 的 `success` 仍只代表命令执行，消费判据靠 `verdict/answer/verified/citations` 与文档。未做真实 dashscope 调用（只用 `setScriptRunner` 桩），未覆盖真实远端错误文案差异。
+
+**教训.** “未执行/失败/零命中”是三种不同事实；只给一句“没找到”会让下游（模型或用户）把能力边界误当数据事实。先把状态拆开，再谈检索质量。
 
 ---
 

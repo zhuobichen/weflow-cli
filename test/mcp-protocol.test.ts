@@ -57,6 +57,9 @@ test('annotations：覆盖全部派生 + 手写工具，语义方向正确', () 
   assert.equal(annotationsForTool('wechat.search_knowledge')!.readOnlyHint, true)
   assert.equal(annotationsForTool('wechat.export_chat')!.readOnlyHint, false)
   assert.equal(annotationsForTool('wechat.topic_scan')!.readOnlyHint, false)
+  // 只读对照（写文件工具不止 export_chat 一个；专题预览/搜索不写盘）
+  assert.equal(annotationsForTool('wechat.get_topic')!.readOnlyHint, true)
+  assert.equal(annotationsForTool('wechat.search_messages')!.readOnlyHint, true)
   assert.equal(annotationsForTool('plugin.anything'), undefined, '插件工具不写 annotations')
   assert.equal(annotatedToolNames().length, all.length, '新工具要同步 toolAnnotations.ts（否则这个测试会指出缺谁）')
   assert.match(MCP_SERVER_INSTRUCTIONS, /confirm:true/)
@@ -96,6 +99,8 @@ test('live：instructions / annotations / Resources / Prompts', { timeout: 25_00
       assert.equal(byName.get('wechat.search_messages')?.annotations?.openWorldHint, false)
       assert.equal(byName.get('wechat.who_owes_reply')?.annotations?.openWorldHint, true)
       assert.equal(byName.get('wechat.export_chat')?.annotations?.readOnlyHint, false)
+      assert.equal(byName.get('wechat.topic_scan')?.annotations?.readOnlyHint, false)
+      assert.equal(byName.get('wechat.get_topic')?.annotations?.readOnlyHint, true)
       for (const tool of tools) {
         assert.ok(tool.annotations, `${tool.name} 缺 annotations`)
       }

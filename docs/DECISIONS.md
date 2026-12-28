@@ -7312,4 +7312,20 @@ ad-hoc 重签；只在 4.2.1 + Ventura(x86_64) 验证过。
 
 **验证**：`make_brand.py --check`；浅/暗头图与方形 Logo 在 `#ffffff` / `#0d1117` 上实看；`logo.png` 与 `icon-bubble.svg` 在 32/64/128px 实看；`readme-counts` 5/5；`check_readme_commands --files README.md README.en.md` 0 处漂移；`pack-contents` 与 `npm pack --dry-run` 确认新图/源图/旧回退都在包内；GitHub 浅色/暗色/移动端截图与图标辨识度见交付记录。
 
-**未知**：新版头图与 Logo 是位图（不是 SVG 路径），600px 展示依赖源图 3.6× 采样；暗色版为颜色映射而非重绘；旧资产仍随包发布（供回退），未删除；真实 GitHub 深色/移动端以发布后实机为准。
+**未知**：新版头图与 Logo 是位图（不是 SVG 路径），600px 展示依赖源图 3.6× 采样；暗色版为颜色映射而非重绘；旧资产仍随包发布（供回退），未删除；真实 GitHub 深色/移动端以发布后实机为准。（2026-12-28 补记：D-267 按外部审阅把首页重排为 13 节「安装与检查 → 一次查清 → 复核承诺 → 持续跟进 → 与同类 → 聊天/收藏/日报/知识库/年报 → AI/MCP → 开发 → 隐私」；D-266 的品牌资产、浅/暗 600px 头图与旧资产回退不变。）
+
+## D-267 旧功能重审（A–F 卡，2026-12-28）
+
+**背景**：外部审阅包 `weflow-audit-724aa30`（基线 `724aa30`，83 顶层/203 注册路径/43 助手/47 MCP）发现：交互菜单 21 项选择后处理器调用 0 次；`capabilities.writesFiles` 只列 `export_chat` 漏 `topic_scan`；`ask` 未实现路由仍 `success:true`、消费方易误读；`search_knowledge` 把未配置/执行失败/0 命中压成「语义索引里也没找到」；README/文档把 `awaiting`/`draft`/`timeline --ai` 等留在纯离线组、工具表漏列、首页平铺命令。
+
+**决定**：
+- **A（菜单）**：菜单值 → `bin/menuPlan.ts` 纯函数规划 argv；`runMenuArgv` 对**尚未解析**的 program 调用一次 `parseAsync(argv,{from:'user'})`（`menuCommandDispatched` 防重复），不再调 `.action(opts)`。会话名/正文走 `--` 之后并带 `--non-interactive`（messages/export）或 `send --`；`weread` 用 `stats --mode monthly`；`daily-server` 用规范命令；`extract-todos` 无单人等价命令 → 明确拒绝、零查询、不退化成全量。不补 `--yes`；有自身确认门的动作（send/report/review/chat-stats/todos/vault/wiki/login/listen）交给命令确认/取消；无自身确认门的 `assistant start/stop`、`daily-server`、`daily`、`init` 菜单侧先确认；取消 130，空列表/读取失败可见且非 0。daily 保留单独 `pipeline.py` 路径。
+- **B（MCP 写文件）**：`mcp-server/toolAnnotations.ts` 新增 `fileWriteToolNames()`（`readOnlyHint=false` 的本地写文件工具）；`capabilities.safety.mcpSurface.writesFiles` 由它派生 → `['export_chat','topic_scan']`；测试从注解独立推导并与 live `tools/list` 交叉核对；只读对照 `get_topic`/`search_messages` 不混入。`topic_scan` 仍非只读，未改成只读。
+- **C（承诺/路由/隐私）**：`ask` 不新增路由、不改 JSON/退出；新增 `capabilities.workflows.ask` 与 `docs/ASK_EVIDENCE_MAP.md` 消费判据：`success/exit`=命令执行，`verdict=unimplemented`+`answer:null`=未实现，`answered+verified+citations`=证据充分，`insufficient`=已实现无足够证据；`note` 明说「本次没有生成答案」。`search_knowledge` 四态：未配置（不发请求、明说未检索）/执行失败（脱敏原因，不能说没有）/已执行 0 命中/命中；本地命中不调语义。助手行为变化 → `agent-v1.3.1` / EXP-055。文档把 `awaiting`/`draft`/`decide`/`timeline --ai`/`report`/`review`/`search`/`chat`/`agent`/`assistant`/`daily`/`search_knowledge` 兜底从「纯离线」移出/单列；`daily` 生成与 `get_daily` 读取分开；`promises`/`leads` 标明 MCP 手写、内置无同名；入门示例去 `--yes`；工具表补 12 项。
+- **D（入口/文档）**：README 中英按任务重排：安装与检查 → 一次查清 → 复核承诺 → 持续跟进 → 与同类怎么选 → 深度功能章节（截图归位）→ AI/MCP → 开发 → 隐私；首屏只演示三件事，已有宿主可找 CLI JSON/MCP；保留 D-266 品牌/头图/锚点。`docs/COMMANDS.md` 短选路 + 结果判据 + 隐私分组 + 全量顶层入口索引；`docs/AGENT.md` 静态/动态/内置独有/MCP 专有/共用分栏；`--help` 顶部加 5 条选路示例且保留 `Commands:`；`docs/FAQ.md`/`prompts.md`/`llms.txt`/`SKILL.md` 同步。
+- **E（演示）**：三段合成演示（书展优先）交付文本转录 + 可复跑脚本于 `output/review/audit-724aa30/E-demos/`；不伪造截图/模型结果、不上传。
+- **F（防回退）**：新增 `scripts/check_command_index.mjs`（运行时 `--help` 采集顶层命令 vs `docs/COMMANDS.md`，不写死 83/203）、`test/docs-guards.test.ts` 正/负对照（索引漏入口、虚构命令/旗标、MCP 写工具遗漏、同名入口语义、help 示例）；`check_readme_commands.py` 增 `--no-capabilities` 仅用于定向反例（默认仍全查）；测试计数不写死 43/47。
+
+**验证**：`test/cli-menu.test.ts` 10/10（probe 直接/菜单各 1）；`assistant-tools`/`mcp-protocol` 11/11 + live；`ask-consumer` 3/3、`ask_pipeline_test.py` 38/38、`assistant-tools-branches` 118/118；probes：menu pass、knowledge pass、topic pass；`docs-guards` 5/5；`readme-counts` 5/5；pack/distribution/architecture/release 守卫；全量见最终交接。
+
+**未知**：`ask` 的 `success` 语义为兼容保留，旧脚本若只看它仍可能误读；`writesFiles` 当前等价于 `readOnlyHint=false`，未来非文件型非只读工具需拆元数据；`assistant start/stop` 非 JSON 直连 CLI 仍无自身确认（菜单侧已加）；菜单解析只允许一次；未跑真实 TTY/真实发送/真实后台；真实模型/DSH/试用者与 E 的视频分镜由负责人另行安排；A–F 均仅本地提交，未 push/发布。

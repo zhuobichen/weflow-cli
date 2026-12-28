@@ -43,6 +43,19 @@ bin/commands/insights.ts: ask <question>
 - 覆盖完整也不能把「范围内没找到」写成「你未完成/没兑现」——`asserted_negative()` 在 compose 与 verify 两处拦；
 - 重名：两个会话同名时分别标注 `会话：<id>` 并写「对应 N 个会话…没有合并」；点名的联系人若只在坏分片里有消息，范围收到该会话（空结果 + 未读提示），不退化成扫全部可见会话。
 
+### 消费判据（S10，2026-12-28）
+
+`success: true` / 退出码 0 **只代表命令执行成功**，不等于问题已回答。人类可读输出与 JSON 分开三个判断：
+
+| 判断 | 看什么 | 说明 |
+| --- | --- | --- |
+| 命令执行 | 退出码 0 + `success: true` | 管线跑完并返回了 JSON；不是答案质量/是否回答 |
+| 问题已实现 | `verdict != 'unimplemented'`（已实现路由：`promises` / `search_chats` / `stats`） | 未实现：`verdict: 'unimplemented'`、`answer: null`、`note` 说明未实现、`suggest` 给已有命令（如 `weflow-cli search "关键词"`） |
+| 证据充分 | `verdict: 'answered'` 且 `verified: true` 且 `citations` 非空 | 已实现但无足够证据：`verdict: 'insufficient'`，`answer` 是边界说明（如「完整范围内没有找到」），不是肯定结论 |
+
+- `--profile offline` 只约束本次 `ask` 的策略，且只覆盖已实现路由；未实现路由返回 `unimplemented` + 建议命令，**不会**顺手实现或偷偷改走 `search`/`chat`。它也不能外推为整个产品/整个会话不出网（见 `docs/COMMANDS.md` 的联网/模型分组）。
+- 测试：`test/ask_pipeline_test.py`（离线未实现、已实现无证据、已实现有证据）、`test/ask-consumer.test.ts`（CLI JSON/人读消费判据；不只看 `success`）。
+
 ## 2. 助手工具（`src/services/assistantTools.ts`，边界渲染/读取适配在 `src/services/assistantToolBoundary.ts`）
 
 | 工具 | 取证路径 | 缺数据边界 |
@@ -51,6 +64,7 @@ bin/commands/insights.ts: ask <question>
 | `search_messages` | `scripts/search_messages.py`（微信 FTS + 可选补充索引；`coverage` 带 `index` 与 B3 新增 `shards`） | `searchCoverageNote` **分开说**索引覆盖率与分片覆盖率；索引 100% 不替失败分片背书；零命中必须带覆盖说明 |
 | `search_chats` | `scripts/route_cards.py` 在 `message_fts` 上做字面匹配（问题+候选词发给判断模型，排序本地） | 结果尾附边界说明：不是全库/全分片覆盖；零命中或只列这些会话不能证明没聊过；核对覆盖用 `search_messages` / `check --deep` |
 | `get_daily_report` | 读 `output/biz-daily/<date>/.articles.json`（含 `sourceStatus`）与 `README.md` | 有缺口时追加「来源缺口：成功/未更新/失败分别计数 + 已保留 N 篇」；`full` 的 README 已自带「来源状态」时不重复；条目文件缺失但 README 在时仍可交人读版并标明 |
+| `search_knowledge` | 本地概念页精确/正文匹配；**本地未命中且配置 `dashscopeApiKey`** 时把查询词发给 dashscope 做语义检索（外部调用，D-206）；未配置时不发请求 | 四种状态分开：未配置（`未配置语义服务，没有检索语义索引`）、执行失败（`语义检索执行失败…不能据此说知识库里没有`）、已执行 0 命中（`语义检索已执行，0 命中`）、命中（文章标题/日期）；本地命中时不发外部查询。测试见 `test/assistant-tools-branches.test.ts` |
 | `get_stats` / `get_review` 等 | 不变 | 不涉及本轮边界 |
 
 ## 3. MCP（`mcp-server/index.ts`）
@@ -68,6 +82,13 @@ bin/commands/insights.ts: ask <question>
 - 落盘：`.articles.json` 的 `sourceStatus {sources[], summary{total,ok,empty,failed,skipped,gap,keptArticles,...}}`；README 的「## 来源状态」段（成功/未更新/失败分别列，带缺口句）。
 - 同日重跑：`merge_articles_json` 按来源名合并——本次尝试的以本次为准，本次没尝试的旧来源保留上一条（第二次只带 RSS 也不会抹掉上午本地库失败的缺口）。
 - 一个来源失败不拖垮其他：有外部源时本地库打不开记为 failed 并继续；RSS 单源失败只影响该源；成功来源文章照常保留并计数。
+
+## 4.5 联网/模型分组（不是纯离线）
+
+- **纯本地/规则**：`search-messages`、`messages`、`sessions`、`fav`、`sns`、`promises`、`leads`、`bonds`、`today`、`network`、`annual-report --json`/`--skip-ai`、`daily --no-ai` 的本地后处理（抓取仍可能联网）等。
+- **可能调用模型或联网**：`awaiting`、`draft`、`decide`、`timeline --ai`、`report`、`review`、`chat-stats`（本地读取但命令行有确认门）、`search`（嵌入/重排）、`chat`/`vault rag`（上下文生成）、`agent`/`assistant`/`panel`、`daily`（默认 AI 摘要/行动建议；`--no-ai` 仍可能抓文章/图片）、云端 MCP 工具；`search_knowledge` 仅在本地未命中且配置 `dashscopeApiKey` 时外发查询词。
+- **MCP 确认边界**：`who_owes_reply` / `search_chats` / `search_semantic` / `draft_reply` 需 `confirm:true`（否则只返回预览）；`readOnlyHint` 不代表不联网。
+- `daily` 生成与 `get_daily` / `get_daily_report` 读取分开：后者只读已有日报，不会自动生成。权威分组以 `weflow-cli capabilities --json` 与 `docs/COMMANDS.md` 为准。
 
 ## 5. 离线评测集与口径
 

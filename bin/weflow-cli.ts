@@ -52,6 +52,9 @@ import { resolvePackageRoot, openLocalUrl, pythonProcessEnv,
          startDetachedDailyReader, defaultDailyDate, resolveTalker, resolveListTarget, resolveTalkerQuiet,
          runOneExport,
          installPromptCancelGuard} from './cliShared.js'
+import { isPromptCancel, promptCancelNotice, PROMPT_CANCEL_EXIT_CODE } from './cliShared.js'
+import { buildMenuInvocation, MENU_CONFIRM, MENU_ACTION_IDS, type MenuActionId } from './menuPlan.js'
+import { fileWriteToolNames } from '../mcp-server/toolAnnotations.js'
 import { registerSyncCommands } from './commands/sync.js'
 import { registerFavCommands } from './commands/fav.js'
 import { registerImportqchatCommands } from './commands/importQchat.js'
@@ -256,7 +259,15 @@ program
 // 会把这段说明当成命令表。决策记录见 docs/DECISIONS.md 的「启动开销」条目（B2）。
 // 这里不写 D-编号字面量：本仓库 test/decisions-consistency.test.ts 只登记带冒号的旧格式标题，
 // 新增的无冒号标题不会被它的 known 集合收录。
-program.addHelpText('before', `快速开始（先按这三组找入口；完整命令表见下方，子命令路径用 \`weflow-cli <命令> --help\` 或 \`weflow-cli help <命令>\`）：
+program.addHelpText('before', `按任务选入口（完整命令表见下方，子命令路径用 \`weflow-cli <命令> --help\` 或 \`weflow-cli help <命令>\`）：
+
+  想找原话           weflow-cli search-messages -q "最终版" --since 30d
+  想核对答应过的事    weflow-cli promises --days 30
+  想继续关注一件事    weflow-cli topic --help
+  已有外部助手        weflow-cli mcp-config
+  想直接在终端对话    weflow-cli agent --dry-run --json
+
+快速开始（首次连接 / 查询与导出 / 知识与问答）：
 
 首次连接
   weflow-cli setup → init → check --json      建 Python 环境、取密钥、确认就绪
@@ -269,8 +280,10 @@ program.addHelpText('before', `快速开始（先按这三组找入口；完整�
   weflow-cli search-messages · sync · new-messages · index · export-batch
 
 知识与问答
-  weflow-cli ask "上个月我答应过谁什么"         问一句，每条结论挂原话
+  weflow-cli ask "上个月我答应过谁什么"         问一句，每条结论挂原话；当前只实现 promises / search_chats / stats（未实现路由返回 verdict=unimplemented 并给替代命令）
   weflow-cli search · chat · daily · wiki · vault · topic · agent · mcp-config
+
+可能调用模型/联网：awaiting · draft · decide · timeline --ai · report · review · search · chat · agent/assistant/daily（有 AI 时）；daily 生成与 get_daily 读取不同，search_knowledge 本地未命中且配了 dashscopeApiKey 时会外发查询词。详见 docs/COMMANDS.md。
 
 机器可读：任意命令加 --json（或 --format json，或设 WEFLOW_OUTPUT_FORMAT=json）。messages / export 的回执带
 meta.coverage / shards / warnings：只有 complete 才算完整读完；unverified 或 partial 时按 meta.next 排查，别当全量。
@@ -443,6 +456,19 @@ program
           previewExposesPaths: false,
         },
         evidencePackage: { cli: 'evidence <talker> --json --non-interactive', localOnly: true },
+        ask: {
+          // C 卡（S10）：success/退出码只代表命令执行；是否作答看 verdict/answer/verified/citations。
+          preview: 'ask "<question>" --profile offline --json',
+          execute: 'ask "<question>" --json',
+          implementedRoutes: ['promises', 'search_chats', 'stats'],
+          unimplementedVerdict: 'unimplemented',
+          answerNullWhenUnimplemented: true,
+          noEvidenceVerdict: 'insufficient',
+          evidenceSufficient: "verdict === 'answered' && verified === true && citations.length > 0",
+          offlineProfileCoversImplementedRoutesOnly: true,
+          offlineProfileDoesNotImplementMissingRoutes: true,
+          alternativeForUnimplemented: 'note/suggest 给出已有命令（如 weflow-cli search）；不得把 success=true 当成已回答',
+        },
         sync: {
           preview: 'sync run <talker> --dry-run --json',
           execute: 'sync run <talker> --yes --json',
@@ -684,7 +710,9 @@ program
           // 现在名字**逐个与 `MCP_EXCLUDED` 对齐**，并由 `test/assistant-tools.test.ts` 从源码里核：
           // 那张表再加一项而这里没跟，测试就红（同下面 requiresConfirm 的处理方式）。
           derivedFrom: 'assistant tools minus save_memory, look_at_image, set_todo_status, escalate, read_file, read_document, web_search and answer_directly',
-          writesFiles: ['export_chat'],
+          // 从 mcp-server/toolAnnotations.ts 的同一份注解派生（readOnlyHint=false 的本地写文件工具）：
+          // export_chat 写导出文件、topic_scan 写本地专题文件；不再手写单项清单。
+          writesFiles: fileWriteToolNames(),
           // 逐个核实过（脚本里确实调云端模型的那些）：
           // who_owes_reply/search_chats → Jev；search_semantic → 阿里云百炼嵌入 + Jev 重排；draft_reply → Jev + DeepSeek。
           // `look_at_image` **不在这里**：它靠侧信道把图交给助手自己的模型，而 MCP 只取工具返回的文本，
@@ -7418,6 +7446,23 @@ program
   })
 
 // ==================== Interactive Menu (no arguments) ====================
+/** 菜单路径下 program 尚未解析：每个进程只允许把选择交给公开解析器一次。 */
+let menuCommandDispatched = false
+async function runMenuArgv(argv: string[]): Promise<void> {
+  if (menuCommandDispatched) throw new Error('交互菜单每个进程只允许执行一次命令')
+  menuCommandDispatched = true
+  // 复用公开解析与前置校验：Commander 会校验选项、必填位置参数并执行已注册的 action。
+  // 不走 `.action(opts)`（那是注册处理器，不是调用处理器）。
+  await program.parseAsync(argv, { from: 'user' })
+}
+
+function formatMenuDate(now = new Date()): string {
+  const yyyy = now.getFullYear()
+  const mm = String(now.getMonth() + 1).padStart(2, '0')
+  const dd = String(now.getDate()).padStart(2, '0')
+  return `${yyyy}-${mm}-${dd}`
+}
+
 async function showInteractiveMenu() {
   // inquirer 只在真的进交互菜单时才加载（见 src/utils/interactivePrompt.ts）；菜单里的
   // Separator 需要模块本身，所以这里取一次交给下面复用。
@@ -7443,8 +7488,10 @@ async function showInteractiveMenu() {
       default: true,
     }])
     if (startInit) {
-      const initCmd = program.commands.find(c => c.name() === 'init')
-      if (initCmd) { await (initCmd as any).action(); return }
+      // 菜单里首次初始化同样走公开的 init 命令与它自己的交互/取消路径；
+      // 这里不再直接调用 .action()（旧实现那样永远不执行）。
+      await runMenuArgv(['init'])
+      return
     }
     console.log(chalk.gray('\n稍后可运行: weflow-cli init\n'))
     return
@@ -7529,179 +7576,120 @@ async function showInteractiveMenu() {
     message: '请选择操作',
     choices,
     loop: false,
-  }])
+  }]) as { action: MenuActionId }
 
-  // 辅助函数：执行命令
-  const runCmd = async (name: string, opts: Record<string, any> = {}) => {
-    const cmd = program.commands.find(c => c.name() === name)
-    if (cmd) await (cmd as any).action(opts)
+  if (!MENU_ACTION_IDS.includes(action)) {
+    console.log(chalk.yellow('\n未知菜单项，已取消。\n'))
+    return
   }
-  const runSubCmd = async (parent: string, child: string, opts: Record<string, any> = {}) => {
-    const cmd = program.commands.find(c => c.name() === parent) as any
-    const sub = cmd?.commands?.find((c: any) => c.name() === child)
-    if (sub) await sub.action(opts)
+
+  const askMenuConfirm = async (message: string): Promise<boolean> => {
+    const { confirmed } = await prompt([{
+      type: 'confirm' as any,
+      name: 'confirmed',
+      message,
+      default: false,
+    }])
+    return !!confirmed
   }
-  const runPython = async (scriptName: string, label: string) => {
-    console.log(chalk.cyan(`正在${label}...\n`))
-    const { runPythonScriptAt } = await import('../src/services/pythonBridge.js')
-    const result = await runPythonScriptAt(join(resolvePackageRoot(), 'scripts', scriptName), [], {
-      timeoutMs: 600_000,
-    })
-    if (result.ok) {
-      if (result.stdout) process.stdout.write(result.stdout.endsWith('\n') ? result.stdout : result.stdout + '\n')
+
+  /** 从当前可见会话里选一个身份；失败/空列表都停在这里（不执行命令）。 */
+  const pickSession = async (message: string): Promise<string | null> => {
+    const detailed = await chatService.listSessionsDetailed(undefined, 30)
+    if (detailed.failure) {
+      console.error(chalk.red(`\n✗ ${detailed.failure.message}\n`))
+      console.error(chalk.yellow(`  下一步：${detailed.failure.next}\n`))
+      process.exitCode = 1
+      return null
+    }
+    if (detailed.sessions.length === 0) {
+      console.log(chalk.gray('未找到会话'))
+      return null
+    }
+    const { talker } = await prompt([{
+      type: 'select' as any,
+      name: 'talker',
+      message,
+      choices: detailed.sessions.map((s, i) => ({
+        name: `${String(i + 1).padStart(3)}. ${s.displayName || s.username}  ${chalk.gray((s.summary || '').slice(0, 30))}`,
+        value: s.username,
+      })),
+      loop: false,
+    }])
+    return typeof talker === 'string' && talker.length > 0 ? talker : null
+  }
+
+  /** 日报是单独路径（pipeline.py + 兴趣分类），保留它自己的 key 检查；确认后再起子进程。 */
+  const runDailyFromMenu = async (confirmMessage: string): Promise<void> => {
+    const apiKey = resolveAiKey()
+    if (!apiKey) {
+      console.log(chalk.red('\n❌ 缺少 DeepSeek API key'))
+      console.log(chalk.gray('  设置环境变量: set DEEPSEEK_API_KEY=<key>'))
+      console.log(chalk.gray('  或持久化配置: weflow-cli config set deepseekApiKey <key>'))
       return
     }
-    console.error(chalk.red(safeSubprocessError(new Error(result.error ?? '执行失败'), `${label}失败`)))
+    const dateStr = formatMenuDate()
+    if (!(await askMenuConfirm(confirmMessage))) {
+      console.log(chalk.gray('已取消'))
+      return
+    }
+    const { spawn } = await import('child_process')
+    const pipeline = join(resolvePackageRoot(), 'scripts', 'pipeline.py')
+    console.log(chalk.cyan(`\n📰 正在生成 ${dateStr} 公众号日报...\n`))
+    const child = spawn(getPythonCommand(), [pipeline, '--date', dateStr, '--interest', 'AI'], {
+      windowsHide: true,
+      stdio: 'inherit',
+      env: pythonProcessEnv(apiKey),
+    })
+    await new Promise<void>((resolve) => child.on('exit', () => resolve()))
   }
 
-  switch (action) {
-    case 'sessions':
-      await runCmd('sessions')
-      break
-    case 'messages': {
-      const sessions = await chatService.listSessions(undefined, 30)
-      if (sessions.length === 0) { console.log(chalk.gray('无会话')); break }
-      const { talker } = await prompt([{
-        type: 'select' as any, name: 'talker', message: '选择会话',
-        choices: sessions.map((s, i) => ({
-          name: `${String(i + 1).padStart(3)}. ${s.displayName || s.username}  ${chalk.gray((s.summary || '').slice(0, 30))}`,
-          value: s.username,
-        })),
-        loop: false,
-      }])
-      await runCmd('messages', { talker, limit: '50', offset: '0' })
-      break
+  // 只收集该菜单项需要的输入；所有命令参数由 buildMenuInvocation 统一规划。
+  let invocation
+  if (action === 'messages') {
+    const talker = await pickSession('选择会话')
+    if (!talker) return
+    invocation = buildMenuInvocation(action, { talker })
+  } else if (action === 'export') {
+    const talker = await pickSession('选择要导出的会话')
+    if (!talker) return
+    const { format } = await prompt([{
+      type: 'select' as any, name: 'format', message: '选择导出格式',
+      choices: [...['html', 'json', 'txt', 'excel']], loop: false,
+    }])
+    invocation = buildMenuInvocation(action, { talker, format })
+  } else if (action === 'send') {
+    const talker = await pickSession('选择接收人')
+    if (!talker) return
+    const { message } = await prompt([{
+      type: 'input' as any, name: 'message', message: '输入消息内容',
+    }])
+    if (typeof message !== 'string' || !message.trim()) {
+      console.log(chalk.gray('已取消'))
+      return
     }
-    case 'export': {
-      const sessions = await chatService.listSessions(undefined, 30)
-      if (sessions.length === 0) { console.log(chalk.gray('无会话')); break }
-      const { talker } = await prompt([{
-        type: 'select' as any, name: 'talker', message: '选择要导出的会话',
-        choices: sessions.map((s, i) => ({
-          name: `${String(i + 1).padStart(3)}. ${s.displayName || s.username}`,
-          value: s.username,
-        })),
-        loop: false,
-      }])
-      const { format } = await prompt([{
-        type: 'select' as any, name: 'format', message: '选择导出格式',
-        choices: ['html', 'json', 'txt', 'excel'], loop: false,
-      }])
-      await runCmd('export', { talker, format, output: './output' })
-      break
-    }
-    case 'report':
-      await runCmd('report', {})
-      break
-    case 'daily': {
-      const configKey = String(configService.get('deepseekApiKey') || '')
-      const apiKey = process.env.DEEPSEEK_API_KEY || configKey
-      if (!apiKey) {
-        console.log(chalk.red('\n❌ 缺少 DeepSeek API key'))
-        console.log(chalk.gray('  设置环境变量: set DEEPSEEK_API_KEY=<key>'))
-        console.log(chalk.gray('  或持久化配置: weflow-cli config set deepseekApiKey <key>'))
-        break
-      }
-      const now = new Date()
-      const yyyy = now.getFullYear()
-      const mm = String(now.getMonth() + 1).padStart(2, '0')
-      const dd = String(now.getDate()).padStart(2, '0')
-      const dateStr = `${yyyy}-${mm}-${dd}`
-      const { spawn } = await import('child_process')
-      const pipeline = join(resolvePackageRoot(), 'scripts', 'pipeline.py')
-      console.log(chalk.cyan(`\n📰 正在生成 ${dateStr} 公众号日报...\n`))
-      const child = spawn(getPythonCommand(), [pipeline, '--date', dateStr, '--interest', 'AI'], {
-        windowsHide: true,
-        stdio: 'inherit',
-        env: pythonProcessEnv(apiKey),
-      })
-      await new Promise<void>((resolve) => child.on('exit', () => resolve()))
-      break
-    }
-    case 'daily-server': {
-      const now = new Date()
-      const yyyy = now.getFullYear()
-      const mm = String(now.getMonth() + 1).padStart(2, '0')
-      const dd = String(now.getDate()).padStart(2, '0')
-      const dateStr = `${yyyy}-${mm}-${dd}`
-      await runCmd('fav-server', { date: dateStr, port: '8765', open: true })
-      break
-    }
-    case 'login-wechat':
-      await runCmd('login-wechat', {})
-      break
-    case 'assistant-start':
-      await runSubCmd('assistant', 'start')
-      break
-    case 'assistant-status':
-      await runSubCmd('assistant', 'status')
-      break
-    case 'assistant-stop':
-      await runSubCmd('assistant', 'stop')
-      break
-    case 'listen':
-      await runCmd('listen', {})
-      break
-    case 'send': {
-      const sessions = await chatService.listSessions(undefined, 30)
-      if (sessions.length === 0) { console.log(chalk.gray('无会话')); break }
-      const { talker } = await prompt([{
-        type: 'select' as any, name: 'talker', message: '选择接收人',
-        choices: sessions.map((s, i) => ({
-          name: `${String(i + 1).padStart(3)}. ${s.displayName || s.username}`,
-          value: s.username,
-        })),
-        loop: false,
-      }])
-      const { message } = await prompt([{
-        type: 'input', name: 'message', message: '输入消息内容',
-      }])
-      if (!message.trim()) { console.log(chalk.gray('已取消')); break }
-      await runCmd('send', { talker, message })
-      break
-    }
-    case 'vault-init':
-      await runSubCmd('vault', 'init', {})
-      break
-    case 'wiki-compile':
-      await runSubCmd('wiki', 'compile', {})
-      break
-    case 'vault-sync':
-      await runSubCmd('vault', 'sync', {})
-      break
-    case 'config-show':
-      await runSubCmd('config', 'show')
-      break
-    case 'chat-stats':
-      await runCmd('chat-stats', { period: 'week' })
-      break
-    case 'weread': {
-      const wCmd = program.commands.find(c => c.name() === 'weread') as any
-      const statsCmd = wCmd?.commands?.find((c: any) => c.name() === 'stats')
-      if (statsCmd) await statsCmd.action({ mode: 'monthly' })
-      break
-    }
-    case 'extract-todos': {
-      const sessions = await chatService.listSessions(undefined, 30)
-      if (sessions.length === 0) { console.log(chalk.gray('无会话')); break }
-      const { talker } = await prompt([{
-        type: 'select' as any, name: 'talker', message: '选择联系人',
-        choices: sessions.map((s, i) => ({
-          name: `${String(i + 1).padStart(3)}. ${s.displayName || s.username}`,
-          value: s.displayName || s.username,
-        })),
-        loop: false,
-      }])
-      await runCmd('todos', { talker, days: '7' })
-      break
-    }
-    case 'generate-review':
-      await runCmd('review', {})
-      break
-    case 'init':
-      await runCmd('init')
-      break
+    invocation = buildMenuInvocation(action, { talker, message })
+  } else if (action === 'daily-server') {
+    invocation = buildMenuInvocation(action, { date: formatMenuDate() })
+  } else {
+    invocation = buildMenuInvocation(action, {})
   }
+
+  if (invocation.kind === 'refuse') {
+    console.log(chalk.yellow(`\n${invocation.reason}\n`))
+    return
+  }
+  if (invocation.kind === 'daily') {
+    await runDailyFromMenu(invocation.confirm)
+    return
+  }
+  if (invocation.confirm) {
+    if (!(await askMenuConfirm(invocation.confirm))) {
+      console.log(chalk.gray('已取消'))
+      return
+    }
+  }
+  await runMenuArgv(invocation.argv)
 }
 
 // 全局输出格式（P1-6）：--format json|text / WEFLOW_OUTPUT_FORMAT；在 Commander 解析前归一化
@@ -7718,6 +7706,10 @@ if (rawCliArgs.length) {
 const cliArgs = process.argv.slice(2)
 if (cliArgs.length === 0) {
   showInteractiveMenu().catch((e) => {
+    if (isPromptCancel(e)) {
+      console.log(promptCancelNotice())
+      process.exit(PROMPT_CANCEL_EXIT_CODE)
+    }
     console.error(chalk.red(`\n错误: ${e.message}`))
     process.exit(1)
   })

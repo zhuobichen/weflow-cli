@@ -10,10 +10,22 @@ import {
   MCP_TOOL_DEFS,
   resolveUniqueTalker,
 } from '../src/services/assistantTools.js'
+import { annotatedToolNames, annotationsForTool } from '../mcp-server/toolAnnotations.js'
 
-test('MCP assistant-tool subset contains no write operation', () => {
+/** 从注解（而不是 capabilities 字段的值）独立推出“会写本地文件的 MCP 工具”短名。 */
+function writersFromAnnotations(): string[] {
+  return annotatedToolNames()
+    .filter(name => annotationsForTool(name)?.readOnlyHint === false)
+    .map(name => name.replace(/^wechat\./, ''))
+    .sort()
+}
+
+test('MCP assistant-tool subset excludes internal-state writes; file writers include export_chat and topic_scan', () => {
   const names = MCP_TOOL_DEFS.map(tool => tool.function.name)
   const mcpSource = readFileSync(join(process.cwd(), 'mcp-server', 'index.ts'), 'utf8')
+  // 不是“没有写操作”：导出与专题扫描都会写本地文件；这里钉住的是不开放内部状态写。
+  assert.ok(names.includes('export_chat'), 'export_chat 属 MCP 表面，会写本地导出文件')
+  assert.ok(names.includes('topic_scan'), 'topic_scan 属 MCP 表面，会写本地专题文件')
   assert.equal(names.includes('save_memory'), false)
   assert.equal(names.includes('send'), false)
   assert.equal(names.includes('publish_article'), false)
@@ -65,7 +77,17 @@ test('capability discovery tells the truth about the MCP surface', () => {
   // 它靠侧信道把图交给助手自己的模型，而 MCP 只取工具返回的文本——所以它已经被排除出 MCP 表。
   assert.deepEqual(capabilities.safety.mcpSurface.callsCloudModels,
     ['who_owes_reply', 'search_chats', 'search_semantic', 'draft_reply'])
-  assert.deepEqual(capabilities.safety.mcpSurface.writesFiles, ['export_chat'])
+  // 机器清单必须与同一份注解一致：不能只列 export_chat 而漏掉同样写盘的 topic_scan。
+  const expectedWriters = writersFromAnnotations()
+  assert.deepEqual([...capabilities.safety.mcpSurface.writesFiles].sort(), expectedWriters,
+    'capabilities.writesFiles 必须与 toolAnnotations 里 readOnlyHint=false 的工具一致')
+  assert.ok(expectedWriters.includes('export_chat'))
+  assert.ok(expectedWriters.includes('topic_scan'))
+  // 只读对照：读会话/专题预览不在写文件清单里。
+  for (const readOnly of ['search_messages', 'get_topic', 'get_messages']) {
+    assert.equal(annotationsForTool(`wechat.${readOnly}`)?.readOnlyHint, true, `${readOnly} 只读`)
+    assert.equal(expectedWriters.includes(readOnly), false, `${readOnly} 不应进 writesFiles`)
+  }
   // `requiresConfirm` 以前断言的是 `['draft_reply']` —— **那是照着字段的值抄的，不是照着行为**。
   // 逐个读 handler 才发现四个出境工具里写的是同一句 `if (ctx.requiresConfirm && args.confirm !== true)`
   // （1010 / 1041 / 1094 / 1170 行），而字段只列了其中一个：一个漏报的机器可读安全字段，
@@ -133,6 +155,17 @@ test('live MCP tools/list excludes publishing / sending / memory writes', { time
     assert.equal(names.includes('wechat.publish_article'), false)
     assert.equal(names.includes('wechat.save_memory'), false)
     assert.equal(names.includes('wechat.send'), false)
+    // SDK 实际列出的工具注解 vs 注解源（同一份元数据）vs 只读对照。
+    const liveWriters = result.tools
+      .filter(tool => tool.annotations?.readOnlyHint === false)
+      .map(tool => tool.name.replace(/^wechat\./, ''))
+      .sort()
+    assert.deepEqual(liveWriters, writersFromAnnotations(),
+      'live tools/list 的 readOnlyHint=false 集合必须等于注解源')
+    assert.ok(liveWriters.includes('export_chat') && liveWriters.includes('topic_scan'),
+      '写文件工具至少包含 export_chat 与 topic_scan')
+    assert.equal(liveWriters.includes('get_topic'), false)
+    assert.equal(liveWriters.includes('search_messages'), false)
 
     const rejectedUrl = await client.callTool({
       name: 'wechat.fetch_article',

@@ -630,6 +630,65 @@ function stubScript(stdout: string, code = 0, stderr = '') {
   return calls
 }
 
+test('search_knowledge：语义兜底四态分开（未配置/执行失败/0 命中/命中），只有配置密钥才发查询', async () => {
+  const realGet = configService.get.bind(configService)
+  const setKey = (v?: string) => {
+    ;(configService as any).get = (k: string) => (k === 'dashscopeApiKey' ? v : realGet(k))
+  }
+  try {
+    // 本地概念页命中：不应再调语义服务
+    setKey('synthetic')
+    const localCalls = stubScript(JSON.stringify({ success: true, results: [] }))
+    const localHit = await run('search_knowledge', { keyword: '夹具一' })
+    assert.match(localHit, /夹具一/)
+    assert.equal(localCalls.length, 0, '本地命中不该再发起语义检索')
+
+    // 未配置密钥：不发查询；明确说"没查"，不能说"也没找到"
+    setKey(undefined)
+    const noKeyCalls = stubScript(JSON.stringify({ success: true, results: [] }))
+    const noKey = await run('search_knowledge', { keyword: '绝不存在的概念xyzzy' })
+    assert.equal(noKeyCalls.length, 0, '未配置密钥不得隐式调用语义服务')
+    assert.match(noKey, /未配置语义服务/); assert.match(noKey, /没有检索语义索引/)
+    assert.doesNotMatch(noKey, /语义索引里也没找到|0 命中/, '没查过不能说成查了没命中')
+
+    // 已配置 + 语义成功但 0 命中
+    setKey('synthetic')
+    const zeroCalls = stubScript(JSON.stringify({ success: true, results: [] }))
+    const zero = await run('search_knowledge', { keyword: '绝不存在的概念xyzzy' })
+    assert.equal(zeroCalls.length, 1)
+    assert.ok(zeroCalls[0].script.endsWith('semantic_search.py'))
+    assert.match(zero, /语义检索已执行，0 命中/)
+    assert.doesNotMatch(zero, /执行失败|返回失败|未配置/)
+
+    // 已配置 + 脚本执行失败（无 JSON）→ 执行失败，不能当 0 命中
+    const errCalls = stubScript('', 1, 'Connection refused')
+    const errored = await run('search_knowledge', { keyword: '绝不存在的概念xyzzy' })
+    assert.equal(errCalls.length, 1)
+    assert.match(errored, /语义检索执行失败/); assert.match(errored, /不能据此说知识库里没有/)
+    assert.doesNotMatch(errored, /0 命中/)
+
+    // 已配置 + 脚本按信封返回 success:false（runPythonJson 归为 ok:false）→ 执行失败
+    const badCalls = stubScript(JSON.stringify({ success: false, error: 'embedding quota exceeded' }))
+    const failed = await run('search_knowledge', { keyword: '绝不存在的概念xyzzy' })
+    assert.equal(badCalls.length, 1)
+    assert.match(failed, /语义检索执行失败/); assert.match(failed, /embedding quota exceeded/)
+    assert.match(failed, /不能据此说知识库里没有/)
+    assert.doesNotMatch(failed, /0 命中/)
+
+    // 已配置 + 正命中：标题/日期可见；密钥走 env 不进 argv
+    const hitCalls = stubScript(JSON.stringify({ success: true, results: [{ title: '海洋生态文章', date: '2026-01-02' }] }))
+    const found = await run('search_knowledge', { keyword: '绝不存在的概念xyzzy' })
+    assert.equal(hitCalls.length, 1)
+    assert.match(found, /找到 1 篇/); assert.match(found, /海洋生态文章/)
+    assert.doesNotMatch(found, /没收录/)
+    assert.equal(hitCalls[0].env?.DASHSCOPE_API_KEY, 'synthetic', '密钥应走 env')
+    assert.equal(hitCalls[0].args.includes('synthetic'), false, '密钥不得进 argv')
+  } finally {
+    ;(configService as any).get = realGet
+    setScriptRunner(null)
+  }
+})
+
 test('search_chats：把命中会话与消息渲染出来，并带上查询词', async () => {
   // 这个文件默认跑在 strict 下（正文会被遮罩），而这条测的是渲染本身
   const realGet = configService.get.bind(configService)

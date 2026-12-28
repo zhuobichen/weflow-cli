@@ -1414,22 +1414,36 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
             // 实测"端侧超节点"在语义索引里有整篇文章，概念页却搜不到——模型答"知识库没收录"是错的。
             // 这里调语义搜索兜底（同一工具内，模型不用知道有两套系统，D-206）。
             const semKey = String(configService.get('dashscopeApiKey') || '')
-            if (semKey) {
-              const sem = await runPythonJson<SemanticSearchResult>('semantic_search.py', // 密钥走 env 不进 argv（privacy-paths 守卫）
-                ['search', kw, '--line', line, '--top-k', '5', '--no-rerank'], { env: { DASHSCOPE_API_KEY: semKey } })
-              if (sem.ok && sem.data?.success && (sem.data?.results || []).length) {
-                const rows = (sem.data?.results || []).slice(0, 5).map((it: any, i: number) => {
-                  const title = String(it.title || '').replace(/\s+/g, ' ').slice(0, 80)
-                  const date = it.date || ''
-                  return `${i + 1}. ${title}${date ? `（${date}）` : ''}`
-                })
-                // 肯定结论放最前：之前以"概念页里没有"开头，模型只读半句就答"知识库没有"——
-                // 与"被校验拦下"那句同类：否定词开头会盖过后面的肯定结果（D-207）。
-                return `语义搜索在**文章原文**里找到 ${(sem.data?.results || []).length} 篇关于「${kw}」的文章:\n${rows.join('\n')}\n（这些是文章原文，不是概念页——照着标题与日期如实回答，别说"知识库里没有"。）`
-              }
+            // 审阅 C 卡（S11/S12）：四种状态必须分开说，不能把「未执行 / 执行失败 / 0 命中 / 命中」
+            // 都压成一句"语义索引里也没找到"——那会把没查过或查失败当成阴性结论。
+            const missBase = `(${lineLabelOf(line)}没收录「${kw}」, 这一趟看了 ${total} 个概念页`
+            const missTail = line === 'all' ? ')' : '；`line: \'all\'` 可以连另一条线一起搜)'
+            const whyText = (value: unknown): string => {
+              const raw = String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, 160)
+              return raw ? privacyGate.redact(raw).safe : ''
             }
-            return `(${lineLabelOf(line)}没收录「${kw}」, 这一趟看了 ${total} 个概念页，语义索引里也没找到`
-              + (line === 'all' ? ')' : '；`line: \'all\'` 可以连另一条线一起搜)')
+            if (!semKey) {
+              // 没有密钥就不发起语义检索（保持既有"不补隐式调用"的分支），但明确说"没查"。
+              return missBase + '；**未配置语义服务，没有检索语义索引**'
+                + '（这只是概念页没命中，不等于知识库里没有；可配置 dashscopeApiKey 后再试，或改用 `search`）' + missTail
+            }
+            const sem = await runPythonJson<SemanticSearchResult>('semantic_search.py', // 密钥走 env 不进 argv（privacy-paths 守卫）
+              ['search', kw, '--line', line, '--top-k', '5', '--no-rerank'], { env: { DASHSCOPE_API_KEY: semKey } })
+            if (!sem.ok) {
+              const why = whyText(sem.error || sem.stderr)
+              return missBase + `；**语义检索执行失败**${why ? `（${why}）` : ''}，不能据此说知识库里没有` + missTail
+            }
+            if ((sem.data?.results || []).length) {
+              const rows = (sem.data?.results || []).slice(0, 5).map((it: any, i: number) => {
+                const title = String(it.title || '').replace(/\s+/g, ' ').slice(0, 80)
+                const date = it.date || ''
+                return `${i + 1}. ${title}${date ? `（${date}）` : ''}`
+              })
+              // 肯定结论放最前：之前以"概念页里没有"开头，模型只读半句就答"知识库没有"——
+              // 与"被校验拦下"那句同类：否定词开头会盖过后面的肯定结果（D-207）。
+              return `语义搜索在**文章原文**里找到 ${(sem.data?.results || []).length} 篇关于「${kw}」的文章:\n${rows.join('\n')}\n（这些是文章原文，不是概念页——照着标题与日期如实回答，别说"知识库里没有"。）`
+            }
+            return missBase + '；**语义检索已执行，0 命中**（索引里也没有命中；这只覆盖已索引范围）' + missTail
           }
           return `正文提及「${kw}」的概念页（${lineLabelOf(line)}）:` + '\n'
             + contentHits.map(e => `· ${e.file.replace('.md', '')}（${e.where}）: ${e.snippet}`).join('\n')

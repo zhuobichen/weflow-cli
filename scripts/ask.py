@@ -1007,7 +1007,7 @@ def ask(question, profile='balanced', root=None, resume=True, thread_id=None,
     if route not in IMPLEMENTED:
         run._log('answer', {'route': route, 'implemented': False})
         hint = ROUTE_COMMANDS.get(route)
-        note = '已实现 %s；这条被判为 %s，尚未实现。' % (' / '.join(IMPLEMENTED), route)
+        note = '已实现 %s；这条被判为 %s，尚未实现（本次没有生成答案）。' % (' / '.join(IMPLEMENTED), route)
         if hint:
             note += '可以直接用现成命令：%s' % hint
         return {'success': True, 'route': route, 'answer': None,

@@ -424,6 +424,29 @@ class EndToEndTest(unittest.TestCase):
         self.assertTrue(res.get('suggest'), '未实现的路由应当给出替代命令')
         self.assertIn('weflow-cli', res['suggest'])
 
+    def test_unimplemented_knowledge_route_offline_never_claims_answer(self):
+        """S10：离线问知识库路由未实现——命令成功，但 verdict=unimplemented、answer=None、给替代命令。"""
+        res = ask_mod.ask('哪篇公众号文章说过这个概念', profile='offline', root=self.home / 'runs', resume=False)
+        self.assertTrue(res['success'], '命令本身执行成功（不要把它当已回答）')
+        self.assertEqual(res['route'], 'search_knowledge')
+        self.assertEqual(res['verdict'], 'unimplemented')
+        self.assertIsNone(res['answer'], '未实现时不得有答案')
+        self.assertIn('尚未实现', res['note'])
+        self.assertIn('没有生成答案', res['note'])
+        self.assertIn('weflow-cli search', res['suggest'], '未实现要给出已有命令替代')
+        self.assertNotIn('citations', res, '未作答不得带引用')
+
+    def test_implemented_route_without_evidence_is_insufficient(self):
+        """S10：已实现路由（search_chats）但没有证据——success=True 但 verdict=insufficient、无引用。"""
+        res = ask_mod.ask('找一下提到火星殖民的对话', profile='offline', root=self.home / 'runs', resume=False)
+        self.assertTrue(res['success'])
+        self.assertEqual(res['route'], 'search_chats')
+        self.assertNotEqual(res['verdict'], 'unimplemented', '这条路由是已实现的')
+        self.assertEqual(res['verdict'], 'insufficient', '没有证据不能答成 answered')
+        self.assertEqual(res.get('citations') or [], [])
+        self.assertIn('没有找到', res['answer'])
+        self.assertIn('完整', res['answer'], '没有证据的结论要带覆盖范围/边界口径')
+
     def test_no_jev_key_degrades_instead_of_crashing(self):
         res = ask_mod.ask('上个月我答应过谁什么', root=self.home / 'runs', resume=False)
         self.assertTrue(any('route:' in d for d in res['degraded']),
