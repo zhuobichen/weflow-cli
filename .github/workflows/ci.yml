@@ -27,7 +27,7 @@ jobs:
       # prebuilt wheels, avoiding an OpenSSL build. Marked non-fatal on purpose:
       # if they cannot install, synthetic suites skip with a printed reason
       # rather than failing the whole job on a dependency it does not control.
-      - run: python -m pip install --quiet sqlcipher3-binary zstandard
+      - run: python -m pip install --quiet sqlcipher3-binary zstandard pillow
         continue-on-error: true
       - run: npm ci
       - run: npm run build

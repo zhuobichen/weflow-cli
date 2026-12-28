@@ -13,7 +13,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path.cwd() / 'scripts'))
 import generate_html as reader  # noqa: E402
-from PIL import Image  # noqa: E402
+
+try:
+    from PIL import Image  # noqa: E402
+except ImportError:  # 最小 Python 环境可能没装 Pillow；缩略图逻辑会静默退化为纯文字
+    Image = None  # type: ignore[assignment]
 
 DATE = '2026-10-18'
 RAW = 'https://mmbiz.qpic.cn/sample/0?wx_fmt=jpeg&x=2'
@@ -43,6 +47,7 @@ def make_day(root: Path, *, width=200, height=150, mapping=None, image=True):
     return day, rel
 
 
+@unittest.skipUnless(Image is not None, '需要 Pillow 才能验证内嵌缩略图（CI python job 已安装；缺失时产品退化为纯文字）')
 class CoverTest(unittest.TestCase):
     def test_local_cover_is_embedded(self):
         with tempfile.TemporaryDirectory() as tmp:
