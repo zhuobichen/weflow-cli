@@ -761,7 +761,7 @@ def keep_daily_images(config=None, cli_flag=False) -> bool:
 def skip_daily_images(config=None, cli_flag: bool = False) -> bool:
     """日报写入文章时要不要跳过正文图片下载。默认 **False（下载）**。
 
-    图片只用于单篇阅读器（article.html）的本地图；日报主页、邮件、Markdown 都是远程 URL。
+    单篇阅读器使用本地原图，列表可将已有缓存制成内嵌缩略图。
     跳过能省去 qpic 图片请求和磁盘写入（每天 0.6–1.3G 的 `images/`），代价是单篇阅读器
     走远程代理。优先级：命令行 `--skip-images` > 配置 `dailySkipImages=true` > 默认下载。
     """

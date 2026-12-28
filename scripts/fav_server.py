@@ -10,6 +10,8 @@
 """
 
 import sys, os, json, hashlib, shutil, ipaddress, socket
+import threading
+import tempfile
 from pathlib import Path
 from http.server import HTTPServer, SimpleHTTPRequestHandler
 from socketserver import ThreadingMixIn
@@ -281,32 +283,62 @@ class FavHandler(SimpleHTTPRequestHandler):
                 if item.is_symlink() or item.is_file():
                     item.unlink()
 
-    # ---- 已读状态 ----
+    # 原页面使用 id 翻转。新版明确提交目标状态，重复请求不会把已读翻回未读。
+    _read_lock = threading.Lock()
+
     def _read_run_state(self):
-        f = Path(self.date_dir) / '.read_state.json'
-        if f.exists():
-            try: return json.loads(f.read_text(encoding='utf-8'))
-            except Exception as exc:
-                print(f'[WARN] 读取 {f} 失败，按空状态处理: {exc}', file=sys.stderr)
-        return {}
+        path = Path(self.date_dir) / '.read_state.json'
+        if not path.exists():
+            return {}
+        state = json.loads(path.read_text(encoding='utf-8'))
+        if not isinstance(state, dict):
+            raise ValueError('invalid read state')
+        return state
+
     def _write_run_state(self, state):
-        (Path(self.date_dir) / '.read_state.json').write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding='utf-8')
+        path = Path(self.date_dir) / '.read_state.json'
+        tmp = tempfile.NamedTemporaryFile(mode='w', dir=path.parent, encoding='utf-8', delete=False)
+        try:
+            with tmp:
+                json.dump(state, tmp, ensure_ascii=False, indent=2)
+            os.replace(tmp.name, path)
+        finally:
+            Path(tmp.name).unlink(missing_ok=True)
 
     def _handle_read_list(self):
-        self._send_json(self._read_run_state())
+        with self._read_lock:
+            state = self._read_run_state()
+        self._send_json(state)
 
     def _handle_read_toggle(self):
-        content_len = int(self.headers.get('Content-Length', 0))
-        body = self.rfile.read(content_len)
-        try: data = json.loads(body.decode('utf-8'))
-        except: self.send_error(400); return
-        aid = data.get('id', '')
-        if not aid: self.send_error(400); return
-        state = self._read_run_state()
-        if aid in state: del state[aid]; action = 'unread'
-        else: state[aid] = True; action = 'read'
-        self._write_run_state(state)
-        self._send_json({'ok': True, 'action': action, 'id': aid})
+        try:
+            data = json.loads(self.rfile.read(int(self.headers.get('Content-Length', 0))))
+        except (TypeError, ValueError):
+            self.send_error(400)
+            return
+        if not isinstance(data, dict):
+            self.send_error(400)
+            return
+        legacy = 'ids' not in data
+        ids = [data.get('id')] if legacy else data['ids']
+        if (not isinstance(ids, list) or not 1 <= len(ids) <= 24
+                or not all(isinstance(i, str) and i for i in ids)
+                or (not legacy and type(data.get('read')) is not bool)):
+            self.send_error(400)
+            return
+        with self._read_lock:
+            state = self._read_run_state()
+            read = ids[0] not in state if legacy else data['read']
+            for aid in ids:
+                if read:
+                    state[aid] = True
+                else:
+                    state.pop(aid, None)
+            self._write_run_state(state)
+        reply = {'ok': True, 'action': 'read' if read else 'unread'}
+        if legacy:
+            reply['id'] = ids[0]
+        self._send_json(reply)
 
     def _handle_explain(self):
         content_len = int(self.headers.get('Content-Length', 0))

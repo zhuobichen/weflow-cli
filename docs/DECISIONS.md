@@ -7329,3 +7329,38 @@ ad-hoc 重签；只在 4.2.1 + Ventura(x86_64) 验证过。
 **验证**：`test/cli-menu.test.ts` 10/10（probe 直接/菜单各 1）；`assistant-tools`/`mcp-protocol` 11/11 + live；`ask-consumer` 3/3、`ask_pipeline_test.py` 38/38、`assistant-tools-branches` 118/118；probes：menu pass、knowledge pass、topic pass；`docs-guards` 5/5；`readme-counts` 5/5；pack/distribution/architecture/release 守卫；全量见最终交接。
 
 **未知**：`ask` 的 `success` 语义为兼容保留，旧脚本若只看它仍可能误读；`writesFiles` 当前等价于 `readOnlyHint=false`，未来非文件型非只读工具需拆元数据；`assistant start/stop` 非 JSON 直连 CLI 仍无自身确认（菜单侧已加）；菜单解析只允许一次；未跑真实 TTY/真实发送/真实后台；真实模型/DSH/试用者与 E 的视频分镜由负责人另行安排；A–F 均仅本地提交，未 push/发布。
+
+## D-268 日报阅读器 v2「江上晨读」与日报邮件改版（2026-12-28）
+
+**背景**：新版阅读器（暖棕/山水、读态同步）与日报邮件（暖米色单栏）交付；标题仍叫「公众号日报」，「江上晨读」仅设计稿称呼，不加新命令、主题选择器、模型或前端构建工具。
+
+**决定**：
+- **R1 阅读器**（`scripts/generate_html.py`、`scripts/fav_server.py`，补丁 01-reader）：米纸 `#f5f0e8` / 暖黑 `#1a1816`、暖棕字标、内联矢量山水；导语与标题同区；正文最大外宽 764px（桌面 19px / 移动 18px）、引用浅底+侧线、标题优先宋体、笔记入口随返回键固定顶栏；保留搜索/收藏/已读/J/K/回车/F/划线/笔记入口与既有图片映射、选择区事件。两条模板路径：存在 `biz-daily/.template/article.html` 时生成器仍优先复制（内置正文样式不生效；`optional-custom-article.css` 仅为带 AI 侧栏旧模板的可选样式层，只在测试副本验证，不提交）；历史 HTML 不自动重写。
+- **R1.1 读态定义与兼容**：打开文章即计为已读，再次打开保持已读，可手动「标为未读」；不引入时长/滚动阈值。未读=橙色侧线/圆点/未读字样/粗体；已读=浅底/对勾/已读/普通字重；状态变化不改排序。全部/未读/已读显示当前分类或检索范围篇数；搜索沿用跨分类、收藏副本不重复计数；本期已读只统计本期原始文章。筛选内改状态立即移出，空态可一键回全部；手动切换约 5.5 秒内可撤销；整期操作在「更多」并写明范围与变动数量。`/api/read/toggle`：旧 `{id}` 单 id 切换保留；新页面只提交 `{ids:[...], read:bool}`，≤24 个/次、重复提交幂等；单进程线程锁保护读改写，临时文件原子替换；`.read_state.json` 损坏时保留文件并让请求失败，禁止自动覆盖；未完成修改留在当前浏览器，重试时再同步。状态区显示「本地模式」——单机读态管理，不承诺跨设备实时同步或多进程冲突解决。旧文件/旧目录/原笔记不迁移不清除；旧 HTML 不自动升级；旧服务不能处理批量请求（须新版服务+新生成首页同版）。不擅自重启用户服务、不改写历史日报、不重发邮件。
+- **R2 邮件**（`scripts/daily_mail.py`，补丁 02-mail）：暖米色刊头/棕金标题/静态排版，660px 单栏表格+内联样式，无远程图片/网页字体/脚本/追踪像素；头部列本批收录与实际展示数；重点主题保留导读/分组/摘要/时间/来源/相关度/仓库链接，其他主题紧凑上限并补未列篇数；纯文本补紧凑文章原文地址；缺链接保留普通标题、仅 HTTP(S) 渲染链接；采集量告警进正文表格、位于文章前并转义。`DEFAULT_TOPICS`/`DIGEST_TOPICS`/`OTHER_TOPIC_LIMIT`/`articles_in_email`/指纹/定时增量/标签/投递/失败重试/发件标记逻辑不变；主题沿用原收录数；16 篇收录/13 篇列出反例保留；不通过少发/私自分批/改去重换版面。
+- **文档/截图**：README 中英「公众号日报」更新为 v2 实机截图（`docs/images/daily-reader.png`、`daily-notes.png`）与读态/邮件说明；Unreleased/PROJECT_STATE 同步；未推送/未发布。
+
+**验证**：`test_edition.py` 6/6（基线 4/6 失败）、`test_server_read.py` 5/5（基线 2 fail+2 error）、既有 75 项（daily_reader 2 + daily_mail 26 + idempotent 6 + opinion_timeline 5 + topic_taxonomy 15 + topic_exclusion 21）通过；新增仓库测试 `test/daily_read_edition_test.py`、`test/daily_reader_state_test.py`；远端 Linux Chromium（320/390/768/1320）`browser_check.py` 全过、独立样刊 `standalone.py`、`motion_check.py`（正常动画 vs reduce 为空）、`read_probe.py`（最后一篇未读消失且磁盘保持已读）、`read_interactions.py`（布局/徽标/撤销/双过滤/空态/收藏/返回/重读/搜索/整期操作/刷新/断连重试）全过；`build_preview.py` 生成 8 篇合成文章。
+
+**未知**：用户现有私有模板与 AI 侧栏、真实历史库/账号/模型、真实 SMTP 与 QQ/Gmail/Outlook 客户端未验证；100 篇长信仅证生成未丢条，客户端可能裁切；单机读态不处理多进程/跨设备冲突；旧 HTML 需重新生成才用新样式；未发布/未推送。
+
+**补记（2026-12-28 实际数据复核）**：用现有真实日报 `2026-12-09`（31 篇，AI/学术/新闻）在隔离副本重新生成，发现真实 md 以 `# 标题` 开头导致文章页标题重复；已在 `generate_article_viewer` 中对「frontmatter 有 title」的情况去掉正文首个 h1（样刊无 h1 不受影响；`test/daily_read_edition_test.py::test_article_dedupes_real_markdown_h1` 钉住）。真实副本读者 30 篇（1 篇正文为空被读者过滤）而邮件 31 篇（邮件不滤正文），为既有口径；真实预览见 `output/review/daily-read-v2/real-2026-12-09/`（未入库、未改真实 `output/biz-daily`；副本无私有模板故文章用新版内置样式；未调用 AI 故邮件无各主题导读/聚类；无真实笔记/读态；未发信）。
+
+## D-269 阅读器 V3：宽屏双列/三栏、列表小图与图片帮助口径（2026-12-28）
+
+**背景**：在 V2 之上合并 `weflow-reader-v3`。`01-v2-to-v3.patch` 仅改 `scripts/generate_html.py`；`02-help-only.patch` 只改帮助/说明文案（`bin/weflow-cli.ts`、`scripts/_utils.py`、`scripts/biz_daily.py`、`scripts/pipeline.py`，保留 `biz_daily.py` CRLF）；邮件无新补丁。既有 V2 未发布改动与真实数据去掉重复 h1 的修复全部保留；`alternative-clean-5e9eee1.patch` 未用（本机已有 V2）。
+
+**图片诊断（只读，2026-12-28，默认账户）**：
+- 配置 `dailySkipImages=false`、`dailyKeepImages=false`（均为默认）；上级有私有 `.template/article.html`；旧 `article.html` 无 V3 图片逻辑。
+- `2026-12-10`：17 篇 / 12 篇含标准 qpic 图 / 225 个去重图链 / 映射 225 / 本地非空 0 / 旧 index 内嵌小图 0；`2026-12-09`：30 篇 / 25 / 331 / 331 / 0 / 0；`2026-12-08`：31 / 25 / 198 / 198 / 0 / 0；`2026-12-01`：968 / 960 / 2879 / 2879 / 0 / 0。
+- 结论：**有图链且映射存在，但原图按默认收尾清理、旧页面没有小图** → 历史日报无法补回列表缩略图（纯文字卡片）；新生成日会在清理原图前嵌入小图；文章页可走 `/proxy` 回退（需本机服务与网络；本次未在真实网络验证 qpic）。未改真实 `output/biz-daily`、未重跑采集、未改收藏/笔记/读态。
+
+**决定**：
+- **列表**：≥1190px 双列；卡片可从本地正文首图生成内嵌 JPEG 小图（短边 ≥144px、比例 0.55–2.5、≤1600 万像素、单张 ≤18 KiB、base64 ≤约 24 KiB；按 `.image_map.json` 映射；无合适图纯文字）；原图清理后仍显示，同日重建从 ≤32 MiB 旧 `index.html` 复用；悬停上浮 4px、插图 1.035、箭头跟进、按钮回弹；减少动态效果生效。列表不主动请求网络；`index.html` 含缩略图数据按私人日报对待。
+- **文章页**：≥1250px 三栏——左目录+阅读进度、中正文最宽 820px、右出处/时间/原文/标签；窄屏或打开笔记时让出侧栏，手机单栏；AI 摘要按【核心观点】/编号分段为 `.abstract-number`；普通引用/正文/标题层次/磁盘 Markdown 不改；标题与固定来源块仅在生成格式匹配时去重（保留 V2 的真实数据 h1 去重）；图片顺序保留，localhost 优先本地映射、失败 `/proxy`、再失败 `.image-missing` 占位；无映射沿用代理优先与旧文件名兜底；未放宽服务端权限。
+- **图片策略与帮助**：默认仍下载原图、列表嵌小图、收尾清理原图；`--keep-images` 保留原图便于离线（列表仍保留已生成小图）；`--skip-images` 无缓存时列表纯文字、文章仍可能按需联网。帮助文案按此同步，不改行为。旧 HTML 不自动刷新；只在明确日期+备份后重建单日（本次只重建隔离预览副本）。
+- **文档/截图**：README 中英「公众号日报」补 V3 宽屏/小图/三栏/摘要分段/图片策略；`docs/images/daily-reader.png` 换 V3 1640px 列表、新增 `docs/images/daily-article.png`、移除旧 `daily-notes.png`；Unreleased/PROJECT_STATE/ARCHITECTURE 同步。真实数据预览在 `output/review/daily-read-v2/real-2026-12-09/`（未入库；副本不带私有模板故文章用内置样式；初次重建列表纯文字；随后仅对预览副本按映射从 qpic 补拉每篇首图 50 张/14 MB，重建后 24 张卡片带缩略图、文章正文图本地/代理可用；真实 `output/biz-daily` 未动；邮件沿用 V2 无 AI 导读）。
+
+**验证**：远端 Linux Chromium：`build_preview` 8 篇合成、`standalone`、`wide_check` 1640/2048/1250/1190/1024/768/390/320 全过（双列阈值、三栏阈值、TOC/进度/侧栏让位、手机单栏、无横向溢出）、`motion_check`（含 `unfoldCard`；reduce 为空）、`image_check`（retained/cleaned/offline/skip/no-image 的 cache/proxy 请求序列；h1=1、普通 blockquote=1、abstract-number=2）、`read_interactions`、`browser_check`、`test_server_read` 5/5、`test_edition` 6/6；本地既有 84 项 + 新增 `daily_read_edition_test` 7、`daily_reader_state_test` 5、`daily_reader_cover_test` 4（本地小图嵌入、清理后复用、小图/无图纯文字、映射清洗）全过；全量 Python 2086 tests OK（skipped=4）。未测：用户私有模板/AI 侧栏上的 V3 样式（模板优先，未移植）、真实图片网络/代理、真实历史页刷新、真实账号/模型/真实发信；未推送/未发布。
+
+**回退**：备份在 `_tools/tmp/backup-reader-v3/`；`git revert` 本提交或 `git apply -R` 两个补丁；不重置工作树、不动真实日报数据。

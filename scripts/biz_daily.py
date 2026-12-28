@@ -1554,8 +1554,7 @@ def main():
     parser.add_argument('--feed-memory-no-store', action='store_true',
                         help='与 --feed-memory 配合：不读写本地留存，只用本次内存快照')
     parser.add_argument('--skip-images', action='store_true',
-                        help='跳过正文图片下载（qpic 图片）：只影响单篇阅读器的本地图；'
-                             '日报主页、邮件与 Markdown 仍用远程图片 URL。等价配置 dailySkipImages=true')
+                        help='跳过正文图片下载。无缓存时列表为纯文字，打开文章仍可能按需联网。等价配置 dailySkipImages=true')
     parser.add_argument('--rss-feed', action='append', default=None, metavar='URL',
                         help='外部 RSS/Atom 订阅源（可重复）。微信 4.2.0.11 起绝大多数公众号推送不再落库，'
                              '这一项用标准订阅源补回缺口；只取 mp.weixin.qq.com 且按当天过滤')

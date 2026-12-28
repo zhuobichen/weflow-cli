@@ -59,12 +59,9 @@ def main():
                         help='把当天的内容副本同步进 Obsidian Vault（Sources/WeChat/<日期>/）。**默认不做**')
     parser.add_argument('--skip-html', action='store_true', help='跳过 HTML 生成')
     parser.add_argument('--keep-images', action='store_true',
-                        help='保留当天的 images/ 目录（**默认删**：它每天 0.6–1.3G，'
-                             '而日报主页与 md 都不引用它，只有单篇阅读视图用得上）。'
-                             '等价配置：dailyKeepImages=true')
+                        help='保留当天原图以便离线阅读。默认清理原图，保留已生成的列表小图。等价配置 dailyKeepImages=true')
     parser.add_argument('--skip-images', action='store_true',
-                        help='跳过正文图片下载（更快/更省盘）：只影响单篇阅读器的本地图，'
-                             '日报主页、邮件与 Markdown 仍用远程图片 URL。等价配置：dailySkipImages=true')
+                        help='跳过正文图片下载。无缓存时列表为纯文字，打开文章仍可能按需联网。等价配置 dailySkipImages=true')
     parser.add_argument('--skip-ai-report', action='store_true', help='跳过 AI 深度阅读报告')
     parser.add_argument('--no-ai', action='store_true', help='关闭所有 AI 调用，但保留抓取和本地输出')
     parser.add_argument('--no-summary', action='store_true',

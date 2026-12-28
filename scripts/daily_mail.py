@@ -178,8 +178,6 @@ def articles_in_email(groups: dict, clusters: dict | None = None) -> list[dict]:
 
 
 GITHUB_RE = re.compile(r'https?://github\.com/[\w\-./]+', re.I)
-#: 主题内分类的小圆点配色。同一条新闻流里给不同聚类换色，读起来不容易串行。
-PALETTE = ('#6366f1', '#8b5cf6', '#0ea5e9', '#f59e0b', '#ec4899', '#14b8a6')
 _TAG_RE = re.compile(r'【[^】]{1,12}】')
 
 
@@ -346,197 +344,149 @@ def topic_digest(topic: str, items, api_key: str) -> str:
 
 
 def render(date: str, groups, digests, bodies=None, clusters=None) -> tuple[str, str, int]:
-    bodies = bodies or {}
-    clusters = clusters or {}
+    """同一份内容输出纯文本和内联 HTML，沿用 articles_in_email 的选文规则。"""
+    from _utils import RELEVANCE_NAMES as levels
+    esc = html.escape
+    bodies, clusters = bodies or {}, clusters or {}
     total = sum(len(v) for v in groups.values())
-    # 主题配色：AI 靛蓝、学术 青绿。用 table + inline style —— 邮件客户端会剥离
-    # `<style>` 与 class，class 选择器在 QQ / Gmail / 企业微信里表现不一致。
-    # 六个主题各一套配色。同一封信里出现六种强调色不算花——它们是**分区标记**，
-    # 换主题时颜色跟着换，扫读时不用先找回标题才知道换段了。
-    accents = {
-        'AI': ('#4f46e5', '#eef2ff'),
-        '学术': ('#0d9488', '#ecfdf5'),
-        '新闻': ('#2563eb', '#eff6ff'),
-        '文学': ('#db2777', '#fdf2f8'),
-        '投资': ('#ca8a04', '#fefce8'),
-        '政治': ('#dc2626', '#fef2f2'),
-    }
-
-    text_lines = [f'公众号日报 {date}', f'共 {total} 篇', '']
-    blocks: list[str] = []
-
+    shown = len(articles_in_email(groups, clusters))
+    stats = f'共收录 {total} 篇 · 本信列出 {shown} 篇'
+    stats_by_topic = '　'.join(f'{topic} {len(rows)}' for topic, rows in groups.items() if rows)
+    text_lines = [f'公众号日报 {date}', stats, stats_by_topic, '']
+    blocks = []
+    table = '<table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0"'
+    accent = '#78521c'
     for topic, items in groups.items():
         if not items:
             continue
-        accent, tint = accents.get(topic, ('#334155', '#f1f5f9'))
-        text_lines.append(f'=== {topic}（{len(items)} 篇）===')
         digest = (digests or {}).get(topic) or ''
+        text_lines.append(f'=== {topic}（{len(items)} 篇）===')
         if digest:
             text_lines.append(digest)
         text_lines.append('')
-
-        # 主题分区：一条通栏色条 + 主题名，比一个小圆角标签更能"切开"版面。
-        # 档位名取自 `_utils.RELEVANCE_NAMES`：写死 `('高','中','低')` 会与判据层漂移，
-        # 而 `topic_taxonomy_test` 就是专门拦这件事的（它当场红过一次）。
-        from _utils import RELEVANCE_NAMES as _REL
-        hi, mid, lo = (sum(1 for a in items if a.get('relevance') == k) for k in (_REL[2], _REL[1], _REL[0]))
-        def pct(n):
-            return max(1, round(n * 100 / max(1, len(items))))
+        compact = topic not in DIGEST_TOPICS
+        counts = [(k, sum(a.get('relevance') == k for a in items)) for k in reversed(levels)]
+        breakdown = '　'.join(f'{esc(k)} {n}' for k,n in counts if n)
+        breakdown = f' · 相关度　{breakdown}' if breakdown else ''
         blocks.append(
-            '<tr><td style="padding:30px 28px 0;">'
-            f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>'
-            f'<td width="4" style="background:{accent};border-radius:2px;"></td>'
-            '<td style="padding-left:10px;">'
-            f'<span style="font-size:18px;font-weight:700;color:#111827;">{html.escape(topic)}</span>'
-            f'<span style="font-size:12px;color:#9aa3af;margin-left:8px;">{len(items)} 篇</span>'
-            '</td></tr></table>'
-            # 相关度比例条：不用看数字就知道今天"值得读的占多少"
-            f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:10px;">'
-            '<tr>'
-            f'<td width="{pct(hi)}%" height="7" style="background:{accent};border-radius:4px 0 0 4px;"></td>'
-            f'<td width="{pct(mid)}%" height="7" style="background:{tint};"></td>'
-            f'<td width="{pct(lo)}%" height="7" style="background:#eef1f4;border-radius:0 4px 4px 0;"></td>'
-            '</tr></table>'
-            f'<div style="font-size:11.5px;color:#9aa3af;margin-top:6px;">'
-            f'<span style="color:{accent};font-weight:600;">高 {hi}</span> · 中 {mid} · 低 {lo}</div>'
-            '</td></tr>'
+            '<tr><td style="padding:26px 6% 0">'
+            f'{table} style="border-top:2px solid #997334"><tr><td style="padding:12px 0">'
+            f'<span style="font-size:23px;line-height:1.45;font-weight:bold;color:#33251b">{esc(topic)}</span>'
+            f'<span style="font-size:13px;color:#705b3f">　{len(items)} 篇{breakdown}</span>'
+            '</td></tr></table></td></tr>'
         )
         if digest:
             blocks.append(
-                '<tr><td style="padding:14px 28px 0;">'
-                '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" '
-                f'style="background:#f8fafc;border-left:3px solid {accent};border-radius:8px;">'
-                '<tr><td style="padding:14px 16px;font-size:14px;line-height:1.8;color:#3f4652;">'
-                f'{html.escape(digest)}</td></tr></table></td></tr>'
+                '<tr><td style="padding:0 6% 4px">'
+                '<div style="padding:13px 16px;color:#4d3b25;font-size:15px;line-height:1.8;'
+                'border-left:3px solid #c8963e;background:#f8f3e7">'
+                f'<strong style="color:{accent}">导读　</strong>{esc(digest)}</div></td></tr>'
             )
-
-        # 主题内再分一次类：68 篇挤成一排没人看，分成 4-6 组后每一段都有名字。
-        section_clusters = (clusters or {}).get(topic) or [(topic, list(items))]
-        for ci, (cname, citems) in enumerate(section_clusters):
-            dot = PALETTE[ci % len(PALETTE)]
-            if len(section_clusters) > 1:
+        sections = clusters.get(topic) or [(topic, list(items))]
+        position = 0
+        for cname, rows in sections:
+            if len(sections) > 1:
                 blocks.append(
-                    '<tr><td style="padding:22px 28px 0;">'
-                    f'<span style="display:inline-block;width:7px;height:7px;border-radius:50%;'
-                    f'background:{dot};vertical-align:middle;"></span>'
-                    f'<span style="font-size:13.5px;font-weight:700;color:#374151;margin-left:7px;">'
-                    f'{html.escape(cname)}</span>'
-                    f'<span style="font-size:11.5px;color:#b3bac4;margin-left:6px;">{len(citems)}</span>'
-                    '</td></tr>'
+                    '<tr><td style="padding:19px 6% 0;font-size:15px;font-weight:bold;'
+                    f'color:{accent}">{esc(cname)} · {len(rows)}</td></tr>'
                 )
-                text_lines.append(f'-- {cname}（{len(citems)}）--')
-
-            # **非重点主题走紧凑模式**：一行标题、不带摘要，且只列前 N 条。
-            # 六个主题全量渲染是 10 万字符（2026-10-26 实测 356 篇），多数邮件客户端
-            # 会截断，人也不会读完——而新闻/文学/投资/政治本来就是"扫一眼标题"的量。
-            compact = topic not in DIGEST_TOPICS
-            shown = citems[:OTHER_TOPIC_LIMIT] if compact else citems
-            for a in shown:
-                i = items.index(a) + 1
-                title = a.get('title') or ''
+                text_lines.append(f'-- {cname}（{len(rows)}）--')
+            for a in (rows[:OTHER_TOPIC_LIMIT] if compact else rows):
+                position += 1
+                num = f'{position:02d}'
+                title = a.get('title') or '未命名文章'
                 source = a.get('source') or ''
                 when = (a.get('time') or '')[:5]
                 rel = a.get('relevance') or ''
-                url = a.get('url') or ''
-                repos = github_links(bodies.get(url, ''))
-                meta = ' · '.join(x for x in (source, when, rel) if x)
-                num = f'{i:02d}'
-                title_html = (f'<a href="{html.escape(url)}" style="color:#111827;text-decoration:none;">'
-                              f'{html.escape(title)}</a>' if url else html.escape(title))
-
+                url = (a.get('url') or '').strip()
+                if not re.match(r'^https?://[^/\s]+', url, re.I):
+                    url = ''
+                meta = ' · '.join(x for x in (source, when) if x)
+                high = rel == levels[2]
+                label = f'{rel}相关' if rel else ''
+                detail = ' · '.join(x for x in (meta, label) if x)
+                star = '★ ' if high and not compact else ''
+                text_lines.append(f'{num}. {star}{title}' + (f' — {detail}' if detail else ''))
+                if url:
+                    title_html = (f'<a href="{esc(url)}" style="color:#593811;text-decoration:underline;text-decoration-color:#cfb889;'
+                                  f'text-underline-offset:4px">{esc(title)}</a>')
+                else:
+                    title_html = esc(title)
                 if compact:
-                    # 紧凑模式下不按相关度分档：它们整体就是"浏览用"的流水。
-                    summary = ''
-                    text_lines.append(f'{num}. {title} — {meta}')
                     blocks.append(
-                        '<tr><td style="padding:6px 28px 0;">'
-                        f'<span style="font-size:11px;color:#c0c7d0;">{num}</span> '
-                        f'<span style="font-size:13px;color:#374151;">{title_html}</span>'
-                        f'<span style="font-size:11px;color:#b3bac4;"> · {html.escape(source)}</span>'
-                        '</td></tr>'
+                        '<tr><td style="padding:0 6%"><div style="padding:11px 0;border-bottom:1px solid #e7dfce;'
+                        'font-size:16px;line-height:1.65">'
+                        f'<span style="font-size:13px;color:#705b3f">{num}　</span>{title_html}'
+                        + (f'<div style="font-size:13px;color:#705b3f;margin:3px 0 0 29px">{esc(detail)}</div>' if detail else '')
+                        + '</div></td></tr>'
                     )
-                    continue
-                # **颜色必须自己说明自己。** 上一版把序号徽章染成主题色来表示"高相关"，
-                # 但没有任何图例——用户看到截图的第一反应是"这边为什么有的是绿的"（2026-10-20）。
-                # 现在徽章统一成灰色，相关度改成 meta 行里一个**写着"高"的小色块**：
-                # 颜色解释自己，不需要图例。
-                if rel == _REL[2]:
-                    summary = clean_summary(a.get('summary'), 190)
-                    text_lines.append(f'{num}. ★ {title} — {meta}')
-                elif rel == _REL[1]:
-                    summary = clean_summary(a.get('summary'), 120)
-                    text_lines.append(f'{num}. {title} — {meta}')
                 else:
-                    summary = ''
-                    text_lines.append(f'{num}. {title} — {meta}')
-                if rel == _REL[2]:
-                    rel_html = (f'<span style="display:inline-block;background:{accent};color:#ffffff;'
-                                f'font-size:10.5px;font-weight:600;padding:1px 6px;border-radius:4px;">'
-                                f'{html.escape(rel)}</span>')
-                else:
-                    rel_html = f'<span style="color:#b3bac4;">{html.escape(rel)}</span>' if rel else ''
-                meta_html = ' · '.join(x for x in (
-                    html.escape(source), html.escape(when), rel_html) if x)
-                if summary:
-                    text_lines.append(f'    {summary}')
-                for repo in repos:
-                    text_lines.append(f'    GitHub: {repo}')
+                    summary = (clean_summary(a.get('summary'), 190 if high else 120)
+                               if rel in (levels[1], levels[2]) else '')
+                    repos = github_links(bodies.get(url, '')) if url else []
+                    if summary:
+                        text_lines.append(f'    {summary}')
+                    text_lines.extend(f'    GitHub: {repo}' for repo in repos)
+                    badge = (f'<b style="color:#645017;background:#f5e8bd;padding:2px 6px">{esc(label)}</b>'
+                             if high else esc(label))
+                    meta_html = '　'.join(x for x in (num, esc(meta), badge) if x)
+                    blocks.append(
+                        '<tr><td style="padding:12px 6% 0">'
+                        '<div style="border:1px solid #eef0f3;border-color:#e8ddc8;border-radius:10px;padding:16px;background:#fffdfa">'
+                        f'<div style="font-size:13px;line-height:1.8;color:#705b3f">{meta_html}</div>'
+                        f'<div style="font-size:19px;line-height:1.62;font-weight:bold;margin-top:5px">{title_html}</div>'
+                        + (f'<div style="font-size:16px;line-height:1.86;color:#473c30;margin-top:8px">'
+                           f'{esc(summary)}</div>' if summary else '')
+                        + ''.join(f'<div style="margin-top:9px;font-size:14px"><a style="color:{accent}" '
+                                  f'href="{esc(repo)}">GitHub · {esc(repo.split("github.com/")[-1])}</a></div>'
+                                  for repo in repos)
+                        + '</div></td></tr>'
+                    )
                 if url:
                     text_lines.append(f'    {url}')
-                blocks.append(
-                    '<tr><td style="padding:10px 28px 0;">'
-                    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" '
-                    'style="background:#ffffff;border:1px solid #eef0f3;border-radius:12px;">'
-                    '<tr><td style="padding:14px 16px;">'
-                    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>'
-                    f'<td width="28" valign="top"><span style="display:inline-block;width:24px;height:24px;'
-                    'line-height:24px;text-align:center;border-radius:7px;background:#f1f5f9;'
-                    f'color:#94a3b8;font-size:11.5px;font-weight:700;">{num}</span></td>'
-                    '<td valign="top">'
-                    f'<div style="font-size:14.5px;font-weight:600;color:#111827;line-height:1.55;">{title_html}</div>'
-                    f'<div style="font-size:11.5px;color:#9aa3af;margin-top:4px;">{meta_html}</div>'
-                    + (f'<div style="font-size:13.5px;line-height:1.75;color:#4b5563;margin-top:8px;">'
-                       f'{html.escape(summary)}</div>' if summary else '')
-                    + ''.join(
-                        f'<div style="margin-top:8px;font-size:12.5px;">'
-                        f'<a href="{html.escape(repo)}" style="color:{accent};text-decoration:none;">'
-                        f'&#9679; {html.escape(repo.replace("https://github.com/", "").rstrip("/"))}</a></div>'
-                        for repo in repos
-                    )
-                    + '</td></tr></table></td></tr></table></td></tr>'
-                )
+        if position < len(items):
+            more = f'另有 {len(items)-position} 篇，请在本地阅读器查看。'
+            text_lines.append(more)
+            blocks.append(f'<tr><td style="padding:12px 6% 0;font-size:14px;color:#705b3f">{more}</td></tr>')
         text_lines.append('')
 
-    text_lines.append('完整版（含配图）在电脑上打开：')
-    text_lines.append(f'  weflow-cli daily-server --date {date} --open')
-
-    stats = ' · '.join(f'{t} {len(v)} 篇' for t, v in groups.items() if v)
+    cmd = f'weflow-cli daily-server --date {date} --open'
+    text_lines.extend(['在已生成日报的电脑上打开完整版', cmd])
     page = (
-        '<!doctype html><html><head><meta charset="utf-8">'
+        '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        '<title>' + html.escape(f'公众号日报 {date}') + '</title></head>'
-        '<body style="margin:0;padding:0;background:#f4f5f7;">'
-        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" '
-        'style="background:#f4f5f7;"><tr><td align="center" style="padding:24px 12px;">'
-        '<table role="presentation" width="640" cellpadding="0" cellspacing="0" '
-        'style="width:100%;max-width:640px;background:#ffffff;border-radius:14px;'
-        'overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.06);">'
-        '<tr><td style="background:#111827;padding:26px 28px;">'
-        '<div style="font-size:12px;letter-spacing:.12em;color:#9ca3af;font-weight:600;">'
-        'WEFLOW · 公众号日报</div>'
-        f'<div style="font-size:26px;font-weight:700;color:#ffffff;margin-top:8px;">{html.escape(date)}</div>'
-        f'<div style="font-size:13px;color:#c7cbd1;margin-top:8px;">{html.escape(stats)}</div>'
-        '</td></tr>'
+        f'<title>公众号日报 {esc(date)}</title></head>'
+        '<body style="margin:0;padding:0;background:#f5f0e8;color:#392f24;'
+        'font-family:Arial,\'PingFang SC\',\'Microsoft YaHei\',sans-serif">'
+        '<div style="display:none;max-height:0;overflow:hidden;mso-hide:all">'
+        f'{esc(stats)} · {esc(stats_by_topic)}</div>'
+        f'{table} bgcolor="#f5f0e8"><tr><td align="center" style="padding:16px 0">'
+        '<!--[if mso]><table role="presentation" width="660"><tr><td><![endif]-->'
+        f'{table} bgcolor="#fefcf8" style="max-width:660px;width:100%;table-layout:fixed;'
+        'word-break:break-word;overflow-wrap:anywhere;text-align:left">'
+        '<tr><td bgcolor="#f4ead3" style="border-top:4px solid #8b6914;padding:24px 6% 25px">'
+        f'{table}><tr><td style="font-size:17px;font-weight:bold;color:#3a2c1c">'
+        '<span style="background:#8b6914;color:#fff;font:bold 14px monospace;padding:4px 5px;border-radius:5px">&gt;_</span>'
+        f'　weflow<span style="color:{accent}">-cli</span></td>'
+        f'<td align="right" style="font:13px monospace;color:#695336">{esc(date)}</td></tr></table>'
+        '<h1 style="font-family:Georgia,Songti SC,STSong,SimSun,serif;font-size:32px;line-height:1.4;letter-spacing:2px;margin:20px 0 6px;color:#2a2018">公众号日报</h1>'
+        f'<div style="font-size:16px;line-height:1.7;color:#534332">{stats}</div>'
+        f'<div style="font-size:14px;line-height:1.8;color:#685036;margin-top:7px">{esc(stats_by_topic)}</div>'
+        '</td></tr><!--daily-notice-->'
         + ''.join(blocks)
-        + '<tr><td style="padding:22px 28px 28px;">'
-        '<div style="font-size:12px;color:#9aa3af;line-height:1.8;">'
-        '完整版（含配图）在电脑上打开：<br>'
-        '<span style="font-family:ui-monospace,Consolas,Menlo,monospace;color:#6b7280;">'
-        f'weflow-cli daily-server --date {html.escape(date)} --open</span>'
-        '</div></td></tr>'
-        '</table></td></tr></table></body></html>'
+        + '<tr><td style="padding:30px 6%"><div style="border-top:1px solid #dfcfb5;'
+        'padding-top:17px;font-size:14px;line-height:1.8;color:#705b3f">在已生成日报的电脑上打开完整版<br>'
+        f'<code style="color:#503b25;overflow-wrap:anywhere">{esc(cmd)}</code></div></td></tr>'
+        '</table><!--[if mso]></td></tr></table><![endif]--></td></tr></table></body></html>'
     )
     return '\n'.join(text_lines), page, total
+
+
+def _mail_notice(page, note):
+    notice = ('<tr><td style="padding:15px 6% 0"><div style="padding:12px 14px;background:#fff4e5;'
+              'border-left:3px solid #d77a13;color:#763d03;font-size:15px;line-height:1.7">'
+              + html.escape(note) + '</div></td></tr>')
+    return page.replace('<!--daily-notice-->', notice, 1)
 
 
 def smtp_settings():
@@ -643,9 +593,9 @@ def main():
     suffix = f'（{label}）' if label else ''
     subject = f'公众号日报 {args.date}{suffix}：{" / ".join(t for t in topics if groups.get(t))} {total} 篇'
     if label:
-        text_body = f'【{label}】以下是到此刻为止收到的 {total} 篇。\n\n' + text_body
+        text_body = f'【{label}】截至当前共收录 {total} 篇。\n\n' + text_body
     if args.incremental:
-        text_body = f'本次仅包含此前未成功发送的 {total} 篇新文章。\n\n' + text_body
+        text_body = f'本次筛出 {total} 篇尚未成功发送的文章，实际列出数量见下方。\n\n' + text_body
     # **安静的一天和"客户端没开"必须能分辨**，见 biz_daily.detect_low_volume。
     # 这一行比它下面所有内容都重要：它是这封邮件唯一能告诉你"今天可能是数据缺了"的地方。
     low = data.get('lowVolume') if isinstance(data, dict) else None
@@ -654,10 +604,7 @@ def main():
                 f'{low.get("median")} 篇。公众号推送只在微信客户端运行时才写进本地库，'
                 f'客户端没开的时段补不回来——先确认它当时在运行。')
         text_body = note + '\n\n' + text_body
-        html_body = (
-            '<p style="margin:0 0 14px;padding:10px 12px;background:#fff4e5;'
-            'border-left:3px solid #f59e0b;color:#7c4a03;font-size:14px">' + note + '</p>'
-        ) + html_body
+        html_body = _mail_notice(html_body, note)
     user, auth = smtp_settings()
     to = args.to or str(cfg.get('dailyMailTo') or '') or user
 

@@ -122,11 +122,11 @@ weflow-cli sns export -o output/sns --media
 
 ## Daily digest
 
-`daily` fetches official-account articles and builds a local digest; `daily-server` starts the built-in reader with search, unread filtering, favorites, text highlights and notes, story mode, posters and whole-volume printing. A custom `biz-daily/.template/article.html` still takes precedence over the built-in page.
+`daily` fetches official-account articles and builds a local digest; `daily-server` starts the built-in reader: at ≥1190px the list is two columns with optional local cover thumbnails (from the first body image), hover lift and a slight image zoom; at ≥1250px the article is three columns — table of contents and progress on the left, body up to 820px in the middle, source/time/original link/tags on the right — narrowing or opening notes yields the rail, and phones stay single-column. AI summaries are segmented by markers such as 【核心观点】; title and fixed source block are deduplicated only when the generated format matches. Search, All / Unread / Read filters and counts, favorites, text highlights and notes, night theme and read-state sync all remain: opening an article marks it read; mark it unread again or undo within ~5.5 seconds; issue-wide actions ask for confirmation under More. Read state is guarded by a single-process lock in the local server (the new page submits `ids` + a target `read` boolean, at most 24 per request, idempotent on repeats; legacy single-`id` toggles still work), and the status area shows "local mode" — single-machine read-state management, not a promise of real-time cross-device sync. A custom `biz-daily/.template/article.html` still takes precedence over the built-in page.
 
 **Generating and reading are different actions.** `daily` fetches, optionally calls AI and writes files; `daily --no-ai` only disables AI (fetching articles or images may still use the network and generation still writes files); `daily --dry-run` only previews articles without calling AI or writing a digest. `daily-server` and MCP `wechat.get_daily` read an existing digest and never generate a missing day for you.
 
-![Eight demo articles in five categories, with search, unread filtering and favorites.](./docs/images/daily-reader.png)
+![Built-in reader list at 1640px: eight demo articles in five categories, two-column cards with local thumbnails, search, All/Unread/Read filters, favorites and read toggles.](./docs/images/daily-reader.png)
 
 <sub>Actual built-in reader with fictional Chinese publications, articles, briefing and notes. Custom templates may look different.</sub>
 
@@ -135,9 +135,11 @@ weflow-cli daily --date YYYY-MM-DD --no-ai
 weflow-cli daily-server --date YYYY-MM-DD --open
 ```
 
-For an existing digest, run just the second command. `--yesterday` targets yesterday; `--skip-images` / `--keep-images` control image caching.
+For an existing digest, run just the second command. `--yesterday` targets yesterday; `--skip-images` / `--keep-images` control original-image download and retention. List thumbnails are picked from the first local body image at generation time (short side ≥144px, aspect 0.55–2.5, ≤16 MP) and embedded into `index.html` as JPEGs ≤18 KiB, so they survive original-image cleanup; same-day rebuilds reuse them from the previous `index.html`. Old digests whose originals were cleaned and whose old page has no thumbnails stay text-only (they cannot be backfilled); `--skip-images` without a cache is also text-only, while `--keep-images` keeps originals for offline reading. On localhost the article page prefers the local map, falls back to `/proxy`, then shows a placeholder.
 
-![The built-in daily reader shows two highlighted passages with their notes alongside the article.](./docs/images/daily-notes.png)
+The digest email now uses a warm beige single-column layout with inline styles and no remote images, scripts or tracking pixels; the collection-volume notice sits before the articles, key topics keep digests/groups/summaries, and other topics stay compact with the omitted count added (collection, fingerprint, incremental and sending logic unchanged).
+
+![Article view at 1640px in three columns: table of contents and reading progress on the left, body with AI summary segments in the middle, source/time/original link/tags on the right.](./docs/images/daily-article.png)
 
 **Try the reader without WeChat**: the demo uses eight fictional articles and needs only Python 3.10+ and the source tree.
 
