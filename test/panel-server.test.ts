@@ -552,3 +552,51 @@ test('/api/memory：只读 —— POST 405', async () => {
     assert.equal(res.status, 405)
   } finally { await server.close() }
 })
+
+test('独立目标仍需凭据、同源和显式选择，只给固定服务提问正文', async () => {
+  const { server, token, base, stub } = await boot()
+  const client = globalThis.fetch
+  const calls: { path: string; opts: RequestInit }[] = []
+  let enabled = true
+  globalThis.fetch = async (input, opts = {}) => {
+    const path = String(input)
+    calls.push({ path, opts })
+    if (path.endsWith('/status')) return Response.json({ ready: enabled, phase: enabled ? 'ready' : 'failed', private: true })
+    if (path.endsWith('/api/ask')) return Response.json({ type: 'answer', text: '远程已答', extra: 'PRIVATE' })
+    if (path.endsWith('/api/trace?view=harness')) return Response.json({ success: true, turns: [{
+      prompt: 'PRIVATE', reasoning: 'PRIVATE', steps: [{ kind: 'tool', name: 'get_todos', args: 'PRIVATE' }],
+    }] })
+    throw new Error('Unexpected request')
+  }
+  const auth = { Authorization: 'Bearer ' + token }
+  const headers = { ...auth, 'Content-Type': 'application/json', 'X-Weflow-Target': 'remote' }
+  const post = (body: object, h: Record<string, string> = headers) =>
+    client(base + '/api/remote/ask', { method: 'POST', headers: h, body: JSON.stringify(body) })
+  try {
+    assert.equal((await client(base + '/api/remote/status')).status, 401)
+    assert.equal((await post({ text: 'a' }, { ...headers, Origin: 'https://example.invalid' })).status, 403)
+    assert.equal((await post({ text: 'a' }, { ...headers, 'X-Weflow-Target': '' })).status, 400)
+    assert.equal((await post({ text: 'a', url: 'https://example.invalid' })).status, 400)
+    assert.equal((await post({ text: 'a'.repeat(9000) })).status, 413)
+    assert.equal((await client(base + '/api/remote/send', { headers: auth })).status, 404)
+    assert.equal((await client(base + '/api/status', { headers: auth })).status, 200)
+    assert.equal(calls.length, 0)
+    assert.deepEqual(await (await post({ text: '查待办' })).json(), { ok: true, reply: '远程已答' })
+    assert.deepEqual(calls.map(c => c.path), ['http://127.0.0.1:6399/api/harness/status', 'http://127.0.0.1:6399/api/ask'])
+    assert.equal(calls[1].opts.body, JSON.stringify({ text: '查待办' }))
+    assert.equal(calls[1].opts.redirect, 'error')
+    assert.deepEqual(calls[1].opts.headers, { 'Content-Type': 'application/json', Origin: 'http://127.0.0.1:6399' })
+    assert.deepEqual(await (await client(base + '/api/remote/trace', { headers: auth })).json(), { ok: true, lines: ['get_todos'] })
+    enabled = false
+    assert.equal((await post({ text: '未发送' })).status, 503)
+    assert.equal(calls.filter(c => c.path.endsWith('/api/ask')).length, 1)
+    assert.equal(stub.calls.length, 0)
+    const res = await client(base + '/api/ask', { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ text: '本机' }) })
+    assert.equal(res.status, 200)
+    assert.equal(stub.calls[0].text, '本机')
+    assert.equal(calls.length, 4)
+  } finally {
+    globalThis.fetch = client
+    await server.close()
+  }
+})

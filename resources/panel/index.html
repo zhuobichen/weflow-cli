@@ -2,7 +2,9 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>第二大脑</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="/panel/harness.png">
+<title>weflow-cli harness</title>
 <link rel="stylesheet" href="/panel/panel.css">
 </head>
 <body>
@@ -11,7 +13,7 @@
        `body.shell` 这个类——浏览器那条路给不了无边框置顶的小球，硬做只会做出一个
        奇怪的方窗口，所以那边永远看不见球（`hidden` 属性与 CSS 里那条 `display:none`
        都是为它留的）。 -->
-  <button id="ball" type="button" title="第二大脑（点击展开 · 可拖动）" hidden>
+  <button id="ball" type="button" title="weflow-cli harness（点击展开 · 可拖动）" hidden>
     <!-- 两层：底下是球面（`mascot-base.png`，眼球位置是空的），上面是可以单独平移的虹膜。
          分开是为了让**眼珠能跟着鼠标动而猫不动**——直接给 #ball 设 background 的话，
          两者共用同一层，就动不了其中一个。
@@ -26,29 +28,101 @@
        尾巴是它的子节点，这样补间过程中自动跟着气泡走，还没露出来时被窗口裁掉即可。 -->
   <div id="bubble">
     <header>
-      <span class="brand">第二大脑</span>
-      <span id="status" class="status">连接中…</span>
-      <button id="collapse" type="button" class="ghost" hidden>收起</button>
-      <!-- "它记住了什么"（只读）。**不经过模型**：那条路由只返回数据，页面只渲染；
-           模型看到的是另一份（带预算与脱敏）。点开时才拉一次，不轮询。 -->
-      <button id="memory" type="button" class="ghost" title="它记住了什么（只读）">记忆</button>
+      <div class="mast">
+        <span class="stamp"><img width="38" height="38" src="/panel/harness.png" alt=""></span>
+        <strong class="word">weflow-cli <b>harness</b></strong>
+        <button id="memory" type="button" class="ghost" title="查看本机助手的记忆">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h14v18H6a2 2 0 0 1-2-2zM8 3v18m4-12h4m-4 4h3"/></svg>记忆
+        </button>
+        <button type="button" class="ghost" id="records" hidden>执行记录</button>
+        <button id="collapse" type="button" class="ghost" title="收起为悬浮球" aria-label="收起为悬浮球" hidden>−</button>
+      </div>
+      <div class="mode-row">
+        <div class="switch" role="group" aria-label="提问目标">
+          <button type="button" data-target="local" aria-pressed="true">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8m-4-3v3"/></svg>本机
+          </button>
+          <button type="button" data-target="remote" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19a5 5 0 0 1-1-10 7 7 0 0 1 13 1 4.5 4.5 0 1 1 0 9z"/></svg>远程
+          </button>
+        </div>
+        <span id="status" role="status" class="status">连接中…</span>
+      </div>
     </header>
 
-    <main id="log" aria-live="polite"></main>
-
+    <template id="welcome">
+      <div class="art" aria-hidden="true">
+        <svg class="orbit" viewBox="0 0 310 164">
+          <path d="M36 109 C25 136 131 133 227 95 S289 58 264 68" stroke="#2a2420" stroke-width="2.4" fill="none"/>
+          <g class="burst" transform="translate(-8 -2)"><path d="m78 14 3 18 14-9-9 15 17 4-18 2 10 15-15-10-4 19-3-18-15 10 10-16-19-3 19-3-9-15 15 9z" fill="#d8663f"/></g>
+          <path d="m248 78 4 18 18 4-18 4-4 18-4-18-18-4 18-4z" fill="#e0a528" stroke="#2a2420" stroke-width="1.7"/>
+          <path d="m69 91 2 8 9 3-9 2-2 9-3-9-8-2 8-3z" fill="#6b8fae"/>
+          <circle cx="243" cy="50" r="5" fill="#d8663f"/><circle cx="90" cy="140" r="3.5" fill="#2a2420"/>
+          <path d="m221 31 14-12m-5 21 17-6" stroke="#2a2420" stroke-linecap="round" stroke-width="3"/>
+        </svg>
+        <div class="portrait"><div class="peek"></div></div>
+        <svg class="thread" viewBox="0 0 310 164"><path d="M36 109C25 136 131 133 227 95" stroke="#2a2420" stroke-width="2.4" fill="none"/><circle cx="47" cy="124" r="6" fill="#e0a528" stroke="#2a2420" stroke-width="2"/></svg>
+      </div>
+      <h2 id="welcomeTitle">今天想<span>查点什么</span>？</h2>
+    </template>
+    <template id="drafts">
+      <div class="choices" aria-label="插入提问模板">
+        <button type="button" data-draft="帮我查找最近聊过的「关键词」，附上时间和出处。" data-slot="关键词">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 15H9l-5 4v-4H3V4h14v5"/><circle cx="16" cy="14" r="4.5"/><path d="m19.5 17.5 3.1 3.2M6 8h6"/></svg>搜聊天
+        </button>
+        <button type="button" data-draft="在微信收藏里查找「关键词」，列出相关条目的标题和来源。" data-slot="关键词">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1Z"/><path d="M9 8h6m-6 4h4"/></svg>找收藏
+        </button>
+        <button type="button" data-draft="最新一期公众号日报里有哪些文章？按主题整理，附上出处。">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h14v14a2 2 0 0 0 2 2H6a3 3 0 0 1-3-3zM17 8h4v10a2 2 0 0 1-2 2M7 8h6m-6 4h6m-6 4h3"/></svg>看日报
+        </button>
+        <button type="button" data-draft="列出我还没完成的待办，有截止日期的按时间排序。">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="17" rx="3"/><rect x="9" y="2.5" width="6" height="4" rx="1"/><path d="m8 13 3 3 5-6"/></svg>列待办
+        </button>
+      </div>
+    </template>
+    <main id="log" role="log" tabindex="0" aria-live="polite" aria-label="本机对话"></main>
     <form id="composer" autocomplete="off">
-      <textarea id="input" rows="2" placeholder="问点什么…（Enter 发送，Shift+Enter 换行）"></textarea>
-      <button id="send" type="submit">发送</button>
+      <button id="jump" type="button" hidden>回到最新 ↓</button>
+      <div id="tray" hidden>
+        <strong>提问模板</strong>
+        <div id="local-examples"><strong>更多本机提问 · 填入后可编辑</strong></div>
+      </div>
+      <textarea id="input" rows="2" aria-label="向助手提问" placeholder="问问本机助手…"></textarea>
+      <div class="tools">
+        <button id="templates" type="button" aria-expanded="false" aria-controls="tray">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 17.5h7M17.5 14v7"/></svg>提问模板
+        </button>
+        <span id="hint">Shift + Enter 换行</span>
+        <button id="send" type="submit"><span>发送</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 5 18 7-18 7 3-7zM6 12h14"/></svg></button>
+      </div>
     </form>
-
     <footer id="foot"></footer>
-
+    <dialog id="reader" aria-labelledby="read-title">
+      <div class="readhead">
+        <strong id="read-title">阅读回答</strong>
+        <button type="button" id="original" aria-pressed="false">原文</button>
+        <span id="reader-copy"></span>
+        <button type="button" id="exit-read" aria-label="关闭阅读视图">关闭</button>
+      </div>
+      <article id="reading" tabindex="0"></article>
+    </dialog>
+    <div id="tip" role="status" hidden></div>
+    <section id="record-panel" hidden>
+      <div class="memhead">
+        <strong>远程执行记录</strong>
+        <button type="button" class="ghost" id="record-close">关闭</button>
+      </div>
+      <p>服务器最近一轮，可能来自镜像侧栏或其他入口。</p>
+      <ol id="record-list"></ol>
+    </section>
     <section id="memory-panel" hidden>
       <div class="memhead">
-        <span class="brand">它记住了什么</span>
+        <span class="brand">本机记忆</span>
         <span id="memory-note" class="status"></span>
         <button id="memory-close" type="button" class="ghost">关闭</button>
       </div>
+      <p id="memory-scope"></p>
       <div id="memory-list" class="memlist"></div>
     </section>
 

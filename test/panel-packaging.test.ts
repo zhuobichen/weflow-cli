@@ -33,6 +33,7 @@ const PANEL_FILES = ['index.html', 'renderer.js', 'panel.css', 'main.cjs', 'prel
   'mascot-lift-down-4.png', 'mascot-lift-down-5.png', 'mascot-lift-down-6.png',
   'mascot-blink-1.png', 'mascot-blink-2.png',
   'mascot-tickle-1.png', 'mascot-tickle-2.png', 'mascot-tickle-3.png', 'mascot-tickle-4.png',
+  'harness.png', 'harness-peek0.png', 'harness-peek1.png', 'harness-peek2.png', 'harness-peek3.png',
   'tray.png', 'package.json']
 
 function read(name: string): string {

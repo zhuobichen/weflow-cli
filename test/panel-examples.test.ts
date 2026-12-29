@@ -1,13 +1,4 @@
-/**
- * 空状态里那几个"点一下就问"的示例按钮。
- *
- * 为什么值得单独一条：它们是面板上**唯一一处不用打字就能问出东西**的入口，而此前没有任何测试盯着
- * 它们（`panel-packaging` 只断言了"例子要做成按钮"那一句正则）。其中「谁在等我回话？」是用户
- * 2026-10-03 明确要的入口 —— 它此前只藏在右键菜单里，不去点右键就发现不了。
- *
- * 这里验的是"点了之后那句话真的发出去了"，不是"按钮在不在"：链路上只要断一环（chip 没绑事件、
- * 上一句还在飞时没拦住、`requestSubmit` 没触发），按钮照样在，而点了什么都不会发生。
- */
+/** 模板必须先填草稿，只有明确提交才会提问。 */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -78,19 +69,25 @@ async function boot() {
   }
 }
 
-test('「谁在等我回话？」在示例里，点一下就把这句话发出去', async () => {
+test('点击模板不会提问，用户可修改后再提交', async () => {
   const app = await boot()
   try {
     assert.ok(app.chipTexts().includes('谁在等我回话？'),
       `示例里要有这一条，实际：${app.chipTexts().join(' / ')}`)
     app.click(app.chipWith('谁在等我回话？'))
+    await wait(20)
+    assert.deepEqual(app.asked, [])
+    assert.equal(app.input().value, '谁在等我回话？')
+    app.input().value = '谁在等我回话？只看昨天。'
+    app.click(app.chipWith('我最近都在忙什么？'))
+    assert.equal(app.input().value, '谁在等我回话？只看昨天。')
+    app.window.document.getElementById('composer').requestSubmit()
     await wait(30)
-    assert.deepEqual(app.asked, ['谁在等我回话？'],
-      '点了之后那句话要真的发出去（按钮在、点了没反应，是这条要防的）')
+    assert.deepEqual(app.asked, ['谁在等我回话？只看昨天。'])
   } finally { app.window.close() }
 })
 
-test('上一句还在飞的时候点示例不生效（按钮在也不该假装有反应）', async () => {
+test('输入框禁用时点模板不发送', async () => {
   const app = await boot()
   try {
     app.input().disabled = true

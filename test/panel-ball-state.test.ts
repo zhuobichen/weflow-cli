@@ -43,7 +43,7 @@ async function boot(opts: { statusFails?: boolean; overQuota?: boolean } = {}) {
   const poll: { fn: null | (() => void) } = { fn: null }
 
   // 30 秒轮询太慢，这里把回调**接下来**手动触发 —— 那就是生产里那条路径
-  window.setInterval = ((fn: any) => { poll.fn = fn; return 0 }) as any
+  window.setInterval = ((fn: any, ms: number) => { if (ms === 30000) poll.fn = fn; return 0 }) as any
   window.matchMedia = (q: string) => ({ matches: false, media: q, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} })
   let release: (() => void) | null = null
   window.fetch = (async (url: any) => {

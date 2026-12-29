@@ -224,7 +224,9 @@ An MCP-capable assistant can preview unread items with `wechat.get_topic` and `n
 
 Existing agents can use the CLI or MCP directly. The built-in assistant has **43 assistant tools**; the MCP interface serves 47 tools (35 derived from assistant tools + 12 hand-written), and the sets overlap: 35 shared, 8 built-in-only (including permission and internal-control tools) and 12 MCP-only. Check what your client sends to its model before connecting.
 
-**The built-in assistant is for "carry my preferences and continue the same question tomorrow".** The same memory bucket can be reused across `agent` (terminal entry), `panel` (local window) and a configured daemon; `agent` is a new process each time, so its quota and serial queue are not shared across processes. For a single record, one export or a fixed statistic, direct commands are easier to verify; if you already use DSH or another host, you do not need the built-in assistant — use CLI JSON or MCP from the first screen. Local data readiness, model availability, message-channel login and a running daemon are confirmed separately; see the [Agent guide](./docs/AGENT.md).
+**The built-in assistant is for "carry my preferences and continue the same question tomorrow".** The same memory bucket can be reused across `agent` (terminal entry), `panel` (local mode in harness) and a configured daemon; `agent` is a new process each time, so its quota and serial queue are not shared across processes. For a single record, one export or a fixed statistic, direct commands are easier to verify; if you already use DSH or another host, you do not need the built-in assistant — use CLI JSON or MCP from the first screen. Local data readiness, model availability, message-channel login and a running daemon are confirmed separately; see the [Agent guide](./docs/AGENT.md).
+
+Open **weflow-cli harness** with `weflow-cli panel`. It starts in local mode. Remote mode requires a separately running compatible bridge on this computer. Only the submitted question is forwarded. Drafts and transcripts stay separate in the current window.
 
 ```bash
 weflow-cli agent --dry-run --json

@@ -67,6 +67,218 @@ function addCopyButton(turn, textNode, text) {
 }
 
 /** 把一条消息加进对话区。`who` 决定样式，**内容永远走 textContent** */
+// 排版只创建固定的 DOM 元素。把原回答保留给复制和原文视图。
+function element(tag, cls, text) {
+  const el = document.createElement(tag)
+  if (cls) el.className = cls
+  if (text != null) el.textContent = text
+  return el
+}
+function control(label, fn, cls = 'mini') {
+  const button = element('button', cls, label)
+  button.type = 'button'
+  button.addEventListener('click', fn)
+  return button
+}
+function inlineText(parent, line) {
+  let start = 0
+  for (const m of line.matchAll(/\*\*([^*\n]{1,260})\*\*|`([^`\n]{1,320})`/g)) {
+    parent.append(line.slice(start, m.index))
+    parent.append(element(m[1] ? 'strong' : 'code', '', m[1] || m[2]))
+    start = m.index + m[0].length
+  }
+  parent.append(line.slice(start))
+}
+function typeset(parent, text) {
+  const lines = text.replace(/\r\n?/g, '\n').split('\n')
+  // 对超长输出和大量标记保留纯文本，避免整页耗时创建数万节点。
+  if (text.length > 60000 || lines.length > 750 || (text.match(/[`*|]/g) || []).length > 3000) {
+    parent.textContent = text
+    return
+  }
+  let list = null
+  const cells = row => row.trim().replace(/^\||\|$/g, '').split('|').map(s => s.trim())
+  const parts = document.createDocumentFragment()
+  for (let i = 0; i < lines.length; ++i) {
+    const line = lines[i]
+    const clean = line.trim()
+    const item = /^([-*+]|\d{1,5}[.)、])\s+(.+)$/.exec(clean)
+    if (item) {
+      const numbered = /^\d/.test(item[1])
+      const tag = numbered ? 'ol' : 'ul'
+      if (!list || list.localName !== tag) {
+        list = element(tag)
+        parts.append(list)
+      }
+      const li = element('li')
+      if (numbered) li.value = parseInt(item[1], 10)
+      inlineText(li, item[2])
+      list.append(li)
+      continue
+    }
+    list = null
+    if (!clean) continue
+    if (/^```[\w+-]*$/.test(clean)) {
+      const block = []
+      while (++i < lines.length && lines[i].trim() !== '```') block.push(lines[i])
+      if (i === lines.length) block.unshift(line)
+      parts.append(element('pre', '', block.join('\n')))
+      continue
+    }
+    if (line.includes('|') && !line.includes('\\|') && lines[i+1]?.includes('|')) {
+      const head = cells(line), sep = cells(lines[i+1])
+      if (head.length >= 2 && head.length <= 12 && sep.length === head.length &&
+          sep.every(s => /^:?-{3,}:?$/.test(s))) {
+        const wrap = element('div', 'table-wrap'), table = element('table')
+        wrap.tabIndex = 0
+        const row = (data, type) => {
+          const tr = element('tr')
+          for (const value of data) {
+            const cell = element(type)
+            inlineText(cell, value)
+            tr.append(cell)
+          }
+          table.append(tr)
+        }
+        row(head, 'th')
+        ++i
+        while (lines[i+1]?.includes('|') && !lines[i+1].includes('\\|') && cells(lines[i+1]).length === head.length) {
+          row(cells(lines[++i]), 'td')
+        }
+        wrap.append(table)
+        parts.append(wrap)
+        continue
+      }
+    }
+    const head = /^#{1,6}\s+(.+)$/.exec(clean)
+    const quote = /^>\s+(.+)$/.exec(clean)
+    const p = element(head ? 'h3' : quote ? 'blockquote' : 'p')
+    inlineText(p, head?.[1] || quote?.[1] || line)
+    parts.append(p)
+  }
+  parent.replaceChildren(parts)
+  parent.classList.add('flow')
+}
+
+const reader = document.getElementById('reader')
+function readAnswer(text) {
+  if (!reader) return
+  const content = byId('reading')
+  const source = byId('original')
+  const render = raw => {
+    const progress = content.scrollTop / Math.max(1, content.scrollHeight - content.clientHeight)
+    content.className = ''
+    content.replaceChildren()
+    if (raw) content.textContent = text
+    else typeset(content, text)
+    source.setAttribute('aria-pressed', String(raw))
+    source.textContent = raw ? '阅读版' : '原文'
+    content.scrollTop = progress * Math.max(0, content.scrollHeight - content.clientHeight)
+  }
+  render(false)
+  source.onclick = () => render(source.getAttribute('aria-pressed') !== 'true')
+  byId('read-title').textContent = target === 'local' ? '本机回答' : '远程回答'
+  const actions = byId('reader-copy')
+  actions.replaceChildren()
+  addCopyButton(actions, content, text)
+  reader.showModal()
+  content.focus()
+}
+if (reader) {
+  document.getElementById('exit-read').addEventListener('click', () => reader.close())
+  reader.addEventListener('close', () => {
+    byId('original').onclick = null
+    byId('reading').replaceChildren()
+    byId('reader-copy').replaceChildren()
+  })
+}
+function answerTools(turn, body, text, prompt) {
+  body.textContent = ''
+  typeset(body, text)
+  const actions = element('div', 'answer-actions')
+  addCopyButton(actions, body, text)
+  if (reader) {
+    const expand = control('展开阅读', () => readAnswer(text))
+    const long = text.length > 250 || text.split('\n').length > 6 ||
+      (log.clientHeight > 0 && body.offsetHeight > log.clientHeight * .65)
+    if (long) {
+      const head = element('div', 'answer-head')
+      head.append(element('span', '', target === 'remote' ? '远程助手' : '本机助手'), expand)
+      turn.prepend(head)
+    } else actions.append(expand)
+  }
+  if (prompt) actions.append(control('修改问题', () => fillDraft(prompt, true)))
+  turn.append(actions)
+}
+
+const jump = document.getElementById('jump')
+const nearEnd = () => log.scrollHeight - log.scrollTop - log.clientHeight < 42
+function updateJump() {
+  if (!jump) return
+  const ctx = contexts[target]
+  if (nearEnd() || !ctx.unread?.isConnected || ctx.unread.getBoundingClientRect().top < log.getBoundingClientRect().bottom - 36) ctx.unread = null
+  jump.hidden = !log.querySelector('.turn') || nearEnd()
+  jump.textContent = ctx.unread ? '查看新回答 ↓' : '回到最新 ↓'
+}
+function topOf(turn) {
+  log.scrollTop += turn.getBoundingClientRect().top - log.getBoundingClientRect().top - 12
+}
+if (jump) {
+  jump.addEventListener('click', () => {
+    const ctx = contexts[target]
+    if (ctx.unread) topOf(ctx.unread)
+    else log.scrollTop = log.scrollHeight
+    ctx.unread = null
+    updateJump()
+  })
+  log.addEventListener('scroll', updateJump, { passive: true })
+  window.addEventListener('resize', updateJump)
+  log.addEventListener('toggle', updateJump, true)
+}
+function complete(holder, text, error, prompt, trace = null) {
+  const visible = log.clientHeight > 0
+  const follow = nearEnd()
+  const top = log.getBoundingClientRect().top
+  const before = holder.getBoundingClientRect()
+  const body = holder.querySelector('.turn-text')
+  holder.replaceChildren(body)
+  holder.className = error ? 'turn err' : 'turn it'
+  if (error) {
+    body.textContent = text
+    if (prompt) holder.append(control('放回输入框', () => fillDraft(prompt, true)))
+  } else {
+    answerTools(holder, body, text, prompt)
+    addThinking(holder, trace)
+  }
+  const ctx = contexts[target]
+  if (!visible) {
+    ctx.reveal ||= holder
+  } else if (before.bottom < top) {
+    log.scrollTop += holder.offsetHeight - before.height
+  } else if (follow) {
+    if (holder.offsetHeight > log.clientHeight * .72) topOf(holder)
+    else log.scrollTop = log.scrollHeight
+  } else if (holder.getBoundingClientRect().bottom > log.getBoundingClientRect().bottom) {
+    ctx.unread ||= holder
+  }
+  updateJump()
+}
+function waitingTime(holder, label) {
+  const start = Date.now()
+  const body = holder.querySelector('.turn-text')
+  body.textContent = label
+  const timer = element('span', 'elapsed')
+  timer.setAttribute('aria-hidden', 'true')
+  holder.append(timer)
+  function tick() {
+    const seconds = Math.floor((Date.now() - start) / 1000)
+    timer.textContent = seconds ? seconds + ' 秒' : ''
+  }
+  const handle = setInterval(tick, 1000)
+  return () => clearInterval(handle)
+}
+
+
 function addTurn(who, text) {
   const empty = log.querySelector('.empty')
   if (empty) empty.remove()      // 第一句话一来，开头那段提示就该让位
@@ -76,11 +288,9 @@ function addTurn(who, text) {
   body.className = 'turn-text'
   body.textContent = text
   div.appendChild(body)
-  // 只有助手的回答带复制按钮：用户自己发的不用复制，"正在输入"没有内容可复制，
-  // 错误提示也不该被粘到别处去。
-  if (who === 'it') addCopyButton(div, body, text)
   log.appendChild(div)
   log.scrollTop = log.scrollHeight
+  updateJump()
   return div
 }
 
@@ -96,12 +306,11 @@ function addTurn(who, text) {
 function addThinking(turn, trace) {
   const lines = trace && Array.isArray(trace.lines)
     ? trace.lines.filter((line) => typeof line === 'string' && line.trim()) : []
-  const reasoning = trace && typeof trace.reasoning === 'string' ? trace.reasoning.trim() : ''
-  if (!lines.length && !reasoning) return      // 没有轨迹就什么都不挂（不是显示一个空壳）
+  if (!lines.length) return      // 没有轨迹就什么都不挂（不是显示一个空壳）
   const details = document.createElement('details')
   details.className = 'thinking'
   const summary = document.createElement('summary')
-  summary.textContent = '思考过程'
+  summary.textContent = '本轮执行记录'
   details.appendChild(summary)
   for (const line of lines) {
     const row = document.createElement('div')
@@ -109,24 +318,19 @@ function addThinking(turn, trace) {
     row.textContent = line
     details.appendChild(row)
   }
-  if (reasoning) {
-    const row = document.createElement('div')
-    row.className = 'thinking-line thinking-reasoning'
-    row.textContent = reasoning
-    details.appendChild(row)
-  }
+
   turn.appendChild(details)
 }
 
 /**
  * 还没聊过时的开头。**空白是这里最糟的状态**：第一次打开的人看到一整片黑，
  * 既不知道它能干什么，也看不出它是活的（下面没有正在输入之类的动静）。
- * 例子做成可点的按钮——点一下就是真的问一句，走的还是同一条提交路径。
+ * 模板先填入输入框，留给用户补充和确认。
  */
 const EXAMPLES = [
   '我最近都在忙什么？',
-  '总结我和某某的聊天',
-  '收藏里有哪些 AI 文章？',
+  '总结我和「联系人」最近的聊天',
+  '收藏里有哪些关于「关键词」的文章？',
   '我最近都在读什么？',
   // 这条此前只藏在右键菜单里（"谁在等我回话"是那些一键功能之一），很多人不会去点右键。
   // 措辞与 `who_owes_reply` 的工具描述一致（"看看谁在等你回话"），所以路由是稳的 ——
@@ -134,34 +338,312 @@ const EXAMPLES = [
   '谁在等我回话？',
 ]
 
-function renderEmptyState() {
-  if (log.children.length) return
-  const box = document.createElement('div')
-  box.className = 'empty'
+// One page, two destinations. Retain drafts and transcript nodes only in this window.
+// Neither the history nor a remembered target is sent across the two services.
+const byId = id => document.getElementById(id)
+const switches = Array.from(document.querySelectorAll('[data-target]'))
+const templateButton = byId('templates')
+const tray = byId('tray')
+const records = byId('records')
+const recordPanel = byId('record-panel')
+const examples = byId('local-examples')
+const contexts = {
+  local: { content: document.createDocumentFragment(), draft: '', scroll: 0, preset: '' },
+  remote: { content: document.createDocumentFragment(), draft: '', scroll: 0, preset: '' },
+}
+let target = 'local'
+let generation = 0
+let checkId = 0
+let localBusy = false
+let localReady = true
+let remoteConnected = false
+const waiting = []
+let toastTimer
+let composing = false
 
-  const title = document.createElement('div')
-  title.className = 'empty-title'
-  title.textContent = '直接问就行，我会查本机数据回答'
-  box.appendChild(title)
-
-  const sub = document.createElement('div')
-  sub.className = 'empty-sub'
-  sub.textContent = '聊天、收藏、公众号、微信读书、待办都在本机，数据库不出这台机器。'
-  box.appendChild(sub)
-
+function message(text) {
+  const tip = byId('tip')
+  if (!tip) return
+  tip.textContent = text
+  tip.hidden = false
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => { tip.hidden = true }, 2800)
+}
+function toggleTray(open) {
+  if (!tray) return
+  tray.hidden = !open
+  templateButton.setAttribute('aria-expanded', String(open))
+  if (open) tray.querySelector('button')?.focus()
+}
+function fillDraft(text, recovered = false) {
+  toggleTray(false)
+  if (input.disabled) return
+  const ctx = contexts[target]
+  if (input.value.trim() && input.value !== ctx.preset && input.value !== text) {
+    message('保留了已编辑的草稿，请先处理它。')
+    input.focus()
+    return
+  }
+  input.value = text
+  ctx.preset = recovered ? '' : text
+  input.focus()
+  const slot = recovered ? null : text.match(/「(关键词|联系人)」/)
+  if (slot) input.setSelectionRange(slot.index + 1, slot.index + 1 + slot[1].length)
+  else input.setSelectionRange(text.length, text.length)
+  sizeInput()
+}
+function draftChoices() {
+  const choices = byId('drafts')?.content.cloneNode(true)
+  if (!choices) return
+  for (const b of choices.querySelectorAll('[data-draft]')) {
+    b.addEventListener('click', () => fillDraft(b.dataset.draft))
+  }
+  return choices
+}
+function fillExamples(box) {
   for (const example of EXAMPLES) {
     const chip = document.createElement('button')
     chip.type = 'button'
     chip.className = 'chip'
     chip.textContent = example
     chip.addEventListener('click', () => {
-      if (input.disabled) return          // 上一句还在飞的时候点了没用，就不该有反应
-      input.value = example
-      document.getElementById('composer').requestSubmit()
+      if (target === 'local') fillDraft(example)
     })
     box.appendChild(chip)
   }
+}
+function renderEmptyState() {
+  if (log.children.length) return
+  const box = document.createElement('div')
+  box.className = 'empty'
+  const welcome = byId('welcome')
+  if (welcome) {
+    box.append(welcome.content.cloneNode(true))
+    const help = document.createElement('p')
+    help.textContent = target === 'local' ? '从本机微信里查找，选好后再发送。' : '仅把确认发送的问题交给远程助手。'
+    box.append(help, draftChoices())
+  } else if (target === 'local') fillExamples(box)
   log.appendChild(box)
+}
+if (tray) {
+  tray.insertBefore(draftChoices(), examples)
+  fillExamples(examples)
+  templateButton.addEventListener('click', () => toggleTray(tray.hidden))
+  document.addEventListener('focusin', e => {
+    if (e.target !== templateButton && !tray.contains(e.target)) toggleTray(false)
+  })
+  document.addEventListener('click', e => {
+    if (!templateButton.contains(e.target) && !tray.contains(e.target)) toggleTray(false)
+  })
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return
+    if (!tray.hidden) { toggleTray(false); templateButton.focus() }
+    else if (!recordPanel.hidden) { recordPanel.hidden = true; records.focus() }
+    else if (memoryPanel && !memoryPanel.hidden) { closeMemory(); memoryButton.focus() }
+  })
+}
+function sizeInput() {
+  updateComposer()
+  if (!templateButton) return
+  input.style.height = 'auto'
+  input.style.height = input.scrollHeight + 'px'
+  updateJump()
+}
+input.addEventListener('input', sizeInput)
+input.addEventListener('compositionstart', () => { composing = true })
+input.addEventListener('compositionend', () => { composing = false })
+
+function lockTarget() {
+  const busy = localBusy || waiting.length > 0
+  for (const b of switches) {
+    b.disabled = busy
+    b.title = busy ? '本轮处理完成后可以切换' : ''
+  }
+}
+function switchTarget(next) {
+  if (next === target || localBusy || waiting.length || composing || !['local', 'remote'].includes(next)) return
+  const before = contexts[target]
+  before.draft = input.value
+  before.selection = [input.selectionStart, input.selectionEnd, input.scrollTop]
+  before.scroll = log.scrollTop
+  before.content.append(...log.childNodes)
+  target = next
+  generation++
+  checkId++
+  const remote = target === 'remote'
+  const after = contexts[target]
+  document.body.classList.toggle('remote', remote)
+  statusEl.textContent = '连接中…'
+  statusEl.dataset.state = 'waiting'
+  foot.replaceChildren()
+  byId('tip').hidden = true
+  quickReplies = []
+  toggleTray(false)
+  closeMemory()
+  memoryList?.replaceChildren()
+  if (byId('memory-scope')) byId('memory-scope').textContent = ''
+  memoryButton.hidden = remote
+  examples.hidden = remote
+  records.hidden = !remote
+  recordPanel.hidden = true
+  byId('record-list').replaceChildren()
+  for (const b of switches) b.setAttribute('aria-pressed', String(b.dataset.target === target))
+  log.setAttribute('aria-label', remote ? '远程对话' : '本机对话')
+  log.append(after.content)
+  renderEmptyState()
+  input.value = after.draft
+  input.placeholder = remote ? '问问远程助手…' : '问问本机助手…'
+  input.disabled = false
+  send.disabled = true
+  remoteConnected = false
+  localReady = false
+  byId('send').querySelector('span').textContent = remote ? '发往远程' : '发送'
+  setBallState(null)
+  sizeInput()
+  if (after.selection) {
+    input.setSelectionRange(after.selection[0], after.selection[1])
+    input.scrollTop = after.selection[2]
+  }
+  log.scrollTop = after.scroll
+  updateJump()
+  void refreshStatus()
+}
+for (const b of switches) b.addEventListener('click', () => switchTarget(b.dataset.target))
+
+async function checkRemote(id) {
+  let ready = false
+  try {
+    const res = await fetch('/api/remote/status', { cache: 'no-store' })
+    if (res.status === 401 && id === checkId) void requestRepair()
+    ready = res.ok && (await res.json()).ready === true
+  } catch { /* 不改投本机 */ }
+  if (id !== checkId || target !== 'remote') return
+  remoteConnected = ready
+  updateComposer()
+  statusEl.textContent = ready ? '远程已连接' : '远程未连接'
+  statusEl.dataset.state = ready ? 'ok' : 'down'
+  foot.textContent = ready ? '仅发送本次提问 · 远程助手与镜像侧栏共用会话' : ''
+  if (!ready) {
+    const retry = document.createElement('button')
+    retry.type = 'button'
+    retry.textContent = '重新连接'
+    foot.textContent = '请先启动本机 harness V2 服务。'
+    retry.addEventListener('click', () => { retry.disabled = true; void refreshStatus() })
+    foot.append(retry)
+  }
+  if (!waiting.length) setBallState(ready ? null : 'offline')
+}
+function updateComposer() {
+  const hint = byId('hint')
+  const remote = target === 'remote'
+  const text = input.value.trim()
+  const limit = text.length > 4000 || new Blob([JSON.stringify({ text })]).size > 8192
+  const ready = remote ? remoteConnected : localReady
+  const pending = remote ? waiting.length : localBusy
+  send.disabled = !ready || localBusy || limit || !text || waiting.length >= 10
+  if (!hint) return
+  const label = send.querySelector('span')
+  if (label) label.textContent = remote ? pending ? '加入队列' : '发往远程' : pending ? '等待回答' : '发送'
+  hint.textContent = limit ? '请缩短提问' : remote && pending ? (pending === 1 ? '正在处理' : '排队 ' + (pending - 1) + ' 条')
+    : localBusy ? '可先写下一问' : 'Shift + Enter 换行'
+  hint.classList.toggle('limit', limit)
+  input.placeholder = remote ? '问问远程助手…' : localBusy ? '可以先写下一问，等回复后发送…' : '问问本机助手…'
+  send.title = limit ? '最多 4,000 字符，JSON 正文不超过 8 KiB' : localBusy ? '上一问结束后即可发送' : ''
+}
+function showQueue() {
+  waiting.forEach((task, i) => {
+    const { holder, text } = task
+    if (!i) {
+      holder.querySelector('.withdraw')?.remove()
+      return
+    }
+    holder.querySelector('.turn-text').textContent = '排队中 · 第 ' + i + ' 位'
+    if (holder.querySelector('.withdraw')) return
+    const cancel = control('撤回排队', () => {
+      const position = waiting.indexOf(task)
+      if (position <= 0) return
+      waiting.splice(position, 1)
+      holder.className = 'turn withheld'
+      holder.replaceChildren(element('span', '', '已撤回，尚未发送。'),
+        control('放回输入框', () => fillDraft(text, true)))
+      showQueue()
+      updateJump()
+    }, 'mini withdraw')
+    holder.append(cancel)
+  })
+  lockTarget()
+  updateComposer()
+}
+
+function queueRemote(text) {
+  if (!remoteConnected) { message('远程尚未连接，草稿已保留。'); void refreshStatus(); return false }
+  if (waiting.length >= 10) { message('已有 10 个问题在处理或排队。'); return false }
+  addTurn('me', text)
+  waiting.push({ text, holder: addTurn('it pending', '') })
+  showQueue()
+  if (waiting.length === 1) void runRemote()
+  return true
+}
+async function runRemote() {
+  setBallState('busy')
+  while (waiting.length) {
+    const { text, holder } = waiting[0]
+    const stop = waitingTime(holder, '等待远程助手回复')
+    let reply = ''
+    let error = '连接中断，无法确认远程结果。请核对后再试。'
+    try {
+      const res = await fetch('/api/remote/ask', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Weflow-Target': 'remote' },
+        body: JSON.stringify({ text }),
+      })
+      const data = await res.json()
+      if (res.ok && data.ok && typeof data.reply === 'string') reply = data.reply.trim()
+      else if (res.status === 503) error = '远程服务尚未就绪，这条没有发送。'
+      else if (res.status === 429) error = '远程助手正忙，这条没有发送。'
+      else if (res.status === 401) error = '面板连接已过期，请重新连接。'
+    } catch { /* 不自动重发 */ }
+    finally { stop() }
+    complete(holder, reply || error, !reply, text)
+    if (!reply) {
+      for (const pending of waiting.splice(1)) {
+        complete(pending.holder, '队列暂停，这条尚未发送。', true, pending.text)
+      }
+    }
+    waiting.shift()
+    showQueue()
+  }
+  setBallState(null)
+  void refreshStatus()
+}
+
+
+if (records) {
+  let seq = 0
+  byId('record-close').addEventListener('click', () => { recordPanel.hidden = true; records.focus() })
+  records.addEventListener('click', async () => {
+    if (target !== 'remote') return
+    const epoch = generation
+    const request = ++seq
+    recordPanel.hidden = false
+    byId('record-close').focus()
+    const out = byId('record-list')
+    out.textContent = '读取中…'
+    try {
+      const res = await fetch('/api/remote/trace', { cache: 'no-store' })
+      const data = await res.json()
+      if (request !== seq || epoch !== generation || recordPanel.hidden) return
+      if (!res.ok || !Array.isArray(data.lines)) throw Error()
+      out.replaceChildren()
+      if (!data.lines.length) out.textContent = '暂无记录'
+      for (const text of data.lines) {
+        const li = document.createElement('li')
+        li.textContent = text
+        out.append(li)
+      }
+    } catch {
+      if (epoch === generation && request === seq) out.textContent = '暂时取不到执行记录。'
+    }
+  })
 }
 
 /**
@@ -205,6 +687,10 @@ let repairTries = 0
  */
 async function requestRepair() {
   if (repairTries >= 3) return
+  if (localBusy || waiting.length || input.value.trim() || contexts[target === 'local' ? 'remote' : 'local'].draft.trim()) {
+    message('连接已过期。请先保留草稿，再重新打开面板。')
+    return
+  }
   repairTries += 1
   try {
     const r = await weflowPanel.repair()
@@ -218,18 +704,28 @@ async function requestRepair() {
 }
 
 async function refreshStatus() {
+  const id = ++checkId
+  if (target === 'remote') return checkRemote(id)
   try {
     const res = await fetch('/api/status', { credentials: 'same-origin' })
     if (!res.ok) {
       const body = await res.json().catch(() => ({}))
+      if (id !== checkId) return
+      localReady = false
+      updateComposer()
+      statusEl.dataset.state = 'down'
       statusEl.textContent = explain(body.code, '连接异常')
       // 只有**凭据过期**这一类能自愈；别的 401/403 重载多少次都一样
       if (body.code === 'UNAUTHORIZED') requestRepair()
       return
     }
     const s = await res.json()
+    if (id !== checkId) return
+    localReady = s.aiConfigured !== false
+    statusEl.dataset.state = localReady ? 'ok' : 'down'
+    updateComposer()
     quickReplies = Array.isArray(s.quickReplies) ? s.quickReplies.filter(n => typeof n === 'string') : []
-    const mode = s.channelActive ? '微信 + 本机' : '仅本机入口'
+    const mode = s.channelActive ? '微信 + 本机' : '本机已连接'
     statusEl.textContent = mode + '｜今日 ' + s.quota.used + '/' + s.quota.limit
     // 额度用尽是"今天不能再用"，值得在球上看得出来（琥珀），但**不是**错误。
     //
@@ -244,17 +740,23 @@ async function refreshStatus() {
     // 记忆桶那句话说清"是不是同一个大脑"——这是用户最容易误解的地方
     foot.textContent = ''
     const line = document.createElement('div')
-    line.textContent = s.memoryNote || ('记忆桶：' + s.memoryBucket)
+    line.textContent = '当前查询本机数据 · 草稿仅保留在本窗口'
+    line.title = s.memoryNote || ('记忆桶：' + s.memoryBucket)
+    if (byId('memory-scope')) byId('memory-scope').textContent = line.title
     foot.appendChild(line)
-    if (!s.aiConfigured) {
+    if (!localReady) {
       const warn = document.createElement('div')
       warn.className = 'warn'
-      warn.textContent = '还没配置 LLM：在电脑上跑 `weflow-cli config set deepseekApiKey "..."`'
+      warn.textContent = '请先为本机助手配置模型。'
+      line.remove()
       foot.appendChild(warn)
-      input.disabled = true
-      send.disabled = true
+      statusEl.textContent = '本机模型待配置'
     }
   } catch {
+    if (id !== checkId) return
+    localReady = false
+    updateComposer()
+    statusEl.dataset.state = 'down'
     statusEl.textContent = '连不上本机入口'
     setBallState('offline')     // 暖色且停住流动：不动的东西才会被注意到
   }
@@ -271,63 +773,84 @@ function draftRequest(name) {
  * 摆进对话里读起来不像人说的——所以对话里显示「快速回复：咸鱼梦想家」。
  */
 async function ask(text, display = null) {
+  if (target !== 'local' || input.disabled || !localReady || localBusy) {
+    message(localBusy ? '上一问仍在处理，请稍后发送。' : '请先检查本机连接。')
+    return
+  }
+  localBusy = true
+  lockTarget()
+  updateComposer()
   addTurn('me', display || text)
-  const pending = addTurn('it pending', '…')
-  input.disabled = true
-  send.disabled = true
-  // 球收起来的时候，此前完全看不出它在干活——这是这条状态最主要的用处
+  const pending = addTurn('it pending', '')
+  const stop = waitingTime(pending, '等待本机助手回复')
   setBallState('busy')
-
+  let reply, trace, error
   try {
     const res = await fetch('/api/ask', {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: text }),
+      body: JSON.stringify({ text }),
     })
     const body = await res.json().catch(() => ({}))
-    pending.remove()
-
-    if (res.ok && body.ok) {
-      const turn = addTurn('it', body.reply)
-      hopAfterTurn = true          // 答复成功：busy 收掉之后高兴一下
-      addThinking(turn, body.trace)
-      // 配额用尽时服务端回的是一句**回答**（不是错误），所以上面照常显示；
-      // 这里只是把状态条上的数字刷新一下
-      void refreshStatus()
-      return
-    }
-    addTurn('err', explain(body.code, body.error))
+    if (res.ok && body.ok && typeof body.reply === 'string' && body.reply.trim()) {
+      reply = body.reply
+      trace = body.trace
+      hopAfterTurn = true
+    } else error = explain(body.code, body.error || '没有收到有效回复，请核对后再试。')
   } catch {
-    pending.remove()
-    addTurn('err', '请求没发出去（助手进程可能刚停）。')
+    error = '连接中断，无法确认本机执行结果。请核对后再试。'
   } finally {
-    input.disabled = false
-    send.disabled = false
+    stop()
+    localBusy = false
+    lockTarget()
+    updateComposer()
     setBallState(null)
     if (hopAfterTurn) {
       hopAfterTurn = false
       startHop()
     }
-    void refreshStatus()      // 顺手把用量与配额状态刷新（额度用尽会换成琥珀色）
-    input.focus()
+    void refreshStatus()
   }
+  // 原生菜单的底层指令不作为可编辑问题回填。
+  complete(pending, reply || error, !reply, display ? null : text, trace)
 }
 
 document.getElementById('composer').addEventListener('submit', (event) => {
   event.preventDefault()
   const text = input.value.trim()
-  if (!text) return
+  if (!text || composing || input.disabled) return
+  if (localBusy) { message('草稿已保留，等上一问结束再发送。'); return }
+  const slot = text.match(/「(关键词|联系人)」/)
+  if (contexts[target].preset && slot) {
+    message('请先填写' + slot[1] + '。')
+    const i = input.value.indexOf(slot[0]) + 1
+    input.focus()
+    input.setSelectionRange(i, i + slot[1].length)
+    return
+  }
+  if (text.length > 4000 || new Blob([JSON.stringify({ text })]).size > 8192) {
+    message('问题太长，请分段发送。')
+    return
+  }
+  if (target === 'remote') {
+    if (!queueRemote(text)) return
+  } else {
+    if (!localReady) { message('本机暂不可用，草稿已保留。'); void refreshStatus(); return }
+    void ask(text)
+  }
+  contexts[target].preset = ''
   input.value = ''
-  void ask(text)
+  sizeInput()
+  toggleTray(false)
+  input.focus()
 })
 
+
 input.addEventListener('keydown', (event) => {
-  // Enter 发送，Shift+Enter 换行
-  if (event.key === 'Enter' && !event.shiftKey) {
-    event.preventDefault()
-    document.getElementById('composer').requestSubmit()
-  }
+  if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229 || composing) return
+  event.preventDefault()
+  if (!event.repeat) document.getElementById('composer').requestSubmit()
 })
 
 // ---------------------------------------------------------------- 球 / 对话窗
@@ -635,6 +1158,7 @@ function applyMode(payload) {
       if (payload.peek === 'right') document.body.classList.add('ball-peek-right')
     }
   }
+  if (!anchorOnly && mode === 'ball' && reader?.open) reader.close()
   if (!anchorOnly) document.body.classList.add(mode === 'chat' ? 'mode-chat' : 'mode-ball')
   if (mode === 'chat') {
     document.body.classList.add(side === 'right' ? 'bubble-right' : 'bubble-left')
@@ -642,7 +1166,17 @@ function applyMode(payload) {
     const height = Number(payload && payload.bubbleHeight)
     document.body.style.setProperty('--bubble-height',
       `${Number.isFinite(height) && height > 0 ? Math.round(height) : 560}px`)
-    if (!anchorOnly) input.focus()
+    if (!anchorOnly) {
+      sizeInput()
+      const ctx = contexts[target]
+      if (ctx.reveal) {
+        if (ctx.reveal.offsetHeight > log.clientHeight * .72) topOf(ctx.reveal)
+        else log.scrollTop = log.scrollHeight
+        ctx.reveal = null
+        updateJump()
+      }
+      input.focus()
+    }
   }
 }
 
@@ -691,6 +1225,8 @@ function memoryLine(text, className) {
 }
 
 async function openMemory() {
+  if (target !== 'local') return
+  const epoch = generation
   if (!memoryPanel || !memoryList || !memoryNote) return
   memoryPanel.hidden = false
   memoryList.replaceChildren()
@@ -698,6 +1234,7 @@ async function openMemory() {
   try {
     const res = await fetch('/api/memory', { headers: { accept: 'application/json' } })
     const data = await res.json()
+    if (epoch !== generation || memoryPanel.hidden) return
     if (!res.ok || !data || data.ok !== true) throw new Error('bad response')
     const facts = Array.isArray(data.facts) ? data.facts : []
     const nodes = []
@@ -720,6 +1257,7 @@ async function openMemory() {
     if (data.saveError) notes.push(`⚠ 上次保存失败：${data.saveError}`)
     memoryNote.textContent = notes.join(' · ')
   } catch {
+    if (epoch !== generation || memoryPanel.hidden) return
     memoryList.replaceChildren(memoryLine('读不到记忆（守护进程重启过的话，窗口里的凭据就过期了）', 'muted'))
     memoryNote.textContent = ''
   }
@@ -897,6 +1435,7 @@ if (memoryClose) memoryClose.addEventListener('click', closeMemory)
   // **只在"没有别的脸在场"时播**：busy/offline/quota 那三张脸的眼睛是画死的，半隐那张是另一幅构图，
   // 正在被拎着/挠着/跳着时也不该眨。间隔随机（7-13 秒），否则像节拍器。
   //
+  // 像素常态在 CSS 内复用相同计时，仅收窄眼睛。原图模式下，以下说明仍适用。
   // 这 2 帧**眼睛以外与静止帧逐像素相同**（归一化时由 `panel_frames.py` 只把眼睛带贴回来），所以
   // 必须藏虹膜层 —— 否则会看到一层睁着的瞳孔浮在闭着的眼皮上。
   const BLINK_FRAMES = [1, 2].map((n) => 'ball-blink-' + n)
@@ -1039,10 +1578,15 @@ if (hasShell) {
   // **不用先展开**（页内菜单会被窗口裁掉）。上一版就是"先展开再弹"，用户看到的是
   // "点右键把第二大脑窗口弹出来了"——那不是快速功能该有的样子。
   document.addEventListener('contextmenu', (event) => {
+    if (target !== 'local') {
+      if (event.target === ball || ball.contains(event.target)) event.preventDefault()
+      return
+    }
+    const epoch = generation
     event.preventDefault()
     void (async () => {
       const picked = await window.weflowPanel.openQuickMenu(quickReplies)
-      if (!picked || typeof picked !== 'object') return
+      if (target !== 'local' || epoch !== generation || !picked || typeof picked !== 'object') return
       // 选中任何一项都要展开：球那个 96x96 里看不到任何回答，而这几项全都要出文字。
       // 但**右键本身不动窗口**（那是用户嫌的那一下）——展开只发生在真的选了东西之后。
       if (document.body.classList.contains('mode-ball')) requestMode('chat')
@@ -1091,6 +1635,7 @@ if (hasShell) {
 }
 
 renderEmptyState()
+updateComposer()
 if (hasShell) scheduleBlink()
 void refreshStatus()
 // 每 30 秒刷一次状态：守护进程可能被停掉，界面不该一直显示旧数字

@@ -257,9 +257,9 @@ async function applyEndpointCookie(endpoint) {
 function errorPage(message, hint) {
   const html = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
 <style>body{margin:0;height:100vh;display:flex;flex-direction:column;justify-content:center;
-padding:18px;background:#17181c;color:#e6e7ea;font:14px/1.6 "Microsoft YaHei",system-ui;
--webkit-app-region:drag}h2{font-size:15px;margin:0 0 8px}p{margin:0 0 6px;color:#9aa0aa}
-code{color:#4c8bf5;font-size:12px}</style></head><body>
+padding:18px;background:#f7edd8;color:#2a2420;font:14px/1.6 "Microsoft YaHei",system-ui;
+-webkit-app-region:drag}h2{font-size:15px;margin:0 0 8px}p{margin:0 0 6px;color:#695841}
+code{color:#795412;font-size:12px}</style></head><body>
 <h2>${message}</h2><p>${hint}</p></body></html>`
   return 'data:text/html;charset=utf-8,' + encodeURIComponent(html)
 }
@@ -463,7 +463,7 @@ function buildTray() {
     console.error('[panel] 托盘图标加载失败:', error.message)
     return
   }
-  tray.setToolTip('第二大脑')
+  tray.setToolTip('weflow-cli harness')
   // 菜单的**内容**在 `tray-menu.cjs` 里（纯数据、不 require electron），所以它能被 CI 直接测；
   // 这里只负责把真实动作接上去。
   tray.setContextMenu(Menu.buildFromTemplate(trayMenuTemplate({

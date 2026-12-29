@@ -38,6 +38,7 @@ import { describeForPanel } from '../services/assistantTrace.js'
 import { privacyGate } from '../services/assistantPrivacy.js'
 import { configService } from '../services/configService.js'
 import { assistantScenes } from '../services/assistantScenes.js'
+import { askRemote, remoteReady, remoteSummary } from './remoteHarness.js'
 import { resolvePackageRoot } from '../utils/packageRoot.js'
 
 /** 8KB 够一句问题用；超了就是有人在灌东西 */
@@ -49,7 +50,7 @@ const COOKIE_NAME = 'weflow_panel'
 /** 一次性口令的有效期。只用来"换 cookie"这一次，换个页面就该过期了 */
 const PAIR_TTL_MS = 60_000
 /**
- * 静态文件**白名单**。不是"把目录挂出去"：只认这三个名字，其余一律 404。
+ * 静态文件**白名单**。不是"把目录挂出去"：只认下列资源，其余一律 404。
  * 挂目录就得处理路径穿越，而这里根本不需要那个能力。
  */
 const STATIC_FILES: Record<string, string> = {
@@ -57,6 +58,11 @@ const STATIC_FILES: Record<string, string> = {
   '/panel/': 'index.html',
   '/panel/index.html': 'index.html',
   '/panel/renderer.js': 'renderer.js',
+  '/panel/harness.png': 'harness.png',
+  '/panel/harness-peek0.png': 'harness-peek0.png',
+  '/panel/harness-peek1.png': 'harness-peek1.png',
+  '/panel/harness-peek2.png': 'harness-peek2.png',
+  '/panel/harness-peek3.png': 'harness-peek3.png',
   '/panel/panel.css': 'panel.css',
   // 悬浮球上那张图（项目吉祥物）。走白名单而不是挂目录，理由同上。
   '/panel/mascot.png': 'mascot.png',
@@ -221,6 +227,7 @@ export async function startPanelServer(options: PanelServerOptions): Promise<Pan
   const token = generateToken()
   const startedAt = new Date().toISOString()
   let inFlight = false
+  let remoteInFlight = false
 
   const server: Server = createServer((req, res) => {
     void handle(req, res).catch(() => {
@@ -309,6 +316,42 @@ export async function startPanelServer(options: PanelServerOptions): Promise<Pan
       return
     }
 
+    // 所有远程操作仍经过上面的 Origin、面板凭据校验。没有自动转发或跨端重试。
+    if (url.pathname === '/api/remote/status' || url.pathname === '/api/remote/trace') {
+      if (req.method !== 'GET') { json(res, 405, { ok: false, code: 'METHOD_NOT_ALLOWED' }); return }
+      try {
+        if (url.pathname.endsWith('/status')) json(res, 200, { ok: true, ready: await remoteReady() })
+        else json(res, 200, { ok: true, lines: await remoteSummary() })
+      } catch { json(res, 503, { ok: false, code: 'REMOTE_UNAVAILABLE' }) }
+      return
+    }
+    if (url.pathname === '/api/remote/ask') {
+      if (req.method !== 'POST') { json(res, 405, { ok: false, code: 'METHOD_NOT_ALLOWED' }); return }
+      if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? '')) {
+        json(res, 415, { ok: false, code: 'UNSUPPORTED_MEDIA_TYPE' }); return
+      }
+      if (req.headers['x-weflow-target'] !== 'remote') {
+        json(res, 400, { ok: false, code: 'TARGET_REQUIRED' }); return
+      }
+      const body = await readBody(req)
+      if (!body.ok) { json(res, body.code === 'PAYLOAD_TOO_LARGE' ? 413 : 400, { ok: false, code: body.code }); return }
+      let text = ''
+      try {
+        const input = JSON.parse(body.text)
+        if (typeof input?.text === 'string' && Object.keys(input).length === 1) text = input.text.trim()
+      } catch { /* 统一拒绝 */ }
+      if (!text || text.length > 4000) { json(res, 400, { ok: false, code: 'INVALID_TEXT' }); return }
+      if (remoteInFlight) { json(res, 429, { ok: false, code: 'BUSY' }); return }
+      remoteInFlight = true
+      try {
+        const reply = await askRemote(text)
+        if (reply === null) json(res, 503, { ok: false, code: 'REMOTE_UNAVAILABLE' })
+        else json(res, 200, { ok: true, reply })
+      } catch { json(res, 502, { ok: false, code: 'REMOTE_UNCONFIRMED' }) }
+      finally { remoteInFlight = false }
+      return
+    }
+
     if (url.pathname === '/api/pair') {
       if (req.method !== 'POST') { json(res, 405, { ok: false, code: 'METHOD_NOT_ALLOWED' }); return }
       // 换口令这一步**必须带真实 token**（上面的检查已经过了），所以本机别的东西换不到
@@ -333,7 +376,7 @@ export async function startPanelServer(options: PanelServerOptions): Promise<Pan
         quota: service.quotaState(),
         aiConfigured: privacyGate.isLocalInference() || !!configService.get('deepseekApiKey'),
         // 右键"快速回复"的名单（`config set quickReplyContacts "甲,乙"`）。
-        // 页面本来就在轮询这个端点，所以它不必再开一个入口——**面板那条路上不加新端点**。
+        // 联系人只由本机状态提供，远程请求不含联系人名单。
         // 名字与 id 都在这里：菜单显示名字，`/api/ask` 收到的是名字（解析交给助手那一侧，
         // 重名会得到"匹配多个会话"这种可读的失败，不猜）。
         quickReplies: String(configService.get('quickReplyContacts') || '')
