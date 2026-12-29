@@ -1,18 +1,40 @@
 <div align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/hero-dark.png">
-    <img src="./docs/assets/hero-light.png" width="600" alt="weflow-cli — local WeChat data toolkit and AI integration platform">
+    <img src="./docs/assets/hero-light.png" width="600" alt="weflow-cli">
   </picture>
-  <h3>Find the original message. Follow up on what you promised.</h3>
-  <p>weflow-cli searches your authorized local WeChat history, organizes reading material and exports records from the terminal or your existing AI workspace.</p>
-  <p><a href="#install-and-check"><b>Install</b></a>　·　<a href="#find-the-original-message">Find a quote</a>　·　<a href="#check-commitments">Check commitments</a>　·　<a href="#keep-following-a-topic">Follow a topic</a>　·　<a href="#how-it-compares">How it compares</a>　·　<a href="#ai-assistant-and-mcp">AI / MCP</a>　·　<a href="./docs/README.md">Docs</a>　·　<a href="./README.md">简体中文</a></p>
+  <h2>Connect your WeChat data to the AI agent you already use</h2>
+  <p>weflow-cli is a local WeChat toolkit with a CLI, an MCP server and an agent skill.<br>Search and export chats, browse Favorites and Moments, read daily digests, build a knowledge base and generate annual reports.</p>
+  <p><a href="#connect-an-agent"><b>Connect an agent</b></a> · <a href="#install-and-check">Install the CLI</a> · <a href="./skills/weflow-cli/SKILL.md">Skill</a> · <a href="./docs/MCP.md">MCP</a> · <a href="./docs/README.md">Docs</a> · <a href="./README.md">简体中文</a></p>
 </div>
 
-**Local-first, with no built-in telemetry by default.** Databases are opened read-only; exports, digests, topics and indexes stay on your computer. Network paths, model calls and permission boundaries are listed under [Privacy and security](#privacy-and-security), [SECURITY.md](./SECURITY.md) and the [Agent guide](./docs/AGENT.md).
+## Connect an agent
+
+Agents with local shell access can use **CLI + JSON**. For MCP, inspect `weflow-cli mcp-config` and verify that the client launches `weflow-cli mcp`. The [skill](./skills/weflow-cli/SKILL.md) covers command selection and permissions.
+
+[Agent guide](./docs/AGENT.md) · [Prompts](./docs/prompts.md) · [Built-in assistant](#ai-assistant-and-mcp)
+
+<details>
+<summary>Hand this to an agent (two steps)</summary>
+
+Use an agent with local shell access, such as Codex, Claude Code or Cursor. If it automatically sends terminal output to a model, run the checks yourself and share only redacted conclusions.
+
+```text
+Help me connect zhuobichen/weflow-cli. Start with an environment check only.
+1. Check weflow-cli --version. If missing, explain the prerequisites and wait before installing.
+2. If installed, run weflow-cli check --json. Report readiness for messages, the search index and export.
+   Mark untested reads as unverified. Give me the next step and stop.
+Keep message bodies, account identifiers, paths and secrets out of the model.
+Do not export files or change settings.
+```
+
+</details>
+
+**Local-first, with no built-in telemetry by default.** WeChat databases open read-only. Exports, indexes and topic files are written locally. Before connecting a cloud agent, check which results it sends to its model. [Privacy and security](#privacy-and-security) · [Security policy](./SECURITY.md)
 
 ## Install and check
 
-For your own data, use a computer signed in to your own WeChat account, with **Node.js 22.13+ and Python 3.10+**. Check [which versions were tested on Windows, macOS and Linux](./docs/COMPATIBILITY.md).
+Use a computer signed into your own WeChat account with **Node.js 22.13+ and Python 3.10+**. Review [tested platforms](./docs/COMPATIBILITY.md) for Windows, macOS and Linux.
 
 ```bash
 npm install -g weflow-cli
@@ -20,81 +42,30 @@ weflow-cli setup
 weflow-cli check --json
 ```
 
-`setup` installs runtime dependencies and may use the network. A `success` result from `check` means the command ran, not that your data is readable; inspect `configuration.initialized`, `dependencies` and `nextSteps`. See [setup](./docs/SETUP.md) if something is missing. Local data access, model availability, message-channel login and a running daemon are separate prerequisites; see the [Agent guide](./docs/AGENT.md). To try the daily reader without WeChat, jump to [Daily digest](#daily-digest).
+`setup` installs dependencies and may use the network. A successful `check` means the diagnostics ran. Look at the relevant entry under `readiness.tasks`, plus `configuration.initialized`, `dependencies` and `nextSteps`. See the [setup guide](./docs/SETUP.md), or try the [fictional digest](#daily-digest) and [sample report](#annual-report).
 
-## Find the original message
+<a name="how-it-compares"></a>
 
-**Who said "final version on Friday"?** Search the local full-text index for candidates, then open the conversation to verify the actual message.
+## Choose an interface
 
-```bash
-weflow-cli search-messages -q "final version" --since 30d --json
-```
+[Chat and export](#chat-and-export) · [Favorites and Moments](#favorites-and-moments) · [Daily digest](#daily-digest) · [Knowledge base](#knowledge-base) · [Topics](#keep-following-a-topic) · [Annual report](#annual-report)
 
-Check who said it, when, and in which conversation. If the conversation is "Example group", read the recent section next; the latest 20 messages may not include that message.
-
-```bash
-weflow-cli messages "Example group" -n 20 --json
-```
-
-Check coverage before drawing conclusions. When `meta.coverage` is `partial` or `unverified`, an empty result cannot establish that something was never said. Even `complete` applies only to the query scope; check `meta.pagination.mayHaveMore` for more pages. When nothing matches, check the time window and the index (`weflow-cli index status --json`). Back from a meeting and want what you just missed? `weflow-cli new-messages --since 1h --json` returns a time-window delta — not WeChat unread state.
-
-## Check commitments
-
-**What did I promise, and did I follow through?** Read candidates and their original quotes, then look for follow-up evidence on the same matter. A "received" reply is not proof of delivery.
-
-```bash
-weflow-cli promises --days 30 --talker "Contact A" --json
-```
-
-You can also use `ask` on the implemented evidence path:
-
-```bash
-weflow-cli ask "What did I promise people?" --profile offline --json
-```
-
-`ask` currently implements only the `promises` / `search_chats` / `stats` routes; it does not answer every question. Separate three judgments when reading a result:
-
-- `success` and the exit code mean the command ran;
-- `verdict=unimplemented` with `answer:null` means the question is not implemented yet; follow `note` / `suggest` to an existing command such as `weflow-cli search`;
-- `verdict=answered` with `verified=true` and `citations` means evidence can be checked; `verdict=insufficient` means the route exists but there is not enough evidence to conclude.
-
-`--profile offline` keeps this `ask` run on implemented routes on this machine; it is not a promise that the whole session or product stays offline. `awaiting` (who is waiting for a reply) reads chat text and calls the configured decision model; `draft` calls decision and generation models. Preview both with `--dry-run` and confirm with `--yes`; `draft` only produces candidate text unless `--pick N --send --yes` is given. `todos` lists recorded tasks and `leads` flags business signals; neither is the same ledger as promise candidates.
-
-## Keep following a topic
-
-**Open it tomorrow: what is new about the book fair?** When relevant digests or tasks already exist, create the topic once, then repeat the last two commands. Creating and scanning update local topic files; check source warnings before reading the collected items.
-
-```bash
-weflow-cli topic create "Book fair" --keywords "fair"
-weflow-cli topic scan "Book fair"
-weflow-cli topic show "Book fair"
-```
-
-`topic show` is a read-only view and does not consume unread items. Only add `--new` when you mean to mark the returned items as read:
-
-```bash
-weflow-cli topic show "Book fair" --new
-```
-
-An MCP-capable assistant can preview unread items with `wechat.get_topic` and `new_only=true`, which keeps the unread state; `wechat.topic_scan` writes local topic files and must be called explicitly. A topic collects leads and references by keyword; it does not decide for you. Concept pages hold concepts and assistant memory holds preferences; none of the three substitutes for the original evidence.
-
-**Already using DSH or another assistant?** Start from the `--json` output above. If the client supports MCP, run `weflow-cli mcp-config` to inspect the configuration, list tools first, and authorize by task. For terminal conversations, inspect `weflow-cli agent --dry-run --json` for the engine and memory identity. Check the provider, memory and log settings before asking; keep configuration, identity and raw chat text out of public channels.
-
-## How it compares
-
-| Interface | weflow-cli | Best for |
+| Interface | Capability | When to use it |
 | --- | --- | --- |
-| Browser | Digests, exported chats and annual reports | Reading at your own pace |
-| CLI and JSON | Composable queries and exports | Regular archiving and data processing |
-| MCP | ✅ 47 tools | Queries from your own agent |
+| CLI + JSON | Search, analysis and export | Local shell access, scripts or an existing agent |
+| MCP | ✅ 47 tools | An MCP client that can call local tools |
+| Agent Skill | Routing, arguments and result checks | Help an agent choose a tool and know when to stop |
+| Local reader | Digests, exported pages and annual reports | Browse or verify results in your browser |
+| Built-in assistant | Terminal chat, preferences and memory | Resume work across sessions |
 
 For a desktop app, see [WeFlow](https://github.com/hicccc77/WeFlow) or [Moect](https://github.com/mofan6/Moect). These are independent projects. Integration examples include [WeChatAgent](https://github.com/sourcepro5/WeChatAgent), [she-love-me](https://github.com/863401402/she-love-me) and [wechat-bridge](https://github.com/zakir300408/wechat-bridge). More in the [FAQ](./docs/FAQ.md).
 
 ## Chat and export
 
-`sessions` lists conversations; `messages` reads one; `search-messages` finds a quote across chats; `new-messages` shows a time-window delta; `export` turns one conversation into a shareable web page or another format; `export-batch` handles several conversations with per-item failure isolation.
+Use `contacts` for people and `sessions` for conversations. Read a thread with `messages`, search across chats with `search-messages` or check a time window with `new-messages`. Save a chat as a web page or spreadsheet with `export` or archive several with `export-batch`.
 
 ```bash
+weflow-cli contacts -k "联系人A" -n 5 --json
 weflow-cli sessions
 weflow-cli messages "Contact A" -n 5 --json
 weflow-cli export "Contact A" html
@@ -122,22 +93,18 @@ weflow-cli sns export -o output/sns --media
 
 ## Daily digest
 
-`daily` fetches official-account articles and builds a local digest; `daily-server` starts the built-in reader: at ≥1190px the list is two columns with optional local cover thumbnails (from the first body image), hover lift and a slight image zoom; at ≥1250px the article is three columns — table of contents and progress on the left, body up to 820px in the middle, source/time/original link/tags on the right — narrowing or opening notes yields the rail, and phones stay single-column. AI summaries are segmented by markers such as 【核心观点】; title and fixed source block are deduplicated only when the generated format matches. Search, All / Unread / Read filters and counts, favorites, text highlights and notes, night theme and read-state sync all remain: opening an article marks it read; mark it unread again or undo within ~5.5 seconds; issue-wide actions ask for confirmation under More. Read state is guarded by a single-process lock in the local server (the new page submits `ids` + a target `read` boolean, at most 24 per request, idempotent on repeats; legacy single-`id` toggles still work), and the status area shows "local mode" — single-machine read-state management, not a promise of real-time cross-device sync. A custom `biz-daily/.template/article.html` still takes precedence over the built-in page.
-
-**Generating and reading are different actions.** `daily` fetches, optionally calls AI and writes files; `daily --no-ai` only disables AI (fetching articles or images may still use the network and generation still writes files); `daily --dry-run` only previews articles without calling AI or writing a digest. `daily-server` and MCP `wechat.get_daily` read an existing digest and never generate a missing day for you.
+Browse official-account articles by topic. Filter unread stories, open the original article and highlight passages to annotate them. If a digest already exists, run only the second command below.
 
 ![Built-in reader list at 1640px: eight demo articles in five categories, two-column cards with local thumbnails, search, All/Unread/Read filters, favorites and read toggles.](./docs/images/daily-reader.png)
 
 <sub>Actual built-in reader with fictional Chinese publications, articles, briefing and notes. Custom templates may look different.</sub>
 
+**Generating and reading are different actions.** `daily` fetches, optionally calls AI and writes files; `daily --no-ai` only disables AI (fetching articles or images may still use the network and generation still writes files); `daily --dry-run` only previews articles without calling AI or writing a digest. `daily-server` and MCP `wechat.get_daily` read an existing digest and never generate a missing day for you.
+
 ```bash
 weflow-cli daily --date YYYY-MM-DD --no-ai
 weflow-cli daily-server --date YYYY-MM-DD --open
 ```
-
-For an existing digest, run just the second command. `--yesterday` targets yesterday; `--skip-images` / `--keep-images` control original-image download and retention. List thumbnails are picked from the first local body image at generation time (short side ≥144px, aspect 0.55–2.5, ≤16 MP) and embedded into `index.html` as JPEGs ≤18 KiB, so they survive original-image cleanup; same-day rebuilds reuse them from the previous `index.html`. Old digests whose originals were cleaned and whose old page has no thumbnails stay text-only (they cannot be backfilled); `--skip-images` without a cache is also text-only, while `--keep-images` keeps originals for offline reading. On localhost the article page prefers the local map, falls back to `/proxy`, then shows a placeholder.
-
-The digest email now uses a warm beige single-column layout with inline styles and no remote images, scripts or tracking pixels; the collection-volume notice sits before the articles, key topics keep digests/groups/summaries, and other topics stay compact with the omitted count added (collection, fingerprint, incremental and sending logic unchanged).
 
 ![Article view at 1640px in three columns: table of contents and reading progress on the left, body with AI summary segments in the middle, source/time/original link/tags on the right.](./docs/images/daily-article.png)
 
@@ -151,17 +118,27 @@ python examples/daily-reader.py
 
 Open the local address printed in your terminal. On macOS or Linux you may need `python3`. Ctrl+C stops the server and removes the temporary files, including notes. Your browser may retain reading state. Search for **自然观察簿** to find the ginkgo story, or open **文学** for the autumn letter.
 
+<details>
+<summary>Reader layout, read status, images and digest emails</summary>
+
+`daily` fetches official-account articles and builds a local digest; `daily-server` starts the built-in reader: at ≥1190px the list is two columns with optional local cover thumbnails (from the first body image), hover lift and a slight image zoom; at ≥1250px the article is three columns — table of contents and progress on the left, body up to 820px in the middle, source/time/original link/tags on the right — narrowing or opening notes yields the rail, and phones stay single-column. AI summaries are segmented by markers such as 【核心观点】; title and fixed source block are deduplicated only when the generated format matches. Search, All / Unread / Read filters and counts, favorites, text highlights and notes, night theme and read-state sync all remain: opening an article marks it read; mark it unread again or undo within ~5.5 seconds; issue-wide actions ask for confirmation under More. Read state is guarded by a single-process lock in the local server (the new page submits `ids` + a target `read` boolean, at most 24 per request, idempotent on repeats; legacy single-`id` toggles still work), and the status area shows "local mode" — single-machine read-state management, not a promise of real-time cross-device sync. A custom `biz-daily/.template/article.html` still takes precedence over the built-in page.
+
+For an existing digest, run just the second command. `--yesterday` targets yesterday; `--skip-images` / `--keep-images` control original-image download and retention. List thumbnails are picked from the first local body image at generation time (short side ≥144px, aspect 0.55–2.5, ≤16 MP) and embedded into `index.html` as JPEGs ≤18 KiB, so they survive original-image cleanup; same-day rebuilds reuse them from the previous `index.html`. Old digests whose originals were cleaned and whose old page has no thumbnails stay text-only (they cannot be backfilled); `--skip-images` without a cache is also text-only, while `--keep-images` keeps originals for offline reading. On localhost the article page prefers the local map, falls back to `/proxy`, then shows a placeholder.
+
+The digest email now uses a warm beige single-column layout with inline styles and no remote images, scripts or tracking pixels; the collection-volume notice sits before the articles, key topics keep digests/groups/summaries, and other topics stay compact with the omitted count added (collection, fingerprint, incremental and sending logic unchanged).
+
+</details>
+
 ## Knowledge base
 
-Aggregate articles, chats, Favorites and your own notes into concept pages, then search them with `search`, `ask`, `chat` or an Obsidian Vault. `wiki compile` builds concept pages; `wiki graph` emits an offline graph page; `wiki lint` reports broken links, orphans, empty pages and duplicate titles.
+Aggregate articles, chats, Favorites and your own notes into concept pages, then search them with `search`, `chat` or an Obsidian Vault. `wiki compile` builds concept pages; `wiki graph` emits an offline graph page; `wiki lint` reports broken links, orphans, empty pages and duplicate titles.
 
 ```bash
 weflow-cli wiki compile
 weflow-cli wiki graph --open
 weflow-cli wiki lint
-weflow-cli search "关键词" --line all
-weflow-cli ask "上个月我答应过谁什么" --profile offline
-weflow-cli chat "上次聊到的方案" --line all --yes
+weflow-cli search "关键词" --line all --phrase
+weflow-cli chat "上次聊到的方案" --line all --dry-run
 ```
 
 - `search` searches the article line by default and accepts `--line wiki|chat|all`; semantic search needs an index, and embedding and (by default) reranking may contact cloud services. `--phrase` is a local exact-phrase lookup; `--dry-run` only previews; `--yes` confirms execution.
@@ -185,15 +162,73 @@ weflow-cli annual-report 2026 --hide-names --skip-ai
 - [Download the sample HTML](https://github.com/zhuobichen/weflow-cli/raw/refs/heads/master/docs/showcase/annual-report-sample.html) to explore it in your browser; metrics, fields and privacy notes are in [ANNUAL_REPORT.md](./docs/ANNUAL_REPORT.md).
 - **Check before sharing.** `--hide-names` controls the display only; the underlying HTML can still contain personal data. Share reviewed screenshots or posters only.
 
+## Common workflows
+
+### Find the original message
+
+Search the local full-text index by keyword, then open the conversation to verify the message. Replace the sample keyword and conversation name with your own.
+
+```bash
+weflow-cli search-messages -q "final version" --since 30d --json
+```
+
+Check who said it, when, and in which conversation. If the conversation is "Example group", read the recent section next; the latest 20 messages may not include that message.
+
+```bash
+weflow-cli messages "Example group" -n 20 --json
+```
+
+Check coverage before drawing conclusions. When `meta.coverage` is `partial` or `unverified`, an empty result cannot establish that something was never said. Even `complete` applies only to the query scope; check `meta.pagination.mayHaveMore` for more pages. When nothing matches, check the time window and the index (`weflow-cli index status --json`). Back from a meeting and want what you just missed? `weflow-cli new-messages --since 1h --json` returns a time-window delta — not WeChat unread state.
+
+### Check commitments
+
+**What did I promise, and did I follow through?** Read candidates and their original quotes, then look for follow-up evidence on the same matter. A "received" reply is not proof of delivery.
+
+```bash
+weflow-cli promises --days 30 --talker "Contact A" --json
+```
+
+You can also use `ask` on the implemented evidence path:
+
+```bash
+weflow-cli ask "What did I promise people?" --profile offline --json
+```
+
+`ask` currently implements only the `promises` / `search_chats` / `stats` routes; it does not answer every question. Separate three judgments when reading a result:
+
+- `success` and the exit code mean the command ran;
+- `verdict=unimplemented` with `answer:null` means the question is not implemented yet; follow `note` / `suggest` to an existing command such as `weflow-cli search`;
+- `verdict=answered` with `verified=true` and `citations` means evidence can be checked; `verdict=insufficient` means the route exists but there is not enough evidence to conclude.
+
+`--profile offline` keeps this `ask` run on implemented routes on this machine; it is not a promise that the whole session or product stays offline. `awaiting` (who is waiting for a reply) reads chat text and calls the configured decision model; `draft` calls decision and generation models. Preview both with `--dry-run` and confirm with `--yes`; `draft` only produces candidate text unless `--pick N --send --yes` is given. `todos` lists recorded tasks and `leads` flags business signals; neither is the same ledger as promise candidates.
+
+### Keep following a topic
+
+Use `topic` to group material by keyword. Create a topic once, then repeat the scan and show steps. Creation and scanning update local files. Check the status and warnings for each source.
+
+```bash
+weflow-cli topic create "Topic name" --keywords "keyword"
+weflow-cli topic scan "Topic name"
+weflow-cli topic show "Topic name"
+```
+
+`topic show` is a read-only view and does not consume unread items. Only add `--new` when you mean to mark the returned items as read:
+
+```bash
+weflow-cli topic show "Topic name" --new
+```
+
+An MCP-capable assistant can preview unread items with `wechat.get_topic` and `new_only=true`, which keeps the unread state; `wechat.topic_scan` writes local topic files and must be called explicitly. A topic collects leads and references by keyword; it does not decide for you. Concept pages hold concepts and assistant memory holds preferences; none of the three substitutes for the original evidence.
+
 ## AI assistant and MCP
 
-The same read-only surface is available to agents. The built-in assistant has **43 assistant tools**; the MCP interface serves 47 tools (35 derived from assistant tools + 12 hand-written), and the sets overlap: 35 shared, 8 built-in-only (including permission and internal-control tools) and 12 MCP-only. Check what your client sends to its model before connecting.
+Existing agents can use the CLI or MCP directly. The built-in assistant has **43 assistant tools**; the MCP interface serves 47 tools (35 derived from assistant tools + 12 hand-written), and the sets overlap: 35 shared, 8 built-in-only (including permission and internal-control tools) and 12 MCP-only. Check what your client sends to its model before connecting.
 
 **The built-in assistant is for "carry my preferences and continue the same question tomorrow".** The same memory bucket can be reused across `agent` (terminal entry), `panel` (local window) and a configured daemon; `agent` is a new process each time, so its quota and serial queue are not shared across processes. For a single record, one export or a fixed statistic, direct commands are easier to verify; if you already use DSH or another host, you do not need the built-in assistant — use CLI JSON or MCP from the first screen. Local data readiness, model availability, message-channel login and a running daemon are confirmed separately; see the [Agent guide](./docs/AGENT.md).
 
 ```bash
 weflow-cli agent --dry-run --json
-weflow-cli agent "帮我找上周答应过的两件事"
+weflow-cli agent
 weflow-cli assistant status
 weflow-cli mcp-config
 ```
@@ -201,16 +236,6 @@ weflow-cli mcp-config
 Evaluate `assistant start` only when you need a resident service (WeChat message channel, local panel/endpoint); preview it with `--dry-run`; actually starting it requires explicit `--yes`. Opening the local window with `panel` also requires explicit `--yes`. `--yes` confirms the current action; it is not a switch that skips every confirmation.
 
 **MCP permissions and network boundaries**: of the 47 tools, the ones that write local files are `wechat.export_chat` and `wechat.topic_scan`. Those that send content to cloud models and require `confirm:true` are `who_owes_reply`, `search_chats`, `search_semantic` and `draft_reply` (without `confirm` they return a preview only). `search_knowledge` sends the query word to dashscope when nothing matches locally and `dashscopeApiKey` is configured; `fetch_article`, `search_public`, `read_favorite` and `get_weread` access the network. `readOnlyHint` is an MCP protocol hint, not a statement that a tool never uses the network. `wechat.get_topic` previews without consuming unread items; CLI `topic show --new` consumes them. `wechat.promises` and `wechat.leads` are hand-written MCP tools; the built-in assistant has no dedicated same-name tools, so use CLI `promises` or the implemented `ask` route for commitments.
-
-**Hand this to an agent (two steps)**: send this to an agent that can run commands on this machine (Claude Code / Codex / Cursor).
-
-```text
-1. Check for weflow-cli. If missing, run npm install -g weflow-cli and weflow-cli setup.
-   Run weflow-cli check --json. If it isn't ready, explain the next step and stop.
-2. Once ready, run weflow-cli mcp-config and connect MCP using its output.
-   List only the tools. Do not read messages, export files or send local identifiers,
-   paths or configuration outside this computer.
-```
 
 [Agent guide](./docs/AGENT.md) · [SKILL.md](./skills/weflow-cli/SKILL.md) · [LLM index](./docs/llms.txt) · [Registry manifest](./server.json). The built-in assistant and MCP expose no send tools; `send` exists only as an explicit CLI command, and `draft` sends only with explicit `--pick N --send --yes`.
 
