@@ -14,10 +14,14 @@
 
 ```powershell
 npm install
-npm run build
-npm test
+npm run test:plan
+npm run test:changed
+npm run test:focus -- panel
+npm run test:full
 npm run dev -- <command>
 ```
+
+上面是可选命令。迭代时用 `test:changed`，混有多批改动时可指定 `test:focus`。合并前在最终版本跑一次 `test:full`。详见 [测试说明](docs/TESTING.md)。
 
 日报无 AI 运行：
 

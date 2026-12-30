@@ -60,6 +60,10 @@
   "scripts": {
     "build": "tsc",
     "test": "node --import tsx --test --test-concurrency=4 \"test/**/*.test.ts\"",
+    "test:plan": "node scripts/test-changed.mjs --plan",
+    "test:changed": "node scripts/test-changed.mjs",
+    "test:focus": "node scripts/test-changed.mjs --focus",
+    "test:full": "node scripts/test-changed.mjs --full",
     "dev": "npx tsx bin/weflow-cli.ts",
     "start": "node cli.cjs",
     "prepublishOnly": "npm run build",

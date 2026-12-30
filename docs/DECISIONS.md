@@ -6583,7 +6583,7 @@ auto 的问题是模型可以选择"不调工具"——正是无 Jev 的 bug；a
 
 **验证**：全量测试通过；待无 Jev 真机复测——预期恢复 10/10。
 
-## D-215 复盘：默认 tool_choice=required + answer_directly 逃生舱——试过，回退
+### D-215 复盘：默认 tool_choice=required + answer_directly 逃生舱——试过，回退
 
 **试过**：无 Jev 时真实案例 6/10（模型不主动调工具）。业界（tool_choice dial）说 `auto`
 的问题是模型可以选"不调工具"，`required` 能强制调用；加 `answer_directly` 工具当"不用查"的出口。
@@ -7424,3 +7424,9 @@ ad-hoc 重签；只在 4.2.1 + Ventura(x86_64) 验证过。
 **Reason.** 本地回环端口不等于安全边界：DNS rebinding 用 Host 头绕过同源，SSRF 的校验与连接两次解析之间可被换 IP，任意 HTML 经同源 `/proxy` 返回即可在阅读器源内执行脚本读本地 API。共用基础件把“容易各写各的、写漏一处就静默削弱”的 Host/Origin、监听报错、关闭与 JSON 头收成一份；保留各服务既有信任模型而不是“拉齐成更弱”或“一律加严破兼容”。助手编排的循环本已在 `AssistantService` 单点，缺的是入口差异与取轨迹策略的显式化：策略表 + 共享 `lastTurnTraceFor` 让 agent/面板/微信同一问句的配额、工具可用性、错误语义与 trace 可被测试直接对照；`ask` 的离线轻路径与 MCP 的非问答边界写清楚，避免把“共用工具层”误读成“共用配额/记忆”。
 
 **验证**：新增 `test/local-http.test.ts`（纯判断、端口占用报错、关闭钩子、`closeHttpServer` 有界关闭、三服务源码复用守卫、面板与只读 API 的 Host/Origin/缺 token 真请求）、`test/assistant-orchestration-parity.test.ts`（策略表、工具面与可用性同源、CLI/面板/微信同问句的答复/配额/错误/trace、额度/未运行轮不复用旧轨迹）、`test/daily_reader_security_test.py`（Host/Origin/Sec-Fetch-Site/Referer、token、`/proxy` 白名单/钉 IP/类型嗅探/重定向/缓存）；`test/mcp-http.test.ts` 增补 Origin 伪造 403 与打开 SSE 连接时 `close()` 有界返回。修复前一轮全量 `npm test` 1845 tests / 1833 pass / 1 fail（仅既有 `test/daemon-ipc.test.ts:316` 临时目录 EPERM，未改用户 WIP）/ 11 skipped；审核“需修”两项（MCP 关闭挂死、额度耗尽复用旧轨迹）与非阻塞建议修复后，由独立审核用隔离 HOME 重跑：`npm run build` 通过、指定 TS 112 项 + `tool-registry` 7 项全过、Python 48 项通过、MCP 关闭/SIGINT 与额度轨迹探针全过、`check_readme_commands.py` 与 `git diff --check` 通过；未使用真实微信数据、未调用付费模型、未推送/发布。
+
+## D-275: 本地按改动选测，合并前保留完整回归
+
+**Decision.** 【实测】本地新增 `test:plan`、`test:changed`、`test:focus` 与 `test:full`。仅对已知路径选取相关组，跨组取并集。共享入口、未识别路径、删除与移动走完整回归。原 `npm test`、CI、发布入口保持全量。测试命名守卫防止 `*_test.ts` 漏掉 Node 的发现规则。决策编号检查识别中英文冒号和空格，D-215 的复盘归入其原条目。
+
+**Reason.** 【实测】Node 与 Python 分开收集，面板样式用不到许多跨进程回归，邮件和阅读器却共用 Python 测试。只按 import 推断会漏掉模板、CLI 子进程和跨语言调用。【未知】局部规则无法证明所有依赖都被覆盖，尤其是未来的新调用路径，最终版本仍需完整验证。

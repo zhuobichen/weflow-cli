@@ -36,7 +36,7 @@ Read this file and [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md) before changin
 
 ## Verification
 
-Run the narrowest relevant check first. TypeScript changes require `npm run build`; run `npm test` for the regression suite. For Python changes, compile or run the affected script's focused check. Before handoff, run `git diff --check` and inspect the staged diff for sensitive information.
+During iteration use `npm run test:plan` to inspect scope and `npm run test:changed` for local edits. Use `npm run test:focus -- reader mail` or another documented group for an intentional subset on a busy worktree. Include committed changes with `-- --base <ref>`. Never report a clean tree, a subset or skipped cases as a full pass. Build TypeScript before handoff. Run `npm run test:full` once on the final code for cross-cutting changes or before merging or releasing, not after each edit. An unchanged final revision already verified in full need not be tested twice locally. CI remains independent. See [docs/TESTING.md](docs/TESTING.md). Before handoff, run `git diff --check` and inspect the staged diff for sensitive information.
 
 Two rules for *claims*, learned from mistakes that shipped:
 

@@ -7,7 +7,9 @@
  * 所以钉在这里。
  */
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 
@@ -23,11 +25,23 @@ function block(): string {
   return src.slice(start, end)
 }
 
-test('pdf-notes 失败时解析并透出脚本的 JSON 错误', () => {
-  const b = block()
-  assert.match(b, /stdout/, '失败分支没有读子进程的 stdout')
-  assert.match(b, /JSON\.parse/, '失败分支没有解析子进程的结构化错误')
-  assert.match(b, /parsed\?\.error/, '拿到解析结果却没有用它替换兜底文案')
+test('pdf-notes --dry-run 的 JSON 保留脚本给出的文件缺失原因', (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'weflow-pdf-cli-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, USERPROFILE: home }
+  for (const key of Object.keys(env)) if (/^WEFLOW_|_API_KEY$/i.test(key)) delete env[key]
+  const result = spawnSync(process.execPath, [
+    '--import', 'tsx', SOURCE, 'pdf-notes', '--pdf', join(home, 'missing.pdf'),
+    '--ocr', 'none', '--dry-run', '--json',
+  ], { env, encoding: 'utf8', timeout: 30_000 })
+  assert.equal(result.status, 1, result.error?.message || result.stderr)
+  const envelope = JSON.parse(result.stdout)
+  assert.equal(envelope.success, false)
+  assert.equal(envelope.code, 'PDF_NOTES_FAILED')
+  // runPythonCli 把脚本的原始输出放在 detail，顶层 error 可能只是通用退出码。
+  const detail = JSON.parse(envelope.detail)
+  assert.equal(detail.code, 'PDF_NOTES_FAILED')
+  assert.match(detail.error, /没找到 PDF.*missing\.pdf/)
 })
 
 test('pdf-notes 声明了 --json 与 --dry-run（机器路径）', () => {

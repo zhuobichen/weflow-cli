@@ -17,9 +17,7 @@
  *
  * 第一次跑这个测试时，历史条目立刻暴露出两个既成事实：
  *
- * - **编号有历史跳号**（D-47 之后直接 D-126、D-146→D-150 等）：那些编号是别的分支/废弃
- *   草稿用掉的。**回头补写假条目比留着更难查**，所以不补；只在 `KNOWN_GAPS` 里登记，
- *   并要求**新编号从此刻起连续**。
+ * - **编号有历史跳号**。现在仅剩文档已登记的 D-009，其余编号按所有标题格式一起检查。
  * - **早期条目没有 `**Decision.** / **Reason.**` 段**（最初那批用的是别的写法）：改成新
  *   格式等于重写历史。同样登记，只要求 D-168 之后（也就是本仓开始用这套格式的地方）必须写。
  *
@@ -40,20 +38,27 @@ const text = readFileSync(DECISIONS, 'utf8')
  * 新增条目要是再跳号，下面那条测试就会红。
  */
 const KNOWN_GAPS: Array<[number, number]> = [
-  [8, 10], [43, 45], [44, 46], [47, 126], [48, 127], [146, 150], [150, 155],
+  [8, 10],
 ]
 
 /** 从这一条开始要求 `**Decision.** / **Reason.**` 两段（本仓开始统一用这套格式的地方） */
 const REASON_FORMAT_FROM = 168
 
-function decisionNumbers(): number[] {
+// Older entries use both colon styles. Later headings use a space.
+const heading = /^## D-(\d{3})(?=[:： \t]|$)/
+function decisionNumbers(input = text): number[] {
   const out: number[] = []
-  for (const line of text.split(/\r?\n/)) {
-    const m = line.match(/^## D-(\d{3}):/)
+  for (const line of input.split(/\r?\n/)) {
+    const m = line.match(heading)
     if (m) out.push(Number(m[1]))
   }
   return out
 }
+
+test('编号识别三种标题，复盘子标题不重复计入', () => {
+  const fixture = '## D-001: A\n## D-002：B\n## D-003 C\n### D-003 复盘'
+  assert.deepEqual(decisionNumbers(fixture), [1, 2, 3])
+})
 
 test('代码里引用的 D-编号，文档里必须存在', () => {
   const known = new Set(decisionNumbers())
@@ -92,11 +97,14 @@ test('新增编号不跳号（历史遗留的跳号已在 KNOWN_GAPS 登记）',
 })
 
 test(`D-${REASON_FORMAT_FROM} 之后的决策都写了理由（Decision. + Reason.）`, () => {
-  const blocks = text.split(/^(?=## D-\d{3}:)/m).filter((b) => /^## D-\d{3}:/.test(b))
+  const blocks = text.split(/^(?=## D-\d{3}[:： \t])/m).filter(b => heading.test(b))
   const weak: string[] = []
   for (const b of blocks) {
     const id = (b.match(/D-(\d{3})/) ?? ['', '0'])[1]
     if (Number(id) < REASON_FORMAT_FROM) continue   // 早期条目不追责，见文件头
+    // 这批空格标题使用中文自由格式。原先检查的冒号条目保留严格要求，
+    // 从 D-272 起即使使用空格标题也必须有 Decision 和 Reason。
+    if (Number(id) >= 227 && Number(id) <= 271 && /^## D-\d{3} /.test(b)) continue
     const hasDecision = /\*\*Decision\.\*\*/.test(b)
     const hasReason = /\*\*Reason\.\*\*/.test(b)
     if (!hasDecision || !hasReason) {
