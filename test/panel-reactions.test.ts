@@ -52,7 +52,7 @@ async function boot(opts: { reducedMotion?: boolean; askFails?: boolean } = {}) 
   window.fetch = (async (url: any) => {
     if (String(url).includes('/api/ask')) {
       if (opts.askFails) return { ok: false, status: 500, json: async () => ({ ok: false, code: 'INTERNAL' }) }
-      return { ok: true, status: 200, json: async () => ({ ok: true, reply: '好了' }) }
+      return { ok: true, status: 200, json: async () => ({ ok: true, status: 'replied', reply: '好了' }) }
     }
     return { ok: true, status: 200, json: async () => ({ channelActive: true, aiConfigured: true, quota: { used: 0, limit: 100 }, memoryBucket: 'b', quickReplies: [] }) }
   }) as any

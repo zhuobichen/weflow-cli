@@ -61,7 +61,7 @@ async function boot(options: { quickReplies?: string[]; shell?: boolean; stayInB
   window.fetch = (async (url: string, init: any) => {
     if (String(url).includes('/api/ask')) {
       asked.push(JSON.parse(init?.body || '{}').text)
-      return { ok: true, json: async () => ({ ok: true, reply: '嗯' }) }
+      return { ok: true, json: async () => ({ ok: true, status: 'replied', reply: '嗯' }) }
     }
     return {
       ok: true,

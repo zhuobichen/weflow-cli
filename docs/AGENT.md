@@ -58,7 +58,7 @@ weflow-cli agent --dry-run --json                 # 同一预检的机器可读�
 npm run build
 npx tsx scripts/agent_cli_probe.ts                    # 6 条默认题：工具/记忆/闲聊/多工具/最新一条
 npx tsx scripts/agent_cli_probe.ts --questions q.txt  # 一行一条，自己出题
-npx tsx scripts/agent_cli_probe.ts --long             # 20 轮：第 1 轮埋事实，最后回查（验压缩后的记忆）
+npx tsx scripts/agent_cli_probe.ts --long             # 20 轮：第 1 轮埋事实，最后回查（独立临时家目录+合成用户；要求 20 条按序成功回复且最后同时答对姓名/年龄，否则非零退出）
 npx tsx scripts/agent_cli_probe.ts --json             # 每行一个对象，便于比对两次改动
 ```
 

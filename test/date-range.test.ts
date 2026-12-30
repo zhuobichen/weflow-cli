@@ -68,13 +68,29 @@ test('模糊的"最近"不是错误，而是"没给窗口"', () => {
   }
 })
 
-test('含混但有明确超集的说法：给宽窗口，不猜具体哪天', () => {
+test('自然日历词按本地日历给起止：上周/上个月不再是滚动 7d/30d', () => {
   const now = new Date(2026, 8, 23, 15, 30).getTime()
   const day = (y: number, m: number, d: number) => Math.floor(new Date(y, m - 1, d).getTime() / 1000)
-  // 7 天窗口**一定包含**"上周"，多给几条不会误导；而报错会让模型去反问用户
-  assert.equal(resolveSince('上周', now), day(2026, 9, 16))
+  const endOfDay = (y: number, m: number, d: number) =>
+    Math.floor(new Date(y, m - 1, d, 23, 59, 59, 999).getTime() / 1000)
+  // 2026-09-23 是周三：上周 = 09-14（周一）至 09-20（周日）
+  assert.equal(resolveSince('上周', now), day(2026, 9, 14))
+  assert.equal(resolveUntil('上周', now), endOfDay(2026, 9, 20))
+  // 这周/本月仍保留滚动宽窗口
   assert.equal(resolveSince('这周', now), day(2026, 9, 16))
-  assert.equal(resolveSince('上个月', now), day(2026, 8, 24))
+  // 2026-09 的上个月 = 2026-08-01 至 2026-08-31
+  assert.equal(resolveSince('上个月', now), day(2026, 8, 1))
+  assert.equal(resolveUntil('上个月', now), endOfDay(2026, 8, 31))
+})
+
+test('单日自然词的上界含当天，时段修饰不改变边界', () => {
+  const now = new Date(2026, 8, 23, 15, 30).getTime()
+  const endOfDay = (y: number, m: number, d: number) =>
+    Math.floor(new Date(y, m - 1, d, 23, 59, 59, 999).getTime() / 1000)
+  assert.equal(resolveUntil('昨天', now), endOfDay(2026, 9, 22))
+  assert.equal(resolveUntil('昨天下午', now), resolveUntil('昨天', now))
+  assert.equal(resolveUntil('前天', now), endOfDay(2026, 9, 21))
+  assert.equal(resolveUntil('今天', now), endOfDay(2026, 9, 23))
 })
 
 test('当前时间那一行：年月日 + 星期 + 时分', () => {

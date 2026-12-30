@@ -40,7 +40,8 @@ export function registerFavCommands(program: Command): void {
       if (!configService.isConfigured()) {
         if (opts.json) console.log(JSON.stringify({ success: false, code: 'NOT_INITIALIZED', error: '未完成初始化' }))
         else console.log(chalk.red('\n❌ 还没配置\n  运行: weflow-cli init\n'))
-        process.exit(1)
+        process.exitCode = 1
+        return
       }
 
       // 自动发现 favorite.db
@@ -56,7 +57,8 @@ export function registerFavCommands(program: Command): void {
       if (!conn.success) {
         if (opts.json) console.log(JSON.stringify({ success: false, code: 'DATABASE_CONNECTION_FAILED', error: '数据库连接失败' }))
         else console.log(chalk.red(`\n❌ 数据库连接失败: ${conn.error}\n`))
-        process.exit(1)
+        process.exitCode = 1
+        return
       }
       const favReason = chatService.favUnavailableReason()
       if (favReason) {
@@ -67,7 +69,8 @@ export function registerFavCommands(program: Command): void {
         }[favReason]
         if (opts.json) {
           console.log(JSON.stringify({ success: false, code: 'FAVORITES_UNAVAILABLE', reason: favReason, error: detail }))
-          process.exit(1)
+          process.exitCode = 1
+          return
         }
         console.log(chalk.red(`\n❌ ${detail}`))
         if (favReason === 'key') {
@@ -78,7 +81,8 @@ export function registerFavCommands(program: Command): void {
           console.log(chalk.gray('  可手动指定: weflow-cli config set favDbPath <favorite.db 路径>'))
         }
         console.log('')
-        process.exit(1)
+        process.exitCode = 1
+        return
       }
 
       let favType: number | undefined
@@ -90,7 +94,8 @@ export function registerFavCommands(program: Command): void {
             console.log(chalk.red(`❌ 未知类型: ${opts.type}`))
             console.log(chalk.gray('  可选: text image video article chatrecord'))
           }
-          process.exit(1)
+          process.exitCode = 1
+          return
         }
       }
 
@@ -101,11 +106,27 @@ export function registerFavCommands(program: Command): void {
         favType,
       })
 
-      if (!result.success || !result.favorites || result.favorites.length === 0) {
+      if (!result.success) {
+        // 读取失败不等于"没有匹配"：保留服务返回的错误字段与已有 JSON 形状，并以非零退出。
         if (opts.json) {
-          console.log(JSON.stringify({ success: result.success, favorites: [], total: result.total || 0, error: result.error || null }))
-          if (!result.success) process.exit(1)
-        } else console.log(chalk.gray(`未找到收藏内容${result.error ? `: ${result.error}` : ''}`))
+          console.log(JSON.stringify({
+            ...result,
+            success: false,
+            code: 'FAVORITES_READ_FAILED',
+            favorites: result.favorites ?? [],
+            total: result.total ?? 0,
+            error: result.error ?? null,
+          }))
+        } else {
+          console.error(chalk.red(`收藏读取失败，无法确认是否有匹配项${result.error ? `: ${result.error}` : ''}`))
+        }
+        process.exitCode = 1
+        return
+      }
+      if (!result.favorites || result.favorites.length === 0) {
+        // 成功且为空：这是合法的 0 条，不是失败（退出码保持 0）。
+        if (opts.json) console.log(JSON.stringify({ success: true, favorites: [], total: result.total || 0, error: null }))
+        else console.log(chalk.gray('本次范围内未找到收藏内容'))
         return
       }
 
@@ -141,13 +162,15 @@ export function registerFavCommands(program: Command): void {
         const supported = ['markdown', 'json', 'csv']
         if (opts.jsonResult) console.log(JSON.stringify({ success: false, code: 'INVALID_FORMAT', error: '格式仅支持 markdown / json / csv', supported }))
         else console.log(chalk.red(`❌ 格式仅支持: ${supported.join(' | ')}`))
-        process.exit(1)
+        process.exitCode = 1
+        return
       }
       const limit = parseCliInteger(opts.limit, 'limit', 0, 1_000_000, !!opts.jsonResult)
       if (!configService.isConfigured()) {
         if (opts.jsonResult) console.log(JSON.stringify({ success: false, code: 'NOT_INITIALIZED', error: '未完成初始化' }))
         else console.log(chalk.red('\n❌ 还没配置\n  运行: weflow-cli init\n'))
-        process.exit(1)
+        process.exitCode = 1
+        return
       }
 
       if (!configService.get('favDbPath')) {
@@ -159,7 +182,8 @@ export function registerFavCommands(program: Command): void {
       if (!conn.success) {
         if (opts.jsonResult) console.log(JSON.stringify({ success: false, code: 'DATABASE_CONNECTION_FAILED', error: '数据库连接失败' }))
         else console.log(chalk.red(`\n❌ 数据库连接失败: ${conn.error}\n`))
-        process.exit(1)
+        process.exitCode = 1
+        return
       }
       if (!chatService.isFavSupported()) {
         if (opts.jsonResult) console.log(JSON.stringify({ success: false, code: 'FAVORITES_UNAVAILABLE', error: '当前数据通道不支持收藏查询' }))
@@ -167,7 +191,8 @@ export function registerFavCommands(program: Command): void {
           console.log(chalk.red('\n❌ 当前数据通道不支持收藏查询 (需 4.x NT 连接)'))
           console.log(chalk.gray('  请先配置收藏密钥: weflow-cli fav set-key <64位hex密钥>\n'))
         }
-        process.exit(1)
+        process.exitCode = 1
+        return
       }
 
       let favType: number | undefined
@@ -176,7 +201,8 @@ export function registerFavCommands(program: Command): void {
         if (!favType) {
           if (opts.jsonResult) console.log(JSON.stringify({ success: false, code: 'INVALID_FAVORITE_TYPE', error: '收藏类型无效' }))
           else console.log(chalk.red(`❌ 未知类型: ${opts.type}`))
-          process.exit(1)
+          process.exitCode = 1
+          return
         }
       }
 
@@ -190,7 +216,8 @@ export function registerFavCommands(program: Command): void {
       if (!result.success || !result.favorites) {
         if (opts.jsonResult) console.log(JSON.stringify({ success: false, code: 'EXPORT_FAILED', error: result.error || '无内容' }))
         else console.log(chalk.red(`导出失败: ${result.error || '无内容'}`))
-        process.exit(1)
+        process.exitCode = 1
+        return
       }
 
       const items = result.favorites
@@ -241,18 +268,21 @@ export function registerFavCommands(program: Command): void {
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(opts.fromEnv)) {
         if (opts.json) console.log(JSON.stringify({ success: false, code: 'INVALID_ENVIRONMENT_NAME', error: '环境变量名称无效' }))
         else console.log(chalk.red('环境变量名称无效'))
-        process.exit(1)
+        process.exitCode = 1
+        return
       }
       const resolvedKey = key || process.env[opts.fromEnv]
       if (!resolvedKey) {
         if (opts.json) console.log(JSON.stringify({ success: false, code: 'KEY_MISSING', error: `环境变量 ${opts.fromEnv} 未设置且未提供密钥` }))
         else console.log(chalk.red(`✗ 未提供密钥；请设置环境变量 ${opts.fromEnv} 或传入 key`))
-        process.exit(1)
+        process.exitCode = 1
+        return
       }
       if (!/^[0-9a-fA-F]{64}$/.test(resolvedKey)) {
         if (opts.json) console.log(JSON.stringify({ success: false, code: 'INVALID_KEY_FORMAT', error: '密钥必须是 64 位十六进制字符串' }))
         else console.log(chalk.red('❌ 密钥格式错误: 需要 64 位十六进制字符串'))
-        process.exit(1)
+        process.exitCode = 1
+        return
       }
       const preview = {
         action: 'favorites.set-key',
@@ -267,7 +297,8 @@ export function registerFavCommands(program: Command): void {
       }
       if (opts.json && !opts.yes) {
         console.log(JSON.stringify({ success: false, code: 'CONFIRMATION_REQUIRED', error: '使用 --yes 确认保存收藏数据库密钥', ...preview }))
-        process.exit(1)
+        process.exitCode = 1
+        return
       }
       if (opts.passphrase) {
         configService.set('favPassphrase', resolvedKey)

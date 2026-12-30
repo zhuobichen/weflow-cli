@@ -39,7 +39,7 @@ async function boot() {
     b.click()
   }
   return { field, doc, calls, copied, submit, click, close: () => w.close(),
-    answer: async (reply: string) => { resolveAsk(ok({ok:true,reply})); await frame() },
+    answer: async (reply: string) => { resolveAsk(ok({ok:true,status:'replied',reply})); await frame() },
     fail: async () => { resolveAsk({ok:false,json:async()=>({code:'TIMEOUT'})}); await frame() } }
 }
 test('本机等回复时可写下一问，按回车不重复发，失败后也不覆盖草稿', async () => {

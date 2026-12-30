@@ -190,6 +190,39 @@ def _shard_caveat(shards) -> str:
             '分片可读不代表每条消息都被索引。' % (opened, scanned))
 
 
+def _search_hint(payload, *, limit, tty, detail_requested=False):
+    """用于可交互的文本模式。只读已知状态，不把查询词、正文或路径拼进命令。"""
+    if tty is not True or payload.get('success') is not True:
+        return None
+    hits = payload.get('hits')
+    if not isinstance(hits, list):
+        return None
+    cov = payload.get('coverage') or {}
+    shards = cov.get('shards') or {}
+    index = cov.get('index') or {}
+    if isinstance(shards.get('failed'), int) and shards['failed'] > 0:
+        return '部分分片未读到。可检查本机读取状态  weflow-cli check --deep --json'
+    if not hits:
+        if index.get('stale') or index.get('skippedShards'):
+            return '补充索引过期或有分片跳过。先检查索引状态  weflow-cli index status'
+        if index.get('built') is False:
+            return '补充索引未启用。如需查找文件或图片，先查看  weflow-cli index status'
+        if payload.get('allWords') and len(payload.get('query') or []) > 1:
+            return '当前要求所有词都命中。可去掉 --all，改成匹配任一关键词。'
+        if payload.get('since') or payload.get('until'):
+            return '先核对原命令的时间范围，再调整 --since 或 --until。'
+        return '可换成对话里出现过的短词再搜。'
+    if payload.get('truncated'):
+        if type(limit) is int and 0 < limit < 100:
+            return '可能还有更多命中。可把原命令的 --limit 设为 %d。' % min(limit * 2, 100)
+        return '可能还有更多命中。可按 --talker 或时间范围缩小查询。'
+    if detail_requested:
+        return '要查看已请求的详细字段，在原命令上加 --json。'
+    if len(hits) == 1:
+        return '如需核对更长的原文，在原命令上加 --with-text --json（每条最多 1500 字）。'
+    return None
+
+
 def _coverage_caveat(cov: dict) -> str:
     """把 coverage 说成一句人话，包括"没拿到"这一档。
 
@@ -626,10 +659,16 @@ def main() -> int:
         emit(payload)
         return 0
 
+    import os as _os
+    hint = _search_hint(
+        payload, limit=limit, tty=_os.environ.get('WEFLOW_INTERNAL_HINT_TTY') == '1',
+        detail_requested=bool(args.with_text or args.with_media or args.expand_forward))
     if not hits:
-        print('没有命中。检索只匹配字面词（同义改写请用 search_chats / search_semantic）。')
+        print('本次范围内未命中字面关键词。')
         # 零命中不等于"没发生过"：零命中时更要带上覆盖率，否则会被读成"确实没有"。
         print(_coverage_caveat(cov))
+        if hint:
+            print('下一步  ' + hint)
         return 0
     print('命中 %d 条（扫描 %d 表 / %d 行 / %d ms）' % (
         len(hits), len(tables), scanned, payload['elapsedMs']))
@@ -637,6 +676,8 @@ def main() -> int:
     for h in hits:
         ts = time.strftime('%Y-%m-%d %H:%M', time.localtime(h['time'])) if h['time'] else '?'
         print('  %s  %-12s  %s' % (ts, h['displayName'][:12], h['snippet'][:60]))
+    if hint:
+        print('下一步  ' + hint)
     return 0
 
 

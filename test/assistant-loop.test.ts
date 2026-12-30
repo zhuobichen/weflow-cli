@@ -360,3 +360,23 @@ test('D-128：strict（云端）下轮次照走，但句柄不摆——不摆一
   assert.doesNotMatch(String(seen), /#信1/, `strict 下不该摆句柄：${seen}`)
   assert.match(String(seen), /（发来一张图片）/, `占位照在：${seen}`)
 })
+
+test('D-272 通道：模型调用失败发送安全错误提示（不是静默，也不泄露原始异常）', async () => {
+  const s = await boot({ assistantWhitelist: 'wxid_me' })
+  s.svc.callLLM = async () => { throw new Error('LLM 500 secret-token /home/private/path') }
+  await s.deliver(directMessage('在吗'))
+  assert.equal(sent.length, 1, '模型错误也要让用户收到一条安全提示，不能静默丢掉')
+  assert.equal(sent[0].to, 'wxid_me')
+  assert.equal(sent[0].text, '本轮没有取得有效回复。请检查模型服务。')
+  assert.doesNotMatch(sent[0].text, /secret-token|private|LLM 500/)
+  assert.ok(s.logs.some(l => /未取得有效回复/.test(l)), '本机日志要说明这一轮没取得有效回复')
+})
+
+test('D-272 通道：空回复走安全错误提示，不把占位文案当回答发出', async () => {
+  const s = await boot({ assistantWhitelist: 'wxid_me' })
+  s.svc.callLLM = async () => ({ choices: [{ message: { content: '   ' } }] })
+  await s.deliver(directMessage('说点什么'))
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0].text, '本轮没有取得有效回复。请检查模型服务。')
+  assert.doesNotMatch(sent[0].text, /空回复/)
+})

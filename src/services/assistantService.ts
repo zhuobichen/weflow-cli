@@ -46,6 +46,10 @@ import { nowLine } from '../utils/dateRange.js'
 import { resolvePanelUserId, PANEL_FALLBACK_BUCKET } from '../panel/userId.js'
 import { startPanelServer, type PanelServer } from '../panel/server.js'
 import { clearEndpoint } from '../panel/endpoint.js'
+import {
+  settleTurnEnd, failedCorrection, SAFE_TURN_FAILED, UserFacingError, type TurnEnd,
+} from './assistantTurn.js'
+import { receiptForTrace, type Receipt } from './assistantReceipts.js'
 
 const MAX_TOOL_ROUNDS = 6
 
@@ -61,7 +65,7 @@ const MAX_TOOL_ROUNDS = 6
  * 和"LLM 报错"（走 catch 里的兜底文案）处理不同——前者还有一份半成品答复。
  * 合成一个布尔，下次加状态时就会悄悄丢信息；可判别联合会让编译器指着所有 switch 让你改。
  */
-type ReactOutcome = 'answered' | 'rounds-exhausted'
+type ReactOutcome = 'answered' | 'rounds-exhausted' | 'empty'
 
 
 
@@ -589,9 +593,26 @@ export class AssistantService {
   private turnJevSuggested: string[] = []
   /** Jev 概率最高的那个工具——回炉时用 tool_choice 精确指定它，避免模型在多工具里挑错（D-212） */
   private turnJevTop: string = ''
-  /** 本会话的文件权限（D-199）：L0 安全范围 / L1 自主解锁只读跨目录 / L2 白名单不在此开放。
-   *  用可变容器，工具改 level 后下一轮 ctx 拿到新值；重启进程归零（不持久化提权）。 */
-  private privilege = { level: 0 as 0 | 1 | 2 }
+  /**
+   * 每个会话身份独立的文件权限容器（D-199 / Harness A–F）：L0 安全范围 / L1 自主解锁只读跨目录 /
+   * L2 白名单不在此开放。用可变容器，工具改 level 后下一轮同一用户的 ctx 拿到新值；
+   * 重启进程归零（不持久化提权）。按 userId 隔离——一个会话提权不能带给另一个会话。
+   */
+  private privileges = new Map<string, { level: 0 | 1 | 2 }>()
+  private privilegeFor(userId: string): { level: 0 | 1 | 2 } {
+    let p = this.privileges.get(userId)
+    if (!p) { p = { level: 0 }; this.privileges.set(userId, p) }
+    return p
+  }
+  /** 本轮每次工具调用的内部回执（Harness A–F）。每轮清空；守卫按整轮证据判断。 */
+  private turnReceipts: Receipt[] = []
+  /** 本轮跨工具调用共享的小状态（待办歧义、记忆落盘失败）。每轮清空。 */
+  private turnState: { todoAmbiguous?: { ids: string[]; task: string }; memorySaveFailed?: boolean } = {}
+  /**
+   * 最近一次经 `handleMessage` 进入的回合的结束原因（Harness A–F）。由 `handleMessage` 在本轮结束时写，
+   * `runTurn` 调用前先清空再读取；测试里把 `handleMessage` 整个替换掉时回退为"按返回文本视为回答"。
+   */
+  private lastTurnEnd: TurnEnd | null = null
   /** 本轮按「记住：…」直接落盘的那条事实（没有就 null）。用来跳过同轮的 `save_memory` */
   private turnExplicitFact: string | null = null
   /** 本轮**有产出**的工具结果（截断）。守卫判断"答复有没有用上刚查到的内容"要靠它 */
@@ -646,6 +667,14 @@ export class AssistantService {
   recentTrace(userId: string): TurnTrace | undefined {
     return this.traces.get(userId)
   }
+  /**
+   * 本轮（最近一次 `runTurn`）**是否产生了本轮轨迹**；内置指令/拒绝/忽略/额度/未完成时
+   * 为 undefined。面板据此不把上一轮的旧轨迹挂到这一轮上（Harness A–F）。
+   */
+  lastTurnTrace(): TurnTrace | undefined {
+    return this.turnTraceForPanel
+  }
+  private turnTraceForPanel: TurnTrace | undefined
   /**
    * 本轮已经调过的「工具名 + 参数」。同一条消息里重复调用**同样的参数**不会得到新信息，
    * 而实测（重名联系人那类用例里）模型会连着调三次 list_sessions。
@@ -747,6 +776,7 @@ export class AssistantService {
     let jevForced = false   // 本轮是否发生过 Jev 强制回炉（进轨迹用）
     let jevRetries = 0      // 已经回炉几次（诊断用：连续零工具时能看到它在反复顶）
     let answered = false    // 模型是否真的给出了不带工具调用的答复（break 才置 true）
+    let emptyReply = false  // 模型返回了空内容（先判定，再进占位文案，Harness A–F）
     let forceToolNext = ''     // 上轮被 Jev 回炉 → 本轮精确指定这个工具（D-212）；空=不强制
     for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
       // 只摆这台机器**跑得了**的工具：摆了跑不了的，模型会去试、拿一个错回来
@@ -789,7 +819,8 @@ export class AssistantService {
         messages.push(...deferred)
         continue
       }
-      reply = (msg.content || '').trim() || '(空回复)'
+      const rawContent = (msg.content || '').trim()
+      reply = rawContent || '(空回复)'
       // Jev 建议了工具，但模型一轮工具都没调就想作答 —— 强制回炉（D-202）。
       // 用户的取舍：Jev 说要查就必须查，调多调少/调对调错以后再研究，但不能不查就下结论。
       // 这与守卫总开关无关（那个默认关）：这是 Jev 建议自带的硬约束，属于红线不是防御。
@@ -821,6 +852,7 @@ export class AssistantService {
       }
       trace.steps.push({ kind: 'note', detail: `第 ${round + 1} 轮往返后给出答复` })
       answered = true
+      emptyReply = !rawContent
       break
     }
     // D-210：撞上限的判断不能用 `!reply`——Jev 回炉时 reply 被清空后，
@@ -865,7 +897,8 @@ export class AssistantService {
     // **特意不是 `ok: boolean`**：布尔值会被写成 `if (ok) … else …` 两条支路，而
     // "撞上限"和"LLM 报错"的处理不同（前者还有一份半成品答复），合成一个布尔会在
     // 下次改动时丢信息。用可判别联合，加状态时编译器会指着所有 switch 让你改。
-    const outcome: ReactOutcome = trace.stop === 'rounds-exhausted' ? 'rounds-exhausted' : 'answered'
+    const outcome: ReactOutcome = trace.stop === 'rounds-exhausted'
+      ? 'rounds-exhausted' : emptyReply ? 'empty' : 'answered'
     return { reply, toolCalls, outcome }
   }
 
@@ -881,6 +914,7 @@ export class AssistantService {
     if (this.turnCalls.has(callKey)) {
       // 同样的参数再来一次不会得到新东西。**顶回去说清楚**，而不是默默重跑一遍——
       // 实测模型会连着调三次 list_sessions，既慢又把它自己的上下文刷满。
+      this.turnReceipts.push({ kind: 'skipped', tool: name, scope: 0 })
       trace.steps.push({ kind: 'note', detail: `重复调用 ${name}（参数相同）→ 跳过` })
       messages.push({ role: 'tool', tool_call_id: callId,
         content: `(这一步与前面某次调用完全相同，结果不会变。结果已经在上面的对话里，`
@@ -893,6 +927,7 @@ export class AssistantService {
     // 而记忆是按条数占预算、按条数注入提示的，重复条目会挤掉真正有用的那条。
     // 这里不执行、但把话说清楚：模型看到的是"已经记下了"，不是"工具坏了"。
     if (name === 'save_memory' && this.turnExplicitFact) {
+      this.turnReceipts.push({ kind: 'skipped', tool: name, scope: 0 })
       trace.steps.push({ kind: 'note', detail: 'save_memory 跳过：本轮已按「记住：…」直接落盘' })
       messages.push({ role: 'tool', tool_call_id: callId,
         content: `（这句已经写进长期记忆了：「${this.turnExplicitFact}」。不用再写一次。）` })
@@ -906,16 +941,21 @@ export class AssistantService {
     // 触发**（本轮知识库有产出 + 用户话里没有日报/公众号这类词），所以它不会拦住真的想看日报的人。
     if (name === 'get_daily_report' && guardsEnabled() && this.turnKnowledgeHit
         && !/(日报|公众号|推文|推送|订阅号)/.test(this.turnText)) {
+      this.turnReceipts.push({ kind: 'skipped', tool: name, scope: 0 })
       trace.steps.push({ kind: 'note', detail: 'get_daily_report 跳过：本轮已有知识库内容，用户没提日报' })
       messages.push({ role: 'tool', tool_call_id: callId,
         content: '（跳过：这一轮已经从知识库拿到内容，用户也没有提到日报/公众号。'
           + '日报只覆盖最近几天，这次调用帮不上忙，还会让答复跑题。直接用上面查到的内容回答。）' })
       return
     }
+    const priv = this.privilegeFor(userId)
+    const callReceipts: Receipt[] = []
     const ctx: ToolContext = { userId, memory: this.memory,
-      privilegeLevel: this.privilege.level, cwd: process.cwd() } as ToolContext & { _privilege?: any }
+      privilegeLevel: priv.level, cwd: process.cwd(),
+      receipts: callReceipts, userText: this.turnText, turnState: this.turnState,
+    } as ToolContext & { _privilege?: any }
     // 同一个可变容器传给工具：escalate 改它 → 下一轮 handleMessage 的 ctx 拿到新 level
-    ;(ctx as any)._privilege = this.privilege
+    ;(ctx as any)._privilege = priv
     if (this.turnInboundImages.length) ctx.inboundImages = this.turnInboundImages
     // **按 schema 抹平参数类型**（2026-11-24，借 pi 的宽松强转，D-178）。
     //
@@ -929,11 +969,16 @@ export class AssistantService {
     // 让工具自己报 `(参数错误: …)`——那比"我猜你是想要 0"清楚。
     const coerced = coerceToolArgs(name, args)
     const raw = await executeTool(name, coerced, ctx)
+    // 工具没有显式留回执（未迁移的旧工具/参数错误/异常）：记 unclassified，不能当成成功或未命中。
+    if (!callReceipts.length) callReceipts.push({ kind: 'unclassified', tool: name, scope: 0 })
+    this.turnReceipts.push(...callReceipts)
+    const primaryReceipt = callReceipts.find(r => r.kind === 'write') ?? callReceipts[0]
     this.turnToolNames.add(name)
     trace.toolCalls += 1
     trace.steps.push({
       kind: 'tool', name, args: summarizeArgs(args), bytes: raw.length,
       produced: producedContent(raw),
+      ...(primaryReceipt ? { receipt: receiptForTrace(primaryReceipt) } : {}),
     })
     const { safe, redactions } = privacyGate.redact(raw)
     privacyGate.audit(`TOOL:${name}`, raw.length, redactions ? `redacted=${redactions}` : '')
@@ -944,7 +989,7 @@ export class AssistantService {
       this.turnToolText.push(safe.slice(0, 2000))
     }
     // 记下"上一轮用过的检索"，供追问接续（D-175）。只收幂等的读类检索
-    if (RETRIEVAL_TOOLS.has(name)) {
+    if (RETRIEVAL_TOOLS.has(name) && !isEmptyToolResult(raw)) {
       this.lastRetrieval.set(userId, { tool: name, args: { ...args } })
     }
     // 记下"上一轮查过谁"，供代词收尾句接续（D-175）。只在真的取到东西时记：
@@ -1024,7 +1069,11 @@ export class AssistantService {
         },
       }],
     })
-    await this.runToolCall(userId, messages, callId, capability.tool, capability.args, trace)
+    // F（Harness A–F）：预派发也走同一套批次收尾——先收集失败提醒/取图等附加消息，
+    // 等这一批 tool 消息写完后一次性追加；不能像以前那样用默认 `[]` 把提示丢掉。
+    const deferred: ApiMessage[] = []
+    await this.runToolCall(userId, messages, callId, capability.tool, capability.args, trace, deferred)
+    messages.push(...deferred)
     return 1
   }
 
@@ -1210,19 +1259,38 @@ export class AssistantService {
    */
   async handleMessage(userId: string, text: string, kind: string,
                       inboundImages: Array<{ filePath: string }> = [], sceneId?: string): Promise<string> {
+    // 字符串外壳保留给旧调用者（评测、单测、直接调用）；结束原因交给 runTurn（经 lastTurnEnd）。
+    const endBox: { end: TurnEnd } = { end: { kind: 'answer', text: '' } }
+    const reply = await this.handleMessageWithEnd(userId, text, kind, inboundImages, sceneId, endBox)
+    // 内置指令等提前返回的分支只给了文本：没有显式设置结束原因时按正常回答收口。
+    if (endBox.end.kind === 'answer' && !endBox.end.text.trim()) {
+      endBox.end = { kind: 'answer', text: reply }
+    }
+    this.lastTurnEnd = endBox.end
+    return reply
+  }
+
+  /** 内部入口：返回带结束原因的回合结果；`handleMessage` 只取 reply。 */
+  private async handleMessageWithEnd(userId: string, text: string, kind: string,
+                                     inboundImages: Array<{ filePath: string }> = [],
+                                     sceneId?: string,
+                                     inheritedEndBox?: { end: TurnEnd }): Promise<string> {
     if (this.inFlight) {
       throw new Error('handleMessage 重入：它依赖串行调用（记忆窗口、turnCalls 都是实例字段）')
     }
     this.inFlight = true
+    const endBox: { end: TurnEnd } = inheritedEndBox ?? { end: { kind: 'answer', text: '' } }
+    endBox.end = { kind: 'answer', text: '' }
     try {
-      return await this.handleMessageInner(userId, text, kind, inboundImages, sceneId)
+      return await this.handleMessageInner(userId, text, kind, inboundImages, sceneId, endBox)
     } finally {
       this.inFlight = false
     }
   }
 
   private async handleMessageInner(userId: string, text: string, kind: string,
-                                   inboundImages: Array<{ filePath: string }> = [], sceneId?: string): Promise<string> {
+                                   inboundImages: Array<{ filePath: string }> = [], sceneId?: string,
+                                   endBox?: { end: TurnEnd }): Promise<string> {
     // kind==='image' 只有在**带着已落盘图片**时才是 D-128 那条新路；裸的图片消息
     // （runTurn 已经过滤掉的那种）走到这里仍按老规矩拒绝。
     if (kind !== 'text' && !(kind === 'image' && inboundImages.length)) {
@@ -1230,9 +1298,11 @@ export class AssistantService {
     }
 
     let t = text.trim()
+    // E（Harness A–F）：开始处理前从磁盘刷新这个用户的最新记忆（没有未保存修改时；另一处清空也跟随）。
+    this.memory.refreshUser(userId)
     const explicitScene = sceneId === undefined ? null : assistantScenes.resolveExplicit(sceneId)
     if (explicitScene && !explicitScene.match) {
-      throw new Error(explicitScene.why ?? `无法使用场景「${sceneId}」`)
+      throw new UserFacingError(explicitScene.why ?? `无法使用场景「${sceneId}」`)
     }
     // 每轮重置（空数组也覆盖）：上一轮的图片不能漏到这一轮的句柄空间里。
     this.turnInboundImages = inboundImages
@@ -1257,6 +1327,8 @@ export class AssistantService {
     this.turnToolNames.clear()
     this.turnText = t
     this.turnKnowledgeHit = false
+    this.turnReceipts = []
+    this.turnState = {}
     // 一轮的轨迹：判断了什么、调了什么、几轮、为什么停。**内置指令也要记**——
     // 不然"我发了「轨迹」却看不到刚才那一轮"这种事自己就会发生（它本身也是一轮）。
     const trace: TurnTrace = {
@@ -1295,6 +1367,11 @@ export class AssistantService {
     }
     if (t === '清空记忆' || t === '重置') {
       this.memory.reset(userId)
+      // E（Harness A–F）：重置同时清掉这个用户的追问指针与会话权限；其他用户的状态与审计记录不动。
+      // 不删除 traces：`轨迹` 命令仍用于主动查询上一轮是怎么走到那个答复的。
+      this.lastContact.delete(userId)
+      this.lastRetrieval.delete(userId)
+      this.privileges.delete(userId)
       privacyGate.audit('MEMORY_RESET', 0, userId.slice(0, 8))
       return finish('✓ 对话记忆已清空, 重新开始', 'builtin')
     }
@@ -1394,19 +1471,39 @@ export class AssistantService {
     // 落盘之后**告诉模型一次**，它就不必再调 `save_memory`，也不会声称"我记下了"却什么都没写。
     const explicitFact = explicitRememberIntent(t)
     this.turnExplicitFact = null
-    if (explicitFact && this.memory.addFact(userId, explicitFact, { sourceQuote: t })) {
-      this.turnExplicitFact = explicitFact
-      trace.steps.push({ kind: 'note', detail: `显式记忆：直接落盘（${explicitFact.slice(0, 30)}）` })
-      privacyGate.audit('MEMORY_RULE_WRITE', explicitFact.length, 'explicit-remember')
-      messages.push({
-        role: 'system',
-        content: `（这句话里的「${explicitFact}」已经写进长期记忆了，不必再调 save_memory；`
-          + '直接确认你记下了它就行。）',
-      })
+    let memoryAttempted = false
+    if (explicitFact) {
+      const explicitAdded = this.memory.addFact(userId, explicitFact, { sourceQuote: t })
+      const explicitErr = this.memory.lastSaveError
+      if (explicitAdded && !explicitErr) {
+        memoryAttempted = true
+        this.turnExplicitFact = explicitFact
+        trace.steps.push({ kind: 'note', detail: `显式记忆：直接落盘（${explicitFact.slice(0, 30)}）` })
+        privacyGate.audit('MEMORY_RULE_WRITE', explicitFact.length, 'explicit-remember')
+        messages.push({
+          role: 'system',
+          content: `（这句话里的「${explicitFact}」已经写进长期记忆了，不必再调 save_memory；`
+            + '直接确认你记下了它就行。）',
+        })
+      } else if (explicitErr) {
+        // C（Harness A–F）：内存里有、盘上没写成——不能对模型说"已经写进长期记忆"。
+        memoryAttempted = true
+        trace.steps.push({ kind: 'note', detail: '显式记忆：落盘失败（只在当前进程内存）' })
+        privacyGate.audit('MEMORY_SAVE_FAILED', 0, 'code=explicit-remember')
+        messages.push({
+          role: 'system',
+          content: `（注意：用户要求记住的「${explicitFact}」没能保存到磁盘`
+            + `（${privacyGate.redact(explicitErr).safe.slice(0, 80)}）；最多只在当前进程内存里，`
+            + '重启后可能丢失。**不要**向用户承诺"已经记住、重启后还在"；请如实说明这次没有保存成功。）',
+        })
+      }
     }
 
     let reply = ''
     let toolCalls = 0
+    let modelFailed = false
+    let firstExhausted = false
+    let emptyReply = false
     try {
       toolCalls += await this.maybeLexiconRoute(userId, t, messages, trace)
       toolCalls += await this.maybeFastRoute(userId, t, messages, trace)
@@ -1421,6 +1518,9 @@ export class AssistantService {
       const first = await this.runReactLoop(userId, messages, trace)
       reply = first.reply
       toolCalls += first.toolCalls
+      if (first.outcome === 'rounds-exhausted') firstExhausted = true
+      if (first.outcome === 'empty') emptyReply = true
+      if (this.turnState.memorySaveFailed) memoryAttempted = true
 
       // ⚠️ 2026-11-24：**守卫与兜底只在"模型真的说了这句话"时才跑**。
       //
@@ -1470,7 +1570,9 @@ export class AssistantService {
       // 实测 read_favorite 返回未找到，模型却编出整篇摘要（含具体数字），下一轮又说没有——前后冲突。
       if (answered && !retry) {
         this.turnGuardChecks += 1
-        retry = fabricatedAfterNotFound({ reply, toolText: this.turnToolText.join('\n') })
+        retry = fabricatedAfterNotFound({
+          reply, toolText: this.turnToolText.join('\n'), receipts: this.turnReceipts,
+        })
       }
       // 双重判断（D-191）：Jev 保底说要用工具，模型却没调就给了具体本机事实 → 顶回去。
       // 顺序紧随"自述查过"那条——都是"没工具却给事实"家族。诚实拒绝不拦（见守卫函数注释）。
@@ -1616,8 +1718,11 @@ export class AssistantService {
             const again = pushbackFor({ reply: second.reply, toolCalls: second.toolCalls, corpus })
             const stillFabricated = (again?.mechanism === 'claimed-query-without-tool'
               || again?.mechanism === 'fabricated-after-not-found')
-              || (second.toolCalls === 0 && fabricatedAfterNotFound({ reply: second.reply,
-                toolText: this.turnToolText.join('\n') }) !== null)
+              // B（Harness A–F）：核对**整轮**可用证据（预派发 + 第一轮 + 补问），不只看 second.toolCalls。
+              || fabricatedAfterNotFound({
+                reply: second.reply, toolText: this.turnToolText.join('\n'),
+                receipts: this.turnReceipts,
+              }) !== null
             if (stillFabricated) {
               reply = '这一轮没能在限定步数内核实到真实数据，我不能给出具体结论。请缩小问题或稍后再试。'
               trace.steps.push({ kind: 'note', detail: '守卫补问后仍是编造：改给诚实弃权' })
@@ -1625,21 +1730,28 @@ export class AssistantService {
               reply = second.reply
             }
           } else {
-            // D-210：原答复若是"声称查过却没查"或"工具说未找到却编具体事实"，
-            // 它本身就是编造——补问撞上限时**不能保留**，否则编造落地。换成诚实弃权。
+            // D-210 / Harness A–F：原答复若是"声称查过却没查"或"工具说未找到/无依据却编具体事实"，
+            // 它本身就是无依据的——补问撞上限或空回复时**不能保留**，换成诚实说明证据不足。
             const fabricated = retry.mechanism === 'claimed-query-without-tool'
               || retry.mechanism === 'fabricated-after-not-found'
             if (fabricated) {
-              reply = '这一轮没能在限定步数内核实到真实数据，我不能给出具体结论。请缩小问题或稍后再试。'
-              trace.steps.push({ kind: 'note', detail: '守卫补问撞上限：原答复是编造，改给诚实弃权' })
+              reply = failedCorrection(retry.mechanism, reply)
+              trace.steps.push({ kind: 'note', detail: '守卫补问未完成：原答复已被判定无依据，改给诚实说明' })
             } else {
               appendLog(`[守卫] 补问撞上了轮次上限，保留原答复（${reply.slice(0, 30)}…）`)
               trace.steps.push({ kind: 'note', detail: '守卫补问撞上限：保留原答复' })
             }
           }
           toolCalls += second.toolCalls
+          if (this.turnState.memorySaveFailed) memoryAttempted = true
         } catch (e: any) {
-          appendLog(`[守卫] 补问失败，保留原答复: ${e?.message ?? e}`)
+          // Harness A–F：补问抛错时不能把已经被判定无依据的原答复放回去；其他机制沿用保留策略。
+          const before = reply
+          reply = failedCorrection(retry.mechanism, reply)
+          if (reply !== before) {
+            trace.steps.push({ kind: 'note', detail: '守卫补问抛错：原答复已被判定无依据，改给诚实说明' })
+          }
+          appendLog(`[守卫] 补问失败（${retry.mechanism}）: ${e?.message ?? e}`)
         }
       }
       // **确定性兜底：无条件执行**，不依赖上面是否命中 pushback。
@@ -1666,6 +1778,7 @@ export class AssistantService {
         }
       }
     } catch (e: any) {
+      modelFailed = true
       reply = `❌ 大脑暂时离线: ${e.message?.slice(0, 100)}\n(本地指令仍可用: 发「帮助」)`
       trace.stop = 'llm-error'
       trace.error = String(e?.message ?? e).slice(0, 120)
@@ -1716,7 +1829,30 @@ export class AssistantService {
     // 只读本地文件、纯子串查找，几十毫秒级；失败同样不阻断这一轮。
     try { reconcileFacts(this.memory, userId) } catch { /* 对账失败不影响答复 */ }
     this.memory.save()
-    privacyGate.audit('TURN_DONE', reply.length, `tools=${toolCalls}`)
+    // C（Harness A–F）：本轮若尝试过写入记忆且最终仍未落盘成功，不能在答复里承诺"记住了/重启后还在"。
+    const finalSaveErr = this.memory.lastSaveError
+    if (memoryAttempted && finalSaveErr) {
+      const note = `（⚠ 这次没能把记忆保存到磁盘：${privacyGate.redact(finalSaveErr).safe.slice(0, 80)}；`
+        + '当前进程内可能还记得，但重启后不一定还在。）'
+      if (!/保存失败|没能.{0,6}保存|没保存成功|重启后.{0,8}(丢失|不在)/.test(reply)) reply = `${reply}\n${note}`
+    }
+    // D（Harness A–F）：本轮结束原因来自本轮局部状态，供 runTurn 映射到各入口一致的协议。
+    let end: TurnEnd
+    if (modelFailed || trace.stop === 'llm-error') {
+      end = { kind: 'error' }
+    } else if (firstExhausted) {
+      // 耗尽：只保留已脱敏、可展示的已核实线索（不是整段占位文案）。
+      const partial = reply.startsWith('这轮我查到了这些')
+        ? reply.split('\n').filter(l => l.startsWith('· ')).map(l => l.slice(2).trim()).filter(Boolean).join('\n')
+        : ''
+      end = { kind: 'exhausted', ...(partial ? { verifiedPartial: partial } : {}) }
+    } else if (emptyReply) {
+      end = { kind: 'empty' }
+    } else {
+      end = { kind: 'answer', text: reply }
+    }
+    if (endBox) endBox.end = end
+    privacyGate.audit('TURN_DONE', reply.length, `tools=${toolCalls} stop=${trace.stop}`)
     finish(reply)
     return reply
   }
@@ -1770,15 +1906,33 @@ export class AssistantService {
     }
 
     try {
+      this.lastTurnEnd = null
+      this.turnTraceForPanel = undefined
+      const traceBefore = this.traces.get(sessionId)
       const reply = await this.handleMessage(sessionId, text, kind, inboundImages, input.sceneId)
+      const traceAfter = this.traces.get(sessionId)
+      // 只有本轮真的写入了新轨迹（非内置/非拒绝/非额度）才给面板附上，避免旧记录串轮。
+      this.turnTraceForPanel = traceAfter !== traceBefore ? traceAfter : undefined
       this.dailyCount++
+      // D（Harness A–F）：结束原因来自本轮局部状态（handleMessage 结束时写入）；被测试整体替换
+      // handleMessage 时没有内部结束原因，按返回文本视为正常回答（兼容旧桩）。
+      const end: TurnEnd = this.lastTurnEnd ?? { kind: 'answer', text: reply }
+      const settled = settleTurnEnd(end)
       // **这里不报"已回复"**：回没回得出去是投递方才知道的事（微信的 sendText 会失败）。
       // 两处都报的话，微信那条路会在日志里出现两遍"已回复"，看着像处理了两条消息。
-      return { status: 'replied', text: reply }
+      if (settled.status === 'replied') return settled
+      onLog?.(`  → 本轮未取得有效回复 (${end.kind})`)
+      return { status: 'error', message: settled.message }
     } catch (e: any) {
       onLog?.(`  → 处理异常: ${e.message}`)
       appendLog(`[${new Date().toLocaleTimeString('zh-CN')}] 异常: ${e.message}`)
-      return { status: 'error', message: String(e?.message ?? e) }
+      // 对外只给安全提示，不发送原始异常、内部路径或日志（本地日志仍保留原因，见上两行）。
+      // 有意给用户看的校验错误（如场景不存在/停用）经脱敏后保留原因。
+      if (e instanceof UserFacingError) {
+        const why = privacyGate.redact(String(e.message ?? '')).safe.slice(0, 200)
+        return { status: 'error', message: why || SAFE_TURN_FAILED }
+      }
+      return { status: 'error', message: SAFE_TURN_FAILED }
     }
   }
 
@@ -1867,12 +2021,20 @@ export class AssistantService {
       this.enqueueTurn(
         { sessionId: msg.conversationId, text: msg.messageStr, kind: msg.messageKind, origin: 'wechat', message: msg },
         async (outcome) => {
-          if (!('text' in outcome) || !outcome.text) return
-          const ok = await this.svc?.sendText(msg.conversationId, outcome.text)
+          // D（Harness A–F）：拒绝/忽略/未运行仍然不发送；replied、额度提示与安全的错误提示都要送达，
+          // 不能因为 error 只有 message 没有 text 就静默（旧写法会静默丢回复）。
+          if (outcome.status === 'denied' || outcome.status === 'ignored' || outcome.status === 'not-running') return
+          const text = outcome.status === 'replied' ? outcome.text
+            : outcome.status === 'quota-exceeded' ? outcome.text
+            : outcome.status === 'error' ? outcome.message : ''
+          if (!text) return
+          const ok = await this.svc?.sendText(msg.conversationId, text)
           if (outcome.status === 'replied') {
-            onLog?.(`  → ${ok ? `已回复 (${outcome.text.length}字, 今日 ${this.dailyCount}/${DAILY_LIMIT})` : '回复失败'}`)
-          } else {
+            onLog?.(`  → ${ok ? `已回复 (${text.length}字, 今日 ${this.dailyCount}/${DAILY_LIMIT})` : '回复失败'}`)
+          } else if (outcome.status === 'quota-exceeded') {
             onLog?.(`  → ${ok ? '已回复额度提示' : '回复失败'}`)
+          } else {
+            onLog?.(`  → ${ok ? '已回复错误提示' : '回复失败'}`)
           }
         },
         onLog,

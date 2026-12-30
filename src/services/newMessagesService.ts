@@ -9,14 +9,20 @@
  * 时间正好等于 since 的消息 identity（`messageIdentity`，serverId 优先，回退 localId+createTime）。
  * 达到 limit 时有 `limitReached: true`，cursor 只推进到已交付的最后一条，剩下的下次接着取（不漏）。
  */
-import { chatService } from './chatService.js'
+import { chatService, type MessagesDetailedResult } from './chatService.js'
 import { messageIdentity } from './syncService.js'
+import { classifyReadError, type ReadFailure } from './readFailure.js'
 import type { ChatSession, Message } from '../types.js'
 
 export const NEW_MESSAGES_LIMIT_DEFAULT = 50
 export const NEW_MESSAGES_LIMIT_MAX = 500
 export const NEW_MESSAGES_SESSIONS_DEFAULT = 200
 export const NEW_MESSAGES_SESSIONS_MAX = 1000
+/**
+ * `cursor.boundary` 的安全上限。同一秒内累计已交付的 identity 超过它时，
+ * 单个 `{since, boundary}` 游标已无法在不丢边界的前提下续传：显式报错，不静默截断。
+ */
+export const NEW_MESSAGES_BOUNDARY_MAX = 5000
 const IDENTITY_SOURCE = 'weflow-new-messages'
 const TEXT_LIMIT = 1000
 const WXID_LIKE = /^(?:wxid_[A-Za-z0-9_-]+|.*@chatroom|.*@openim)$/
@@ -65,6 +71,105 @@ export interface NewMessagesResult {
   }
 }
 
+export type NewMessagesErrorCode = 'READ_FAILED' | 'BOUNDARY_OVERFLOW'
+
+/**
+ * 整轮失败：抛出表示**本轮没有交付任何消息**，调用方必须保留输入 cursor。
+ *
+ * 读取失败（会话枚举 / 某一会话正文）与游标边界溢出都走这里。之所以整轮报错而不是
+ * 交付前几个会话再推进 cursor：失败会话里可能还有早于已交付时间的消息，部分提交会把
+ * 它们永久跳过；没有跨会话一致的已交付集合时，最稳妥的做法是整轮失败、游标不动。
+ */
+export class NewMessagesError extends Error {
+  readonly code: NewMessagesErrorCode
+  readonly failure?: ReadFailure
+  constructor(code: NewMessagesErrorCode, message: string, failure?: ReadFailure) {
+    super(message)
+    this.name = 'NewMessagesError'
+    this.code = code
+    this.failure = failure
+  }
+}
+
+/**
+ * 供 CLI / MCP / HTTP 共用的读取接口。详细读取是可选的：旧测试桩或旧实现只有普通接口时
+ * 仍按原行为工作（拿不到 failure 信息），生产 `chatService` 两者都提供，失败因此可见。
+ */
+export interface NewMessagesReader {
+  listSessions(keyword?: string, limit?: number): Promise<ChatSession[]>
+  listSessionsDetailed?(keyword?: string, limit?: number): Promise<{ sessions: ChatSession[]; failure?: ReadFailure }>
+  getMessagesInRange(talker: string, limit?: number, from?: number, to?: number): Promise<Message[]>
+  getMessagesInRangeDetailed?(talker: string, limit?: number, from?: number, to?: number): Promise<MessagesDetailedResult>
+}
+
+/**
+ * 规范化外部传入的 `cursor.boundary`：去空、去重、**不截断**。
+ *
+ * MCP 过去对边界做 `.slice(0, 500)`：同一秒累计超过 500 个 identity 时会静默丢掉
+ * 后交付的边界，导致重复投递，甚至在每轮都截断同一批新 identity 时原地打转。
+ * 现在保留全部边界；只有超过安全上限才抛 `BOUNDARY_OVERFLOW`（显式失败，不丢数据）。
+ */
+export function normalizeNewMessagesBoundary(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return []
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const item of raw) {
+    const id = String(item ?? '')
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    out.push(id)
+  }
+  if (out.length > NEW_MESSAGES_BOUNDARY_MAX) {
+    throw new NewMessagesError(
+      'BOUNDARY_OVERFLOW',
+      `同一秒内的新消息超过游标边界上限（${NEW_MESSAGES_BOUNDARY_MAX} 条），无法用单个 cursor 安全续传；请缩小时间范围或指定单个会话（--talker / contact）后重新开始。`,
+    )
+  }
+  return out
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+async function readSessions(
+  svc: NewMessagesReader,
+  keyword: string | undefined,
+  limit: number,
+): Promise<{ sessions: ChatSession[]; failure?: ReadFailure }> {
+  try {
+    if (typeof svc.listSessionsDetailed === 'function') {
+      const detailed = await svc.listSessionsDetailed(keyword, limit)
+      const sessions = Array.isArray(detailed?.sessions) ? detailed.sessions.slice(0, limit) : []
+      return { sessions, ...(detailed?.failure ? { failure: detailed.failure } : {}) }
+    }
+    const sessions = await svc.listSessions(keyword, limit)
+    return { sessions: Array.isArray(sessions) ? sessions.slice(0, limit) : [] }
+  } catch (error) {
+    return { sessions: [], failure: classifyReadError(errorText(error)) }
+  }
+}
+
+async function readMessages(
+  svc: NewMessagesReader,
+  talker: string,
+  since: number,
+): Promise<{ messages: Message[]; failure?: ReadFailure }> {
+  try {
+    if (typeof svc.getMessagesInRangeDetailed === 'function') {
+      const detailed = await svc.getMessagesInRangeDetailed(talker, 0, since, undefined)
+      return {
+        messages: Array.isArray(detailed?.messages) ? detailed.messages : [],
+        ...(detailed?.failure ? { failure: detailed.failure } : {}),
+      }
+    }
+    const messages = await svc.getMessagesInRange(talker, 0, since, undefined)
+    return { messages: Array.isArray(messages) ? messages : [] }
+  } catch (error) {
+    return { messages: [], failure: classifyReadError(errorText(error)) }
+  }
+}
+
 function clampInt(value: unknown, fallback: number, min: number, max: number, field: string): number {
   if (value === undefined || value === null || value === '') return fallback
   const n = Number(value)
@@ -109,7 +214,7 @@ export function formatNewMessageItem(
 export async function collectNewMessages(
   options: NewMessagesOptions,
   deps: {
-    svc?: Pick<typeof chatService, 'listSessions' | 'getMessagesInRange'>
+    svc?: NewMessagesReader
     now?: () => number
   } = {},
 ): Promise<NewMessagesResult> {
@@ -119,7 +224,8 @@ export async function collectNewMessages(
   if (!Number.isFinite(since) || since < 0) throw new Error('since 必须是 >= 0 的秒级时间戳')
   const limit = clampInt(options.limit, NEW_MESSAGES_LIMIT_DEFAULT, 1, NEW_MESSAGES_LIMIT_MAX, 'limit')
   const sessionsLimit = clampInt(options.sessionsLimit, NEW_MESSAGES_SESSIONS_DEFAULT, 1, NEW_MESSAGES_SESSIONS_MAX, 'sessions')
-  const boundary = new Set((options.boundary || []).map(String))
+  const inputBoundary = normalizeNewMessagesBoundary(options.boundary)
+  const boundary = new Set(inputBoundary)
   const collected: Array<{ session?: ChatSession; talker: string; message: Message }> = []
   let sessionsScanned = 0
   let sessionsMatched = 0
@@ -128,16 +234,36 @@ export async function collectNewMessages(
   if (options.talker) {
     const talker = options.talker
     let session: ChatSession | undefined
-    try {
-      const rows = await svc.listSessions(talker, 20)
-      session = rows.find(s => s.username === talker) || rows[0]
-    } catch { /* 取不到会话信息不影响取消息 */ }
-    const msgs = await svc.getMessagesInRange(talker, 0, since, undefined)
+    // 会话名只用于展示与旧接口形状；查找失败（或查不到）允许降级为按 talker id 读正文。
+    const lookup = await readSessions(svc, talker, 20)
+    if (lookup.sessions.length) session = lookup.sessions.find(s => s.username === talker) || lookup.sessions[0]
+    // 正文读取是真实数据路径：失败必须整轮报错，不能返回「没有新消息」。
+    const body = await readMessages(svc, talker, since)
+    if (body.failure) {
+      throw new NewMessagesError(
+        'READ_FAILED',
+        `读取会话 ${contactLabel(session?.displayName, talker)} 的消息失败：${body.failure.message}`,
+        body.failure,
+      )
+    }
     sessionsScanned = 1
     sessionsMatched = 1
-    for (const message of msgs) collected.push({ session: session || { username: talker } as ChatSession, talker, message })
+    for (const message of body.messages) collected.push({ session: session || { username: talker } as ChatSession, talker, message })
   } else {
-    const list = options.sessions || await svc.listSessions(undefined, sessionsLimit)
+    let list: ChatSession[]
+    if (options.sessions) {
+      list = options.sessions
+    } else {
+      const enumerated = await readSessions(svc, undefined, sessionsLimit)
+      if (enumerated.failure) {
+        throw new NewMessagesError(
+          'READ_FAILED',
+          `读取会话列表失败：${enumerated.failure.message}`,
+          enumerated.failure,
+        )
+      }
+      list = enumerated.sessions
+    }
     sessionsScanned = list.length
     sessionsLimitReached = list.length >= sessionsLimit
     const candidates = list.filter((s) => {
@@ -147,8 +273,16 @@ export async function collectNewMessages(
     })
     sessionsMatched = candidates.length
     for (const session of candidates) {
-      const msgs = await svc.getMessagesInRange(session.username, 0, since, undefined)
-      for (const message of msgs) collected.push({ session, talker: session.username, message })
+      const body = await readMessages(svc, session.username, since)
+      if (body.failure) {
+        // 整轮失败、不部分提交：否则失败会话中早于已交付时间的消息会被游标跳过。
+        throw new NewMessagesError(
+          'READ_FAILED',
+          `读取会话 ${contactLabel(session.displayName, session.username)} 的消息失败：${body.failure.message}`,
+          body.failure,
+        )
+      }
+      for (const message of body.messages) collected.push({ session, talker: session.username, message })
     }
   }
 
@@ -168,7 +302,7 @@ export async function collectNewMessages(
   const limitReached = filtered.length > limit
   const picked = filtered.slice(0, limit)
   const lastTime = picked.length ? Number(picked[picked.length - 1].message.createTime) : 0
-  const priorBoundary = picked.length && lastTime === since ? [...boundary] : []
+  const priorBoundary = picked.length && lastTime === since ? [...inputBoundary] : []
   const nextBoundary = picked.length
     ? [...new Set([
       ...priorBoundary,
@@ -177,10 +311,25 @@ export async function collectNewMessages(
         .map(p => messageIdentity(IDENTITY_SOURCE, p.talker, p.message)),
     ])]
     : []
+  // 边界只覆盖本轮成功交付的数据，且绝不静默截断：同一秒累计的 identity 超过安全上限时，
+  // 用显式错误代替不完整的边界（否则调用方会重复收到消息，甚至永远无法前进）。
+  if (nextBoundary.length > NEW_MESSAGES_BOUNDARY_MAX) {
+    throw new NewMessagesError(
+      'BOUNDARY_OVERFLOW',
+      `同一秒内的新消息超过游标边界上限（${NEW_MESSAGES_BOUNDARY_MAX} 条），本轮未返回消息；请缩小时间范围或指定单个会话（--talker / contact）后重新开始。`,
+    )
+  }
+  // 停止条件：达到上限且同秒边界相比输入没有增长时，宁可报错也不让下一轮重取同一页。
+  if (limitReached && picked.length > 0 && lastTime === since && nextBoundary.length <= inputBoundary.length) {
+    throw new NewMessagesError(
+      'BOUNDARY_OVERFLOW',
+      '游标边界未能前进：同一秒内的消息过多或 boundary 不完整，本轮未返回消息；请缩小时间范围或指定单个会话后重新开始。',
+    )
+  }
   // 空窗时保持 cursor 不变（**不推到 now**）：查询时刻之后才可见、但 createTime < now 的晚到消息
   // 仍会被下一轮取到；重复交付靠 boundary（identity）挡住。代价只是空闲时重扫同一时间窗。
   const nextSince = picked.length ? lastTime : since
-  const keptBoundary = picked.length ? nextBoundary : [...boundary]
+  const keptBoundary = picked.length ? nextBoundary : [...inputBoundary]
   return {
     success: true,
     since,

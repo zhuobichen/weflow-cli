@@ -8,10 +8,13 @@ import chalk from 'chalk'
 import { chatService } from '../../src/services/chatService.js'
 import { configService } from '../../src/services/configService.js'
 import { emptyMessagesNote, looksLikeTalkerId } from '../../src/services/messageQuery.js'
+import { pageHint, windowHint } from '../nextHints.js'
 import { buildReadMeta } from '../../src/services/readCoverage.js'
 import { parseCliInteger } from '../cliHelpers.js'
 import { resolveTalker } from '../cliShared.js'
-import { collectNewMessages, NEW_MESSAGES_LIMIT_MAX, NEW_MESSAGES_SESSIONS_MAX } from '../../src/services/newMessagesService.js'
+import {
+  collectNewMessages, NewMessagesError, NEW_MESSAGES_LIMIT_MAX, NEW_MESSAGES_SESSIONS_MAX,
+} from '../../src/services/newMessagesService.js'
 import { resolveSince } from '../../src/utils/dateRange.js'
 
 export function registerMessagesCommands(program: Command): void {
@@ -138,6 +141,8 @@ export function registerMessagesCommands(program: Command): void {
         const content = (m.parsedContent || m.rawContent || '').replace(/\n/g, ' ').slice(0, 80)
         console.log(chalk.gray(`[${time}]`) + ` ${senderName}: ${content}`)
       }
+      const hint = pageHint({ tty: !!process.stdout.isTTY, json: !!opts.json, existingHint: !!meta.next }, meta)
+      if (hint) console.log(chalk.gray(`  下一步  ${hint}`))
     })
 
   // ==================== new-messages ====================
@@ -191,18 +196,37 @@ export function registerMessagesCommands(program: Command): void {
           } else {
             if (opts.json) console.log(JSON.stringify(result, null, 2))
             else {
-              if (!result.messages.length) console.log('没有新消息')
+              const view = { tty: !!process.stdout.isTTY, json: !!opts.json, streaming: !!opts.watch }
+              const cov = result.coverage
+              if (view.tty) {
+                const notes = [cov.sessionsLimitReached ? '会话列表达到上限' : '', cov.limitReached ? '消息未列完' : ''].filter(Boolean)
+                const scope = talker ? '指定会话' : `检查 ${cov.sessionsScanned} 个会话，候选 ${cov.sessionsMatched} 个`
+                console.log([`时间窗内返回 ${result.count} 条`, scope, ...notes].join(' · '))
+              } else if (!result.messages.length) console.log('本次扫描未返回新消息')
               for (const item of result.messages) {
                 console.log(chalk.gray(`[${new Date(item.time * 1000).toLocaleString('zh-CN')}]`) + ` ${item.contact}: ${item.text.replace(/\n/g, ' ').slice(0, 120)}`)
               }
+              const hint = windowHint(view, cov, sessionsLimit, limit)
+              if (hint) console.log(chalk.gray(`  下一步  ${hint}`))
             }
             break
           }
         } while (!stopped)
       } catch (error) {
         const msg = error instanceof Error ? error.message : String(error)
-        if (opts.json) console.log(JSON.stringify({ success: false, code: 'NEW_MESSAGES_FAILED', error: msg.slice(0, 200) }))
-        else console.log(chalk.red(`获取新消息失败：${msg.slice(0, 200)}`))
+        // B2/C5：真实读取失败/游标溢出不能伪装成"没有新消息"；沿用既有错误形状，
+        // 溢出单独给出可识别 code（JSON 一行，不混文案帧）。
+        const code = error instanceof NewMessagesError && error.code === 'BOUNDARY_OVERFLOW'
+          ? 'BOUNDARY_OVERFLOW' : 'NEW_MESSAGES_FAILED'
+        const next = error instanceof NewMessagesError ? error.failure?.next : undefined
+        if (opts.json) {
+          console.log(JSON.stringify({
+            success: false, code, error: msg.slice(0, 240), ...(next ? { next } : {}),
+          }))
+        } else {
+          console.log(chalk.red(`获取新消息失败：${msg.slice(0, 240)}`))
+          if (next) console.log(chalk.yellow(`  下一步：${next}`))
+        }
         process.exitCode = 1
       } finally {
         process.removeListener('SIGINT', stop)

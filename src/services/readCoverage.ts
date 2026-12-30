@@ -28,6 +28,24 @@ export interface ReadMeta {
   pagination?: ReadPagination
 }
 
+/** 分页是否读完：只有明确 `mayHaveMore === false` 才算读完。 */
+export type PaginationCompleteness = 'complete' | 'limited' | 'unknown'
+
+/**
+ * 分页完整性单独判断，不与分片覆盖混为一谈。
+ *
+ * - `complete`：明确的 `mayHaveMore === false`（范围内已读到头）
+ * - `limited`：明确的 `mayHaveMore === true`（达到条数上限/提前截断，可能还有）
+ * - `unknown`：没拿到分页信息，不能宣称整段已读完
+ *
+ * 分片覆盖 `complete` 只说明分片可读，推不出"这段消息已全部读完"。
+ */
+export function paginationCompleteness(meta: ReadMeta | undefined): PaginationCompleteness {
+  const pagination = meta?.pagination
+  if (!pagination || typeof pagination.mayHaveMore !== 'boolean') return 'unknown'
+  return pagination.mayHaveMore ? 'limited' : 'complete'
+}
+
 export const COVERAGE_NEXT = 'weflow-cli check --deep --json'
 
 function normalizeReport(report: ShardReport | null | undefined): ShardReport | undefined {

@@ -158,6 +158,44 @@ def collect_files(vault: str, biz_daily: str, search_type: str, days: int,
     return files
 
 
+def chat_line_candidates(vault: str, biz_daily: str, search_type: str,
+                         days: int) -> list[tuple]:
+    """聊天线对当前 `--type` 是否真有可搜材料（显式依据，不靠猜）。
+
+    聊天线只有两类来源：`Chat/Concepts` 概念页与 `Sources/Chat` 聊天卡；`--type article`
+    不包含聊天线材料，所以这种情况下切 --line 也不会多出结果。
+    直接复用 `collect_files(... line='chat')`：它返回空才是真的没有可搜内容。
+    """
+    if search_type == 'article':
+        return []
+    return collect_files(vault, biz_daily, search_type, days, line='chat')
+
+
+def line_hint(vault: str, biz_daily: str, search_type: str, days: int,
+              line: str, result_count: int, *, json_output: bool = False,
+              tty: bool = True) -> str:
+    """默认文章线零命中且聊天线确有材料时，给一条切换资料线的下一步；其余情况不给。
+
+    只在人读文本、默认 `--line wiki`、零结果、当前类型在聊天线确实找得到材料时出现。
+    有命中、已指定 chat/all、`--json`、管道（父进程标了非终端）或聊天线没有材料
+    （含 `--type article`）都不提示。
+    """
+    if json_output or not tty or line != 'wiki' or result_count:
+        return ''
+    if not chat_line_candidates(vault, biz_daily, search_type, days):
+        return ''
+    return '下一步  默认只搜文章线；聊天线有可搜索的资料，可加 --line chat 或 --line all。'
+
+
+def _hint_tty() -> bool:
+    """外层终端由 CLI 桥经私有环境变量告知（与 search_messages.py 同名）。
+
+    没有这个变量时默认给提示：直接跑脚本/旧调用方不因没接线而静默丢掉这条建议；
+    CLI 桥传入 `0` 时（管道/重定向）不再追加导航尾注。
+    """
+    return os.environ.get('WEFLOW_INTERNAL_HINT_TTY', '1').strip() != '0'
+
+
 def main():
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
     parser = argparse.ArgumentParser(description='Vault 全局搜索')
@@ -197,6 +235,11 @@ def main():
         snippet = re.sub(r'\s+', ' ', r['snippet'][:120])
         print(f'   {snippet}')
         print()
+
+    hint = line_hint(args.vault, args.biz_daily, args.type, args.days,
+                     args.line, len(results), json_output=False, tty=_hint_tty())
+    if hint:
+        print(hint)
 
 
 if __name__ == '__main__':

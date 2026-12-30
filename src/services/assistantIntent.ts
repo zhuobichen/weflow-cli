@@ -26,6 +26,7 @@
  * 加一条不改变判断层的选择空间，也就不会让付费那条路变得更难选。
  */
 import type { RouteCapability } from './assistantRouter.js'
+import { calendarBounds } from '../utils/dateRange.js'
 
 /** 规范化：去空白与常见标点，让中文口语里的空格/标点不影响命中 */
 function normalize(text: string): string {
@@ -228,7 +229,7 @@ export function routeByIntent(message: string, rules: IntentRule[] = INTENT_RULE
  * "找不到这个人"的工具结果，而不是一个错误答案。
  */
 const RELATIVE_WORDS = ['大前天', '前天', '前日', '昨天', '昨日', '今天', '今日', '最近',
-  '这几天', '这两天', '这周', '上周', '上个月', '刚才', '刚刚']
+  '这几天', '这两天', '这周', '上周', '上个月', '上月', '刚才', '刚刚']
 
 /** 时间词在 `resolveSince` 那侧认得（见 `utils/dateRange.ts`），这里只管**找到**它 */
 function findTimeWord(text: string): string | null {
@@ -237,8 +238,111 @@ function findTimeWord(text: string): string | null {
   return daysAgo ? `${daysAgo[1]}d` : null
 }
 
+/**
+ * 单一日历词：`calendarBounds` 只接受完整单词（今天/昨天/前天/大前天/上周/上个月/上月），
+ * 按本地日历给一对确定的起止日。范围说法（从昨天起、昨天到今天）与具体日期
+ * （上周三、上个月15号）不走单日这一档，见 `timeArgsForQuestion`。
+ */
+const CALENDAR_WORDS = ['大前天', '前天', '前日', '昨天', '昨日', '今天', '今日', '上周', '上个月', '上月']
+const CALENDAR_ALT = CALENDAR_WORDS.join('|')
+const TIME_MODIFIER_ALT = '(?:早上|上午|中午|下午|傍晚|晚上|夜里|凌晨|半夜)'
+const CALENDAR_SCAN_RE = new RegExp(CALENDAR_ALT, 'g')
+const TWO_BOUND_RANGE_RE = new RegExp(
+  `(?:从|自)?\\s*(${CALENDAR_ALT})\\s*(?:到|至)\\s*(${CALENDAR_ALT}|现在|如今)`)
+const OPEN_RANGE_PREFIX_RE = new RegExp(`(?:从|自)\\s*(${CALENDAR_ALT})`)
+const OPEN_RANGE_SUFFIX_RE = new RegExp(
+  `(${CALENDAR_ALT})\\s*(?:起|开始|以来|至今|到现在|以后|之后|往后)`)
+const CALENDAR_TO_RE = new RegExp(`(?:${CALENDAR_ALT})\\s*(?:到|至)`)
+
+interface CalendarOccurrence { word: string; index: number }
+
+/** 「上周三」「上个月15号」是具体日期，不是"上一整周/上一整月"这个日历词 */
+function isSpecificCalendarUse(word: string, rest: string): boolean {
+  if (word === '上周') return /^[一二三四五六日天]/.test(rest) || /^\d/.test(rest)
+  if (word === '上个月' || word === '上月') {
+    return /^(?:[0-9０-９]+|[一二三四五六七八九十两]+)[日号]/.test(rest)
+  }
+  return false
+}
+
+function findStandaloneCalendarWords(text: string): CalendarOccurrence[] {
+  const hits: CalendarOccurrence[] = []
+  for (const match of text.matchAll(CALENDAR_SCAN_RE)) {
+    const word = match[0]
+    const index = match.index ?? 0
+    if (!isSpecificCalendarUse(word, text.slice(index + word.length))) hits.push({ word, index })
+  }
+  return hits
+}
+
+/**
+ * 问句里的时间 → get_messages 的 since/until 参数。
+ *
+ * - 单一日历词（今天/昨天/前天/大前天/上周/上个月…）：保留 `since` 原词（既有测试约定，
+ *   `resolveSince` 也按本地日历解析它），并**显式生成 `until`**；否则单日查询只给下界，
+ *   会把"之后到今天"的消息也读进来。上周/上个月同样同时限定到周日/月末。
+ * - "从昨天起/从昨日到现在"：只给下界，`until` 缺省=现在，保持范围原意。
+ * - "昨天到今天"：两端都限定。
+ * - 多段/有歧义（昨天和前天、昨天到31号）：返回 null 交回已有循环，不猜窗口。
+ */
+function timeArgsForQuestion(raw: string): Record<string, unknown> | null {
+  const twoBound = raw.match(TWO_BOUND_RANGE_RE)
+  if (twoBound) {
+    const startWord = twoBound[1]
+    const endWord = twoBound[2]
+    const openEnd = /^(?:现在|如今)$/.test(endWord)
+    const endBounds = openEnd ? undefined : calendarBounds(endWord)
+    if (!openEnd && !endBounds) return null
+    const rest = raw.replace(twoBound[0], ' ')
+    if (findStandaloneCalendarWords(rest).length) return null
+    return endBounds ? { since: startWord, until: endBounds.until } : { since: startWord }
+  }
+  // 有"到/至"却配不出两端（如"昨天到31号"）：交回循环，不猜
+  if (CALENDAR_TO_RE.test(raw)) return null
+  const openPrefix = raw.match(OPEN_RANGE_PREFIX_RE)
+  const openSuffix = raw.match(OPEN_RANGE_SUFFIX_RE)
+  const openWord = openPrefix?.[1] ?? openSuffix?.[1]
+  if (openWord) {
+    let rest = raw
+    if (openPrefix) rest = rest.replace(openPrefix[0], ' ')
+    if (openSuffix) rest = rest.replace(openSuffix[0], ' ')
+    if (findStandaloneCalendarWords(rest).some(hit => hit.word !== openWord)) return null
+    return { since: openWord }
+  }
+  const occurrences = findStandaloneCalendarWords(raw)
+  if (occurrences.length) {
+    const words = [...new Set(occurrences.map(hit => hit.word))]
+    if (words.length > 1) return null
+    const bounds = calendarBounds(words[0])
+    if (!bounds) return null
+    return { since: words[0], until: bounds.until }
+  }
+  // 非日历词（最近/这周/3天前…）保留原行为：只给 since 或干脆不给
+  const legacy = findTimeWord(raw)
+  return legacy ? { since: legacy } : {}
+}
+
 const NAME_STOP = new Set(['我', '你', '他', '她', '它', '我们', '他们', '她们', '大家',
   '那个', '这个', '这人', '那人', '有人', '谁', '什么', '哪'])
+
+/** 把前缀里的时间词、时段修饰和"从/到/起"这类范围连接词剥掉，只留人名 */
+function stripTimeInfo(text: string): string {
+  let rest = text
+  // 具体日期形式先剥，否则会剩下"三"/"15号"被当成人名的一部分
+  rest = rest.replace(/上周[一二三四五六日天]/g, '')
+  rest = rest.replace(/(?:上个月|上月)\s*(?:[0-9０-９]+|[一二三四五六七八九十两]+)[日号]/g, '')
+  rest = rest.replace(new RegExp(
+    `(?:从|自)?\\s*(?:${CALENDAR_ALT})\\s*(?:到|至)\\s*(?:${CALENDAR_ALT}|现在|如今)`, 'g'), '')
+  rest = rest.replace(new RegExp(
+    `(?:从|自)\\s*(?:${CALENDAR_ALT})\\s*(?:起|开始|以来|至今|到现在|以后|之后|往后)?`, 'g'), '')
+  rest = rest.replace(new RegExp(
+    `(?:${CALENDAR_ALT})\\s*(?:起|开始|以来|至今|到现在|以后|之后|往后)`, 'g'), '')
+  rest = rest.replace(new RegExp(`(?:${CALENDAR_ALT})\\s*(?:${TIME_MODIFIER_ALT})?`, 'g'), '')
+  rest = rest.replace(new RegExp(RELATIVE_WORDS.join('|'), 'g'), '')
+  rest = rest.replace(new RegExp(TIME_MODIFIER_ALT, 'g'), '')
+  rest = rest.replace(/(\d+)\s*天前/g, '')
+  return rest
+}
 
 /** 从"X 跟我说了什么"里取出 X。取不出一个像人名的东西就 null */
 function extractContact(prefix: string): string | null {
@@ -246,8 +350,7 @@ function extractContact(prefix: string): string | null {
   // 引号里点名的优先：用户自己标出来的人名，**这是最可靠的一种抽取**
   const quoted = rest.match(/[「『“"]([^」』”"]{1,12})[」』”"]/)
   if (quoted) return quoted[1].trim() || null
-  for (const word of RELATIVE_WORDS) rest = rest.split(word).join('')
-  rest = rest.replace(/(\d+)\s*天前/g, '')
+  rest = stripTimeInfo(rest)
   // 去掉句首的"我想知道/帮我看看/顺便问下"这类外壳
   rest = rest.replace(/^(?:请问|帮我看看|帮我查查|顺便问下?|我想知道|我想问下?|话说)/, '')
   rest = rest.replace(/^[我你他她它的了吗呢吧啊呀，,、\s]+/, '')
@@ -275,6 +378,8 @@ export function routeWithArgs(message: string): IntentHit | null {
 }
 
 function extractMessagesHit(raw: string): IntentHit | null {
+  const timeArgs = timeArgsForQuestion(raw)
+  if (timeArgs === null) return null
   let contact: string | null = null
 
   // 形如：<人名>(+时间词) 跟我说/和我聊 了什么
@@ -287,9 +392,8 @@ function extractMessagesHit(raw: string): IntentHit | null {
   }
   if (!contact) return null
 
-  const since = findTimeWord(raw)
-  const args: Record<string, unknown> = { contact }
-  if (since) args.since = since
+  const args: Record<string, unknown> = { contact, ...timeArgs }
+  const since = typeof timeArgs.since === 'string' ? timeArgs.since : undefined
   return {
     capability: { name: 'messages_of_contact', tool: 'get_messages', args, when: '' },
     reason: `词法抽参数：人名「${contact}」${since ? ` · 时间「${since}」` : ''}`,

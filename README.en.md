@@ -180,6 +180,8 @@ weflow-cli messages "Example group" -n 20 --json
 
 Check coverage before drawing conclusions. When `meta.coverage` is `partial` or `unverified`, an empty result cannot establish that something was never said. Even `complete` applies only to the query scope; check `meta.pagination.mayHaveMore` for more pages. When nothing matches, check the time window and the index (`weflow-cli index status --json`). Back from a meeting and want what you just missed? `weflow-cli new-messages --since 1h --json` returns a time-window delta — not WeChat unread state.
 
+Read the receipt before trusting a result: a failed contacts read is `CONTACTS_FAILED`; `new-messages` fails the whole round (and leaves the cursor unchanged) on a read failure or boundary overflow (`NEW_MESSAGES_FAILED` / `BOUNDARY_OVERFLOW`); HTTP read failures return `READ_FAILED` / `SEARCH_FAILED` — never an empty list or "no new messages". Exports count only the main file and ZIP written by this run, and batch `pendingCoverage` is the number of successful items whose coverage is still unverified. `daily` treats artifacts as complete only when this run's steps succeeded and the files are non-empty; `pipeline run --json` reports each step as done, failed, skipped or not requested, and a failed cleanup is surfaced separately as `cleanup` plus a warning. For the mail step, `mail.ok` only means the process exited normally, not that a message was delivered.
+
 ### Check commitments
 
 **What did I promise, and did I follow through?** Read candidates and their original quotes, then look for follow-up evidence on the same matter. A "received" reply is not proof of delivery.

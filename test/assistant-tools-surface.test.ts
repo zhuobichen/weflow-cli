@@ -320,12 +320,32 @@ const TODOS = JSON.stringify({
 })
 
 test('set_todo_status：按 id 改状态，命令与 id 都对', async () => {
-  const calls = stubScript(TODOS)
+  // D-272：按 id 写入前会先 list 一次（核对同名歧义 + 修改前状态），所以桩必须按参数
+  // 分别回 list / done / undone，并返回实际状态；旧桩对任何参数都回同一份清单，
+  // 既证明不了写入，也无法区分 changed/unchanged。
+  const calls: { script: string; args: string[] }[] = []
+  const items = [
+    { id: 'todo_1', task: '交季度报表', urgency: '高', deadline: '本周五', status: 'pending' },
+    { id: 'todo_2', task: '回老王的邮件', urgency: '中', deadline: '未提及', status: 'pending' },
+    { id: 'todo_3', task: '回老王的邮件', urgency: '低', deadline: '未提及', status: 'pending' },
+  ]
+  setScriptRunner(async (script: string, args: string[]) => {
+    calls.push({ script, args })
+    if (args[0] === 'list') return { stdout: TODOS, stderr: '', code: 0 }
+    const item = items.find(t => t.id === args[1])!
+    const next = args[0] === 'done' ? 'done' : 'pending'
+    item.status = next
+    return {
+      stdout: JSON.stringify({ success: true, action: args[0], todo: { ...item, status: next } }),
+      stderr: '', code: 0,
+    }
+  })
   try {
     assert.match(await run('set_todo_status', { id: 'todo_1', status: 'done' }), /已标记完成: todo_1/)
-    assert.deepEqual(calls[0].args, ['done', 'todo_1', '--json'])
+    const mutations = () => calls.filter(c => c.args[0] === 'done' || c.args[0] === 'undone')
+    assert.deepEqual(mutations()[0].args, ['done', 'todo_1', '--json'])
     assert.match(await run('set_todo_status', { id: 'todo_2', status: 'pending' }), /已取消完成标记/)
-    assert.deepEqual(calls[1].args, ['undone', 'todo_2', '--json'])
+    assert.deepEqual(mutations()[1].args, ['undone', 'todo_2', '--json'])
   } finally { resetScripts() }
 })
 

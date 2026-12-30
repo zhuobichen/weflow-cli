@@ -179,6 +179,8 @@ weflow-cli messages "示例群" -n 20 --json
 
 看结果先看覆盖：`meta.coverage` 为 `partial` 或 `unverified` 时，不能凭空白结果断言“从没说过”；即使是 `complete`，也只针对本次查询范围，翻页还要看 `meta.pagination.mayHaveMore`。没有命中时先查时间范围和索引（`weflow-cli index status --json`）。刚开完会、想先看刚才错过什么，可用 `weflow-cli new-messages --since 1h --json` 按时间窗看增量，它不是微信未读。
 
+读结果先看回执：联系人读取失败是 `CONTACTS_FAILED`；`new-messages` 读取失败或游标边界超限会整轮报错且不推进游标（`NEW_MESSAGES_FAILED` / `BOUNDARY_OVERFLOW`）；HTTP 读取失败是 `READ_FAILED` / `SEARCH_FAILED`，都不会写成空列表或“没有新消息”。导出只认本次主文件与本次 ZIP，批量汇总的 `pendingCoverage` 是成功项中覆盖待核的数量；`daily` 只把本次步骤成功且文件非空的产物当完整，`pipeline run --json` 的 `steps` 逐项区分完成、失败、跳过与未请求，清理失败通过 `cleanup` 单独带出并告警。邮件步骤的 `mail.ok` 只说明进程正常结束，不等于已投递。
+
 ### 复核承诺
 
 **我答应了什么，后来办了吗？** 先看候选与原话，再查同一事项的后续；只看到“收到”不等于交付。

@@ -85,8 +85,8 @@
 | --- | --- | --- |
 | `weflow-cli sessions` | 不记得群名，先找最近会话？ | `sessions` 列出最近会话；空列表与读取失败分开；`--json` 给结构化结果；序号可用于后续命令。 |
 | `weflow-cli messages` | 核对某段对话的上下文与原话？ | `messages "示例群" -n 20 --json`；看 `meta.coverage` / `shards` / 分页；最近 N 条可能漏掉更早的命中；不唯一时用 `--non-interactive` 或完整标识。 |
-| `weflow-cli search-messages` | 记得关键词、不记得会话，想按时间找候选？ | `search-messages -q "最终版" --since 30d --json`；支持 `--scope`、`--talker`、`--with-text`、`--sort`；纯本地；零命中看 `coverage`；`--index-status` 看补充索引，`--build-index` 覆盖纯媒体/文件。 |
-| `weflow-cli new-messages` | 上次看完以后有什么新消息？ | `new-messages --since 1h --json`；按时间窗跨会话，带可续传 `cursor`；不是微信未读；`--watch` 持续轮询；窗口/上限/游标边界见 `--help`。 |
+| `weflow-cli search-messages` | 记得关键词、不记得会话，想按时间找候选？ | `search-messages -q "最终版" --since 30d --json`；支持 `--scope`、`--talker`、`--with-text`、`--sort`；纯本地；零命中看 `coverage`；交互终端零命中按覆盖/索引/过滤条件给一条下一步（管道与 JSON 不追加）；`--index-status` 看补充索引，`--build-index` 覆盖纯媒体/文件。 |
+| `weflow-cli new-messages` | 上次看完以后有什么新消息？ | `new-messages --since 1h --json`；按时间窗跨会话，带可续传 `cursor`；不是微信未读；读取失败整轮报错且不推进游标；`--watch` 持续轮询（JSONL 不掺文案）；窗口/上限/游标边界见 `--help`。 |
 | `weflow-cli contacts` | 同名联系人/群/公众号怎么选对人？ | `contacts` 查显示名；区分群、公众号与联系人；条目数不是好友数；可 `--export csv|md|json`（产物不含 wxid）。 |
 | `weflow-cli contact-schema` | 维护者排查联系人字段？ | 只解已验证的 `ext_buffer` 字段，未识别原样标注；本地只读；不进新手路径。 |
 | `weflow-cli index` | 图片/文件消息搜不到，或想管理补充索引？ | `index status` 看增量/过期/跳过分片；`index build` 建立或增量更新；`--force` 全量重建；索引是本地明文缓存，路径与权限见 [OPERATIONS.md](../OPERATIONS.md)。 |
@@ -110,7 +110,7 @@
 
 | 入口 | 适用问题 | 下一步 / 边界 |
 | --- | --- | --- |
-| `weflow-cli daily` | 集中读某天的公众号订阅、生成日报？ | 生成会抓取、按需调 AI、写盘；`--no-ai` 只关 AI（仍可能抓网/写盘）；`--dry-run` 只预览；`--yesterday` 补昨天；读已有日报用 `daily-server` / MCP `get_daily`。 |
+| `weflow-cli daily` | 集中读某天的公众号订阅、生成日报？ | 生成会抓取、按需调 AI、写盘；`--no-ai` 只关 AI（仍可能抓网/写盘）；`--dry-run` 只预览；`--yesterday` 补昨天；本次步骤成功且产物非空才算完整，来源状态分开显示（`cleanup` 失败单独告警）；读已有日报用 `daily-server` / MCP `get_daily`。 |
 | `weflow-cli daily-server` | 已有日报想重新打开阅读器？ | `daily-server --date YYYY-MM-DD --open`；只读已有日报，不重新抓取、不自动生成；启动需 `--dry-run` 预览、`--yes` 确认；`--status` 看运行状态。 |
 | `weflow-cli fav-server` | 旧版收藏阅读器兼容入口？ | 新文档统一指向 `daily-server`；保留兼容，不新增宣传入口。 |
 | `weflow-cli weread` | 读书笔记、书架、阅读统计？ | `weread shelf|stats|notes|search|book|review|discover|profile`；需 `wereadApiKey`，会访问微信读书服务；与公众号统计/日报分开。 |
@@ -133,7 +133,7 @@
 | 入口 | 适用问题 | 下一步 / 边界 |
 | --- | --- | --- |
 | `weflow-cli export` | 把已确认的会话留下来？ | `export "联系人A" <json|txt|html|excel|markdown|csv|jsonl>`；`--media` / `--contract weflow-v1`；JSONL 的 `--incremental` / `--resume` / `--append` / `--retry-media`；`--append` 不去重；分片未读全时写盘前拒绝。 |
-| `weflow-cli export-batch` | 多会话归档时哪几项失败了？ | `export-batch html --batch "联系人A,联系人B"`；逐项失败隔离，可 `--zip`；先明确范围与输出目录。 |
+| `weflow-cli export-batch` | 多会话归档时哪几项失败了？ | `export-batch html --batch "联系人A,联系人B"`；逐项失败隔离，可 `--zip`；先明确范围与输出目录；汇总区分成功/失败与成功项中覆盖待核数（`pendingCoverage`）。 |
 | `weflow-cli sync` | 昨天同步到哪里、覆盖是否可信？ | `sync run` 记录检查点；`sync status` / `sync verify` 核对已有覆盖；`sync cursor-probe` 看稳定增量游标还差什么；`partial` 与未知分开，缺片不当完成。 |
 | `weflow-cli media-export` | 备份已授权会话的本机媒体？ | 解 `.dat` 图、复制视频；按 `--since`/`--until` 或 `--talker` 限定；未缓存/缺少/成功分开计数；本地只读源、写出到输出目录。 |
 | `weflow-cli emoji` | 想归档表情包？ | `emoji export` 按专辑导出；仅本地可得的范围；未缓存/无 seed 如实说明。 |
@@ -155,7 +155,7 @@
 | `weflow-cli fav-notes` | 把微信收藏文章整理成知识卡？ | 可能联网抓正文，再把正文发给生成模型；`--dry-run` 预览会抓几条，确认 `--yes`；默认增量、`--refresh` 重做。 |
 | `weflow-cli article-notes` | 从已有阅读笔记提炼概念？ | 会发给生成模型（`--dry-run` / `--yes`）；`--refresh-summaries` 是本地步骤、不调模型；只写本地、不发送消息。 |
 | `weflow-cli pdf-notes` | 把 PDF 变知识卡？ | 本机 OCR 与生成模型分开：`--ocr auto` 可能云端、`--ocr local` 强制本机、`--ocr-only` 只识别不调生成模型；`--dry-run` / `--yes`；只写本地。 |
-| `weflow-cli pipeline` | 一键跑 `biz_daily → classify → wiki compile`？ | `pipeline run` 默认涉及抓取、写盘与可选 AI；先 `--dry-run`；`--no-ai` 可关 AI；`--with-vault` / `--with-wiki` 才写 Vault/概念页。 |
+| `weflow-cli pipeline` | 一键跑 `biz_daily → classify → wiki compile`？ | `pipeline run` 默认涉及抓取、写盘与可选 AI；先 `--dry-run`（预览与执行共用同一份计划）；`--no-ai` 可关 AI；`--with-vault` / `--with-wiki` 才写 Vault/概念页；`--json` 的 `steps` 逐项区分完成/失败/跳过/未请求，`cleanup` 失败单独带出并告警。 |
 | `weflow-cli decide` | 已有应用需要一个 state + 一批问题的判断原语？ | 显式确认后才把 state 发给已配置的决策模型；`--dry-run` 只校验请求；不暴露为 MCP 工具，避免远端驱动本机外发任意文本；边界见 [SECURITY.md](../SECURITY.md)。 |
 | `weflow-cli assistant` | 需要常驻守护进程、微信消息通道或本机面板？ | `assistant status` 先看运行态；`start` / `run` 需显式确认 `--yes`（先 `--dry-run`）；`assistant memory` 看/重建记忆桶；本地数据、模型、消息通道登录、守护进程是四件分别确认的事，详见 [AGENT.md](./AGENT.md)。 |
 | `weflow-cli agent` | 想按自己的习惯连续追问、跨天接续？ | `agent --dry-run --json` 先看引擎、记忆桶、场景；无需先开守护进程；同桶共享记忆/场景，配额与串行队列按进程独立；实际工具随配置/隐私裁剪，详见 [AGENT.md](./AGENT.md)。 |

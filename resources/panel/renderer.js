@@ -665,6 +665,7 @@ function explain(code, fallback) {
     case 'BUSY': return '上一句还在处理，等它说完再发。'
     case 'NOT_RUNNING': return '助手没在运行。在电脑上跑一次 `weflow-cli assistant start`。'
     case 'QUOTA_EXCEEDED': return '今天的额度用完了。'
+    case 'TURN_FAILED': return fallback || '这一轮没取得有效回复，请稍后重试。'
     case 'TIMEOUT': return '这一轮太久没结束（它可能还在后台跑）。稍等一下再问。'
     case 'UNAUTHORIZED': return '凭据失效了。重新用 `weflow-cli panel` 打开这个窗口。'
     case 'ORIGIN_DENIED': return '这个来源被拒绝了。'
@@ -793,10 +794,13 @@ async function ask(text, display = null) {
       body: JSON.stringify({ text }),
     })
     const body = await res.json().catch(() => ({}))
-    if (res.ok && body.ok && typeof body.reply === 'string' && body.reply.trim()) {
+    if (res.ok && body.ok && body.status === 'replied' && typeof body.reply === 'string' && body.reply.trim()) {
       reply = body.reply
       trace = body.trace
       hopAfterTurn = true
+    } else if (res.ok && body.ok && body.status === 'quota-exceeded') {
+      // 额度用尽不是成功答复：单独作为提示呈现，不跳、不当作正常回答（D-272）。
+      error = (typeof body.reply === 'string' && body.reply.trim()) || explain('QUOTA_EXCEEDED')
     } else error = explain(body.code, body.error || '没有收到有效回复，请核对后再试。')
   } catch {
     error = '连接中断，无法确认本机执行结果。请核对后再试。'

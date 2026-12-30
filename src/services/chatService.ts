@@ -442,8 +442,25 @@ export class ChatService {
     // The other backends have no shard report and no range pushdown. They
     // return everything and the caller's own window filter does the rest,
     // which is why a sync over them reports `coverage: 'unverified'`.
-    const messages = await this.getMessages(target, limit, offset)
-    return { messages }
+    //
+    // Query failures are still reported as `failure`: otherwise a broken
+    // legacy backend would look like an empty, successful read to callers
+    // (`new-messages`, `messages --json`) that rely on this detailed API.
+    let result: { success: boolean; messages?: Message[]; error?: string }
+    if (this.activeVersion === '4.x') {
+      result = this.useRawSqlite4x
+        ? await sqlcipherCore.getMessages(target, limit, offset)
+        : await wcdbCore.getMessages(target, limit, offset)
+    } else if (this.activeVersion === '3.x') {
+      result = await sqlcipherCore.getMessages(target, limit, offset)
+    } else {
+      return { messages: [] }
+    }
+    if (!result.success || !result.messages) {
+      const failure = classifyReadError(result.error ?? 'read failed')
+      return { messages: [], failure: target === talker ? failure : scrubHiddenFailure(failure, talker) }
+    }
+    return { messages: result.messages }
   }
 
   async getMessagesInRange(
@@ -588,30 +605,54 @@ export class ChatService {
     }
   }
 
-  async listContacts(keyword?: string, limit = 200): Promise<Contact[]> {
+  /**
+   * 与 `listContacts` 相同，但**把失败原因带出来**：连接失败 / 查询失败 / 确实没有匹配。
+   *
+   * `listContacts` 在连不上或查询报错时返回 `[]`，调用方分不清「读取没成功」和「没有联系人」。
+   * 这里复用 `listSessionsDetailed` 的详细结果模式；旧数组接口保持原样，内部调用本方法。
+   * 可见性过滤在读取侧完成：被隐藏的联系人与不存在的联系人返回同样的空成功，不附带提示。
+   */
+  async listContactsDetailed(keyword?: string, limit = 200): Promise<{
+    contacts: Contact[]
+    failure?: ReadFailure
+  }> {
     const conn = await this.connect()
-    if (!conn.success) return []
+    if (!conn.success) return { contacts: [], failure: connectFailure(conn.error) }
 
     let contacts: Contact[] = []
-
-    if (this.ntCore) {
-      const result = await this.ntCore.getContacts(keyword, limit)
-      if (!result.success || !result.contacts) return []
-      contacts = result.contacts
-    } else if (this.activeVersion === '4.x') {
-      if (this.useRawSqlite4x) {
-        const result = await sqlcipherCore.getContacts()
-        if (!result.success || !result.contacts) return []
+    try {
+      if (this.ntCore) {
+        const result = await this.ntCore.getContacts(keyword, limit)
+        if (!result.success || !result.contacts) {
+          return { contacts: [], failure: classifyReadError(result.error ?? 'contact read failed') }
+        }
         contacts = result.contacts
-      } else {
-        const result = await wcdbCore.getContactsCompact()
-        if (!result.success || !result.contacts) return []
+      } else if (this.activeVersion === '4.x') {
+        if (this.useRawSqlite4x) {
+          const result = await sqlcipherCore.getContacts()
+          if (!result.success || !result.contacts) {
+            return { contacts: [], failure: classifyReadError(result.error ?? 'contact read failed') }
+          }
+          contacts = result.contacts
+        } else {
+          const result = await wcdbCore.getContactsCompact()
+          if (!result.success || !result.contacts) {
+            return { contacts: [], failure: classifyReadError(result.error ?? 'contact read failed') }
+          }
+          contacts = result.contacts
+        }
+      } else if (this.activeVersion === '3.x') {
+        const result = await sqlcipherCore.getContacts()
+        if (!result.success || !result.contacts) {
+          return { contacts: [], failure: classifyReadError(result.error ?? 'contact read failed') }
+        }
         contacts = result.contacts
       }
-    } else if (this.activeVersion === '3.x') {
-      const result = await sqlcipherCore.getContacts()
-      if (!result.success || !result.contacts) return []
-      contacts = result.contacts
+    } catch (error) {
+      return {
+        contacts: [],
+        failure: classifyReadError(error instanceof Error ? error.message : String(error)),
+      }
     }
 
     contacts = filterVisible(contacts, c => c.username)
@@ -625,7 +666,12 @@ export class ChatService {
       )
     }
 
-    return contacts.slice(0, limit)
+    return { contacts: contacts.slice(0, limit) }
+  }
+
+  async listContacts(keyword?: string, limit = 200): Promise<Contact[]> {
+    const detailed = await this.listContactsDetailed(keyword, limit)
+    return detailed.contacts
   }
 
   disconnect(): void {

@@ -27,7 +27,7 @@ import {
 } from '../../mcp-server/httpConfig.js'
 import { redactWxidStrings } from '../../mcp-server/redact.js'
 import { chatService } from './chatService.js'
-import { collectNewMessages, contactLabel, type NewMessagesCursor } from './newMessagesService.js'
+import { collectNewMessages, contactLabel, NewMessagesError, type NewMessagesCursor } from './newMessagesService.js'
 import { createWeFlowEnvelope } from './messageContract.js'
 import { runPythonJson } from './pythonBridge.js'
 import { DateRangeError, parseLocalDateOrIso, resolveSince } from '../utils/dateRange.js'
@@ -59,7 +59,10 @@ export interface RunningApiServer {
 }
 
 export interface ApiDeps {
-  svc?: Pick<typeof chatService, 'listSessions' | 'getMessagesInRange'>
+  svc?: Pick<typeof chatService, 'listSessions' | 'getMessagesInRange'> & {
+    listSessionsDetailed?: typeof chatService.listSessionsDetailed
+    getMessagesInRangeDetailed?: typeof chatService.getMessagesInRangeDetailed
+  }
   runPython?: typeof runPythonJson
   resolveTalker?: (contact: string) => Promise<string>
   log?: (line: string) => void
@@ -145,7 +148,18 @@ export async function startApiServer(opts: ApiOptions, deps: ApiDeps = {}): Prom
   const handleSessions = async (res: ServerResponse, url: URL): Promise<void> => {
     const limit = intParam(url.searchParams.get('limit'), 30, 1, 200, 'limit')
     const keyword = String(url.searchParams.get('keyword') || '').slice(0, 100)
-    const sessions = await svc.listSessions(keyword || undefined, limit)
+    let sessions: any[]
+    if (typeof (svc as any).listSessionsDetailed === 'function') {
+      const detailed = await (svc as any).listSessionsDetailed(keyword || undefined, limit)
+      if (detailed?.failure) {
+        log(`[api] sessions 读取失败: ${shortError(detailed.failure.message || 'read failed')}`)
+        sendJson(res, 502, { success: false, code: 'READ_FAILED', error: '会话读取失败（详情见 weflow-cli serve 的本机日志）' })
+        return
+      }
+      sessions = Array.isArray(detailed?.sessions) ? detailed.sessions : []
+    } else {
+      sessions = await svc.listSessions(keyword || undefined, limit)
+    }
     const out = sessions.slice(0, limit).map(s => ({
       name: contactLabel(s.displayName, s.username),
       summary: String(s.summary || '').replace(/\n/g, ' ').slice(0, 120),
@@ -176,7 +190,18 @@ export async function startApiServer(opts: ApiOptions, deps: ApiDeps = {}): Prom
     } catch {
       throw new ApiInputError('contact', '未找到对应会话（请用会话名或会话 ID）', 404, 'TALKER_NOT_FOUND')
     }
-    const messages = await svc.getMessagesInRange(talker, limit, from, to)
+    let messages: any[]
+    if (typeof (svc as any).getMessagesInRangeDetailed === 'function') {
+      const detailed = await (svc as any).getMessagesInRangeDetailed(talker, limit, from, to)
+      if (detailed?.failure) {
+        log(`[api] messages 读取失败: ${shortError(detailed.failure.message || 'read failed')}`)
+        sendJson(res, 502, { success: false, code: 'READ_FAILED', error: '消息读取失败（详情见 weflow-cli serve 的本机日志）' })
+        return
+      }
+      messages = Array.isArray(detailed?.messages) ? detailed.messages : []
+    } else {
+      messages = await svc.getMessagesInRange(talker, limit, from, to)
+    }
     const envelope = createWeFlowEnvelope(messages, new Date().toISOString(), {
       requestedFrom: from,
       requestedTo: to,
@@ -210,7 +235,13 @@ export async function startApiServer(opts: ApiOptions, deps: ApiDeps = {}): Prom
       sendJson(res, 502, { success: false, code: 'SEARCH_FAILED', error: '搜索失败（详情见 weflow-cli serve 的本机日志）' })
       return
     }
-    sendJson(res, 200, r.data || { success: false, code: 'SEARCH_FAILED', error: '搜索没有返回结果' })
+    // B4：ok 只说明进程退出 0；空载荷或脚本自带 success:false 不能当成功 200。
+    if (!r.data || typeof r.data !== 'object' || Array.isArray(r.data) || (r.data as any).success === false) {
+      log('[api] search 失败: 搜索脚本返回空载荷或 success=false')
+      sendJson(res, 502, { success: false, code: 'SEARCH_FAILED', error: '搜索失败（详情见 weflow-cli serve 的本机日志）' })
+      return
+    }
+    sendJson(res, 200, r.data)
   }
 
   const handleEvents = async (req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> => {
@@ -268,7 +299,12 @@ export async function startApiServer(opts: ApiOptions, deps: ApiDeps = {}): Prom
           write(`event: message\ndata: ${JSON.stringify(item)}\n\n`)
         }
       } catch (error) {
-        write(`event: error\ndata: ${JSON.stringify({ success: false, code: 'EVENT_POLL_FAILED', error: shortError(error) })}\n\n`)
+        // B4：轮询失败走既有 error 事件；本轮结果未返回，cursor 不前进；不把原始异常/路径推给客户端。
+        log(`[api] events 轮询失败: ${shortError(error)}`)
+        const safeMessage = error instanceof NewMessagesError
+          ? String(error.failure?.message || error.message || '新消息轮询失败')
+          : '新消息轮询失败'
+        write(`event: error\ndata: ${JSON.stringify({ success: false, code: 'EVENT_POLL_FAILED', error: safeMessage })}\n\n`)
       } finally {
         polling = false
       }

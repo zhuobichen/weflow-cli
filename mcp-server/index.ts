@@ -49,7 +49,7 @@ import {
 } from './resources.js'
 import { getStaticPrompt, listStaticPrompts } from './prompts.js'
 import { redactWxidStrings, sanitizeStorageOverview } from './redact.js'
-import { collectNewMessages } from '../src/services/newMessagesService.js'
+import { collectNewMessages, normalizeNewMessagesBoundary } from '../src/services/newMessagesService.js'
 import { resolveSince } from '../src/utils/dateRange.js'
 
 // ---- 微信公众号文章抓取 ----
@@ -149,6 +149,7 @@ async function exportMessagesForMcp(args: Record<string, any>): Promise<string> 
     messages = Array.isArray(detailed?.messages) ? detailed.messages : []
     meta = buildReadMeta({
       shards: detailed?.shards,
+      failure: Boolean(detailed?.failure),
       truncatedEarly: detailed?.truncatedEarly === true,
     })
     if (detailed?.failure) {
@@ -621,9 +622,9 @@ export function buildServer(): Server {
               ? Number(cursor.since)
               : (resolveSince(args.since ?? '1h') ?? resolveSince('1h')!)
             const limit = intOption(args, 'limit', 50, 1, 500)
-            const boundary = Array.isArray(cursor?.boundary)
-              ? cursor.boundary.map(String).slice(0, 500)
-              : []
+            // B3：不静默截断边界（旧实现 .slice(0,500) 会丢同一秒后续已交付 identity，
+            // 造成重复投递/原地打转）。规范化去重后保留全部；超过安全上限显式失败。
+            const boundary = normalizeNewMessagesBoundary(cursor?.boundary)
             const r = await collectNewMessages({ since, talker: talker || undefined, limit, boundary })
             return { content: [{ type: 'text', text: JSON.stringify(redactWxidStrings(r), null, 2) }] }
           } catch (error) {

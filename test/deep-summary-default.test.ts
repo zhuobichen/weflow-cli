@@ -22,6 +22,7 @@ import { join } from 'node:path'
 const CLASSIFY = readFileSync(join(process.cwd(), 'scripts', 'classify_daily.py'), 'utf8')
 const PIPELINE = readFileSync(join(process.cwd(), 'scripts', 'pipeline.py'), 'utf8')
 const CLI = readFileSync(join(process.cwd(), 'bin', 'weflow-cli.ts'), 'utf8')
+const PLAN = readFileSync(join(process.cwd(), 'bin', 'pipelinePlan.ts'), 'utf8')
 
 test('classify_daily：深度解析由 --deep 把关，默认不做', () => {
   assert.match(CLASSIFY, /'--deep',\s*action='store_true'/, '要有 --deep 开关')
@@ -40,8 +41,12 @@ test('pipeline：--deep 只在显式给出时才转发给 classify_daily', () =>
     '只在 args.deep 为真时转发，不能无条件加')
 })
 
-test('CLI：daily 有 --deep，并只透传一次', () => {
-  assert.match(CLI, /\.option\('--deep',/, 'daily 要有 --deep')
-  assert.equal((CLI.match(/args\.push\('--deep'\)/g) || []).length, 1,
+test('CLI：pipeline 有 --deep，并只透传一次', () => {
+  assert.match(CLI, /\.option\('--deep',/, 'pipeline 要有 --deep')
+  // A4：预览与实际执行共享同一份计划后，--deep 的透传只留在计划里；CLI 只传开关。
+  assert.match(CLI, /deep: opts\.deep/, 'CLI 要把 --deep 交给共享计划')
+  assert.equal((PLAN.match(/args\.push\('--deep'\)/g) || []).length, 1,
     '--deep 应当只有一处透传（重复 push 会让参数出现两次）')
+  assert.equal((CLI.match(/args\.push\('--deep'\)/g) || []).length, 0,
+    'CLI 不再自己拼 --deep，避免与计划重复')
 })

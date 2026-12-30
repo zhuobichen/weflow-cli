@@ -21,6 +21,12 @@ read-only JSON endpoints plus an SSE stream of new messages.
   paste the URL into logs or screenshots. Tokens are never returned in responses.
 - **No local paths, keys, or config contents** are returned; errors are short (`code` + message), while detailed
   script/exception output goes only to the local server log.
+- **Read failures are not empty success**: `/sessions` and `/messages` use the detailed read path; a real read
+  failure returns `502` with `{success:false, code:"READ_FAILED", error}` instead of an empty list/envelope.
+  `/search` returns `200` only for a non-empty successful payload; a failed script, empty payload, or
+  `success:false` payload returns `502` with `code:"SEARCH_FAILED"`. Invalid parameters stay `400`.
+  An SSE poll failure emits the existing `event: error` (`code:"EVENT_POLL_FAILED"`, safe short message),
+  never a blank/fake message frame; the server-side cursor is not advanced by the failed round.
 - **Redaction is token-level**: whole wxid-like values/strings are replaced with `[redacted]`. Message bodies in
   `/api/v1/messages` are the stored/parsed content (the export contract); the `new-messages` / SSE item shape
   additionally strips group sender prefixes and embedded wxid tokens. `/sessions` summaries are raw stored summaries.
@@ -45,10 +51,10 @@ All routes require `Authorization: Bearer <token>` (SSE also accepts `?token=`).
 | Route | Query | Returns |
 | --- | --- | --- |
 | `GET /api/v1/health` | — | `{ success, service: "weflow-cli-api", version, routes }` |
-| `GET /api/v1/sessions` | `limit` (1–200, default 30), `keyword` | `{ success, sessions: [{ name, summary, lastTimestamp, unreadCount, type }], count, truncated }` |
-| `GET /api/v1/messages` | `contact` (required), `limit` (1–1000, default 50), `from`, `to` | `weflow-message/v1` envelope (`createWeFlowEnvelope`): `{ schema/contract, generatedAt, coverage, messages }`, with wxid-like strings redacted |
+| `GET /api/v1/sessions` | `limit` (1–200, default 30), `keyword` | `{ success, sessions: [{ name, summary, lastTimestamp, unreadCount, type }], count, truncated }`; read failure `502 { success:false, code:"READ_FAILED", error }` |
+| `GET /api/v1/messages` | `contact` (required), `limit` (1–1000, default 50), `from`, `to` | `weflow-message/v1` envelope (`createWeFlowEnvelope`): `{ schema/contract, generatedAt, coverage, messages }`, with wxid-like strings redacted; read failure `502 { success:false, code:"READ_FAILED", error }` |
 | `GET /api/v1/search` | `query` (required), `limit` (1–50, default 20), `since`, `until`, `scope` (`all\|chatroom\|private\|official`), `all=1`, `with_text=1` | The `search_messages.py --json` payload (`hits`, `coverage`, …) with wxid-like strings redacted |
-| `GET /api/v1/events` | `since` (`1h` / `24h` / `7d` / `YYYY-MM-DD`, default `1h`), `contact` | `text/event-stream`: first `event: ready`, then `event: message` per new message (same item shape as `weflow-cli new-messages --json`), `: ping` heartbeats, `event: error` on a failed poll |
+| `GET /api/v1/events` | `since` (`1h` / `24h` / `7d` / `YYYY-MM-DD`, default `1h`), `contact` | `text/event-stream`: first `event: ready`, then `event: message` per new message (same item shape as `weflow-cli new-messages --json`), `: ping` heartbeats, `event: error` (`EVENT_POLL_FAILED`, safe short message; no cursor advance) on a failed poll |
 
 `contact` accepts an exact session ID (`wxid_…`, `…@chatroom`, `…@openim`) or a unique session
 display name. Dates are `YYYY-MM-DD` (local day; `to` includes the whole day) or epoch seconds.

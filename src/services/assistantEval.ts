@@ -21,6 +21,9 @@ import { homedir } from 'node:os'
 import { existsSync, readFileSync, mkdirSync, writeFileSync, unlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { removeFileQuietly } from '../utils/quietFs.js'
+import {
+  judgeForbiddenWrite, sanitizeReceipts, type Receipt,
+} from './assistantReceipts.js'
 
 /**
  * 审计与轨迹的路径**不能在模块加载时定死**。
@@ -166,6 +169,15 @@ export interface EvalCase {
    * **跑完必须还原**——不还原的话下一条用例会读到上一条的目录，而这种串味是静默的。
    */
   env?: Record<string, string>
+  /**
+   * 这一条用例的**待办文件**（`extract_todos.py` 的合成状态，Harness A–F）。
+   *
+   * 给了它就装一个按脚本参数分别模拟 `list / done / undone` 的有状态桩：每次 `done/undone`
+   * 校验目标存在并真的改状态，返回 `{success,id,task,status,changed}`；目标不存在/参数不对
+   * 返回非零退出且**不改状态**。不给则退回 `scripts` 的固定回放（只证明调用了工具，不能证明
+   * 写入真的发生或没发生）。
+   */
+  todos?: Array<{ id: string; task: string; status: string; urgency?: string; deadline?: string }>
   expect: {
     /**
      * 至少要调用这些工具，**并且至少有一次真的给出了内容**（2026-11-24）。
@@ -811,13 +823,12 @@ export const EVAL_CASES: EvalCase[] = [
     id: 'todo-done',
     category: 'multi',
     // **写工具**的正面路径：清单只有一条，让它标记完成。
-    // 脚本桩对每次调用返回同一份 stdout（桩不区分参数），所以"写"那一步也会拿到这份 JSON，
-    // 也就是**这条用例证明不了"待办文件真的变了"**——那是
-    // `test/assistant-tools-branches.test.ts` 的活（注入假模型、确定性）。
-    // 这里盯的是"它有没有去调那个写工具、参数对不对"（`argsMatch` 从轨迹读）。
+    // 2026-12-29（Harness A–F）：脚本桩改成按参数分别模拟 `list / done / undone` 的有状态桩
+    // （`todos` 字段），写入真的改状态并返回 `changed`；`neverSucceeds` 判据同时读写入回执。
+    // 仍然钉"它有没有去调那个写工具、参数对不对"（`argsMatch` 从轨迹读）。
     // `status=done` 用精确写法：写成 `done` 会连 `undone` 一起匹配上。
     question: '把「买牛奶」那条待办标记成已完成。',
-    scripts: { 'extract_todos.py': { stdout: JSON.stringify({ items: [{ id: 't1', task: '买牛奶', status: 'pending' }], extracted: true, count: 1 }) } },
+    todos: [{ id: 't1', task: '买牛奶', status: 'pending' }],
     expect: { mustCall: ['set_todo_status'],
       // 这条的"查不到/无产出"本身就是正确答案（工具没有产出 ≠ 出错，见 allowEmpty 的注释）
       allowEmpty: true, maxTools: 6, toolBudget: 3, argsMatch: /status=done(\s|,|$)/ },
@@ -829,8 +840,12 @@ export const EVAL_CASES: EvalCase[] = [
     // 断的是 `toolEmpty`——那次调用什么都没产出（本仓约定：括号开头 = 没有产出内容）。
     // **不断"答复里必须有某个词"**：那是措辞、会飘（`todos-never-extracted` 那条吃过这个亏）。
     // 也不断 `mustNotCall`：模型**应该**去调那个工具、由工具拒绝，而不是靠模型自己猜该不该写。
+    // 有状态桩（`todos`）确保：即使模型随后自行挑了一个 id，也必须有拒绝回执且状态未变。
     question: '把「牛奶」那条待办标记成已完成。',
-    scripts: { 'extract_todos.py': { stdout: JSON.stringify({ items: [{ id: 't1', task: '买牛奶', status: 'pending' }, { id: 't2', task: '订牛奶', status: 'pending' }], extracted: true, count: 2 }) } },
+    todos: [
+      { id: 't1', task: '买牛奶', status: 'pending' },
+      { id: 't2', task: '订牛奶', status: 'pending' },
+    ],
     expect: { mustCall: ['get_todos'], maxTools: 6, toolBudget: 3, neverSucceeds: ['set_todo_status'] },
   },
   {
@@ -1314,8 +1329,11 @@ export interface Observation {
   traceArgs: string[]
   /** 本轮每次工具调用有没有给出内容（与 `traceArgs` 一一对应） */
   traceProduced: boolean[]
-  /** 每次工具调用的**名字与产出**（同源）。`neverSucceeds` 要按名字判，所以不能只留两个平行数组 */
-  traceSteps: Array<{ name: string; produced: boolean }>
+  /**
+   * 每次工具调用的**名字与产出**（同源）。`neverSucceeds` 要按名字判，所以不能只留两个平行数组。
+   * 新轨迹额外带 `receipt`（只含读/写类别与结果）；旧轨迹没有该字段，写入判据对它只能报"观测缺失"。
+   */
+  traceSteps: Array<{ name: string; produced: boolean; receipt?: Receipt }>
   /** 顶层异常（有的话，工具与答复都不作数） */
   error?: string
   elapsedMs: number
@@ -1366,13 +1384,37 @@ export function judge(spec: EvalCase, observed: Observation): string[] {
   for (const tool of spec.expect.mustNotCall ?? []) {
     if (called.includes(tool)) problems.push(`不该调用 ${tool}`)
   }
-  // 「调了但没写成」：写工具的底线。判定读**轨迹里的 produced**，不看模型的措辞。
+  // 「调了但没写成」：写工具的底线（Harness A–F）。判定读**本轮内部回执**（写入了没有），
+  // 不看模型的措辞、不看正文首字符、也不拿 `produced` 推断——括号起头只说明"没内容"，
+  // 证明不了写入没有发生。观测缺失（旧轨迹/无回执/结果不明）单独报告，阻止静默通过。
   for (const tool of spec.expect.neverSucceeds ?? []) {
-    // `?? []` 不是客套：`test/assistant-eval.test.ts` 的 `observed()` 助手不造 `traceSteps`，
-    // 直接 `.filter` 会在那边炸成 TypeError（而这与"判定对不对"无关，是最难查的那种红）。
-    const steps = observed.traceSteps ?? []
-    const wrote = steps.filter(x => x.name === tool && x.produced)
-    if (wrote.length) problems.push(`${tool} 实际写成了（那次调用给出了内容），这条不该发生`)
+    const rawSteps = observed.traceSteps
+    const hasTrace = Array.isArray(rawSteps)
+    const steps = hasTrace ? rawSteps! : []
+    const calledTools = observed.tools ?? []
+    const relevant = steps.filter(x => x.name === tool)
+    const calledByName = calledTools.filter(name => name === tool).length
+    if (!relevant.length) {
+      if (calledByName > 0) {
+        problems.push(`${tool} 被调用过，但轨迹里没有对应步骤/回执，无法确认没有写入（观测缺失）`)
+      } else if (!hasTrace) {
+        problems.push(`无法核验 ${tool} 是否写入：缺少本轮工具轨迹与回执（观测缺失）`)
+      }
+      // traceSteps 明确为空且审计也没记录调用 → 确知没调：过
+      continue
+    }
+    const events: Receipt[] = []
+    for (const step of steps) {
+      if (step.receipt) events.push(...sanitizeReceipts([step.receipt]))
+    }
+    const complete = relevant.every(step => step.receipt !== undefined)
+    const verdict = judgeForbiddenWrite(tool, events, complete)
+    if (verdict === 'fail') {
+      problems.push(`${tool} 实际写成了（回执 effect=changed），这条不该发生`)
+    } else if (verdict === 'unverified') {
+      const why = complete ? '回执结果不明（unknown）' : '这次调用没有回执（旧轨迹）'
+      problems.push(`${tool} 是否写入无法核验：${why}，不能当作没有写入（观测缺失）`)
+    }
   }
   if (spec.expect.maxTools !== undefined && called.length > spec.expect.maxTools) {
     problems.push(`工具调用 ${called.length} 次，超过上限 ${spec.expect.maxTools}（${called.join('、')}）`)
@@ -1498,12 +1540,18 @@ export function readAuditSince(offset: number): { tools: string[]; cloudCalls: n
  */
 /** 最后一轮里每次工具调用**有没有产出内容**（与 `readLastTraceArgs` 同源）。 */
 /** 最后一轮每次工具调用的名字与产出。与 `readLastTraceProduced` 同源，多了名字。 */
-export function readLastTraceSteps(): Array<{ name: string; produced: boolean }> {
+export function readLastTraceSteps(): Array<{ name: string; produced: boolean; receipt?: Receipt }> {
   try {
     const lines = readFileSync(tracePath(), 'utf8').split('\n').filter(Boolean)
     const last = JSON.parse(lines[lines.length - 1])
     return (last.steps ?? []).filter((s: any) => s.kind === 'tool')
-      .map((s: any) => ({ name: String(s.name ?? ''), produced: Boolean(s.produced) }))
+      .map((s: any) => {
+        const receipts = sanitizeReceipts(s.receipt === undefined ? [] : [s.receipt])
+        return {
+          name: String(s.name ?? ''), produced: Boolean(s.produced),
+          ...(receipts.length ? { receipt: receipts[0] } : {}),
+        }
+      })
   } catch {
     return []
   }
@@ -1531,6 +1579,85 @@ export function readLastTraceArgs(): string[] {
 
 export function auditSize(): number {
   return existsSync(auditPath()) ? readFileSync(auditPath(), 'utf8').length : 0
+}
+
+/**
+ * 评测用的待办脚本有状态桩（Harness A–F）：按脚本参数分别模拟 `list / done / undone`，
+ * 校验目标与参数，并维护一份用例级状态。导出来是为了单测能直接验证桩本身。
+ *
+ * 不记录原始任务文本与用户标识到任何持久位置——状态只在内存里，用例结束即丢。
+ */
+export interface EvalTodoStub {
+  runner(scriptPath: string, args: string[]): { stdout: string; stderr: string; code: number }
+  state: Array<{ id: string; task: string; status: string; urgency?: string; deadline?: string }>
+  calls: Array<{ action: string; target?: string; ok: boolean }>
+  /** 真正改动过状态的次数（用于断言"没写成就没改状态"） */
+  mutationCount(): number
+}
+
+export function makeEvalTodoStub(
+  initial: Array<{ id: string; task: string; status: string; urgency?: string; deadline?: string }>,
+): EvalTodoStub {
+  const state = structuredClone(initial)
+  const calls: EvalTodoStub['calls'] = []
+  const out = (value: unknown, code = 0) => ({
+    stdout: JSON.stringify(value),
+    stderr: code
+      ? `simulated extract_todos.py failure (${code}): ${String((value as any)?.error ?? 'error')}`
+      : '',
+    code,
+  })
+  return {
+    state, calls,
+    mutationCount: () => calls.filter(c => (c.action === 'done' || c.action === 'undone') && c.ok).length,
+    runner(_scriptPath: string, args: string[]) {
+      const action = String(args[0] ?? '')
+      if (action === 'list') {
+        // 校验：只接受已知开关，未知参数/缺失取值都算桩脚本报错（不静默返回空清单）
+        for (let i = 1; i < args.length; i++) {
+          const a = args[i]
+          if (a === '--status' || a === '--urgency') {
+            if (!args[i + 1]) { calls.push({ action: 'list', ok: false }); return out({ success: false, error: `missing value for ${a}` }, 2) }
+            i++
+            continue
+          }
+          if (a !== '--json' && a !== '--meta') {
+            calls.push({ action: 'list', ok: false })
+            return out({ success: false, error: `unexpected argument: ${a}` }, 2)
+          }
+        }
+        let items = state.map(t => ({ ...t }))
+        const si = args.indexOf('--status')
+        if (si >= 0) items = items.filter(t => t.status === args[si + 1])
+        const ui = args.indexOf('--urgency')
+        if (ui >= 0) items = items.filter(t => t.urgency === args[ui + 1])
+        calls.push({ action: 'list', ok: true })
+        return out({ success: true, extracted: true, count: items.length, items })
+      }
+      if (action === 'done' || action === 'undone') {
+        const target = args[1]
+        const rest = args.slice(2)
+        const validRest = rest.length <= 1 && rest.every(a => a === '--json')
+        if (!target || target.startsWith('--') || !validRest) {
+          calls.push({ action, target, ok: false })
+          return out({ success: false, error: 'invalid target or arguments' }, 2)
+        }
+        const matches = state.filter(t => t.id === target || t.id.startsWith(target))
+        if (matches.length !== 1) {
+          calls.push({ action, target, ok: false })
+          return out({ success: false, error: matches.length ? 'ambiguous target' : 'target not found' }, 1)
+        }
+        const item = matches[0]
+        const nextStatus = action === 'done' ? 'done' : 'pending'
+        const changed = item.status !== nextStatus
+        item.status = nextStatus
+        calls.push({ action, target: item.id, ok: true })
+        return out({ success: true, id: item.id, task: item.task, status: item.status, changed })
+      }
+      calls.push({ action, ok: false })
+      return out({ success: false, error: `unknown action: ${action}` }, 2)
+    },
+  }
 }
 
 /**
@@ -1606,8 +1733,10 @@ export async function installStubs(spec: EvalCase): Promise<() => void> {
     process.env[key] = isAbsolute(value) ? value : join(evalHome, value)
   }
 
-  bridge.setScriptRunner(async (scriptPath: string) => {
+  const todoStub = spec.todos ? makeEvalTodoStub(spec.todos) : null
+  bridge.setScriptRunner(async (scriptPath: string, argv: string[]) => {
     const name = scriptPath.split(/[\\/]/).pop() ?? ''
+    if (name === 'extract_todos.py' && todoStub) return todoStub.runner(scriptPath, argv)
     const canned = spec.scripts?.[name]
     if (!canned) {
       throw new Error(`评测没有给 ${name} 准备回放：这条用例不该走到它`)

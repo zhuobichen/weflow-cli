@@ -15,6 +15,7 @@ import { join } from 'node:path'
 
 const PIPELINE = readFileSync(join(process.cwd(), 'scripts', 'pipeline.py'), 'utf8')
 const CLI = readFileSync(join(process.cwd(), 'bin', 'weflow-cli.ts'), 'utf8')
+const PLAN = readFileSync(join(process.cwd(), 'bin', 'pipelinePlan.ts'), 'utf8')
 
 test('pipeline：写 Vault 的两个开关是 opt-in，默认不做', () => {
   assert.match(PIPELINE, /add_argument\('--with-vault'/, '要有 --with-vault')
@@ -34,10 +35,15 @@ test('CLI：同名透传，且内部那两处调用不再传已经不存在的�
   assert.match(CLI, /\.option\('--with-wiki'/, 'CLI 要有 --with-wiki')
   assert.doesNotMatch(CLI, /\.option\('--skip-vault'/, '不该再暴露 skip 版本')
   assert.doesNotMatch(CLI, /\.option\('--skip-wiki'/, '同理')
-  assert.match(CLI, /if \(opts\.withVault\) args\.push\('--with-vault'\)/, '要透传')
-  assert.match(CLI, /if \(opts\.withWiki\) args\.push\('--with-wiki'\)/, '要透传')
+  // A4：预览与实际执行共享同一份计划后，透传只在计划里；CLI 把开关原样交给计划。
+  assert.match(CLI, /withVault: opts\.withVault/, 'CLI 要把 --with-vault 交给共享计划')
+  assert.match(CLI, /withWiki: opts\.withWiki/, 'CLI 要把 --with-wiki 交给共享计划')
+  assert.match(PLAN, /if \(vaultSyncEnabled\) args\.push\('--with-vault'\)/, '要透传')
+  assert.match(PLAN, /if \(wikiEnabled\) args\.push\('--with-wiki'\)/, '要透传')
   // 内部那两处（助理那条、日报那条）原本传 `--skip-wiki`；那个开关现在不存在了，
   // 再传 pipeline 会直接以"unrecognized arguments"退出 —— 比"多写一次 vault"更糟。
   assert.doesNotMatch(CLI, /'--skip-wiki'/, '内部调用里不许再出现它')
   assert.doesNotMatch(CLI, /'--skip-vault'/, '同理')
+  assert.doesNotMatch(PLAN, /'--skip-wiki'/, '共享计划里也不许再出现它')
+  assert.doesNotMatch(PLAN, /'--skip-vault'/, '同理')
 })

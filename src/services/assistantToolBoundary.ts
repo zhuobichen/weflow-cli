@@ -13,7 +13,7 @@
 import { existsSync, readdirSync, readFileSync } from 'fs'
 import { join } from 'path'
 import { chatService } from './chatService.js'
-import { buildReadMeta, type ReadMeta } from './readCoverage.js'
+import { buildReadMeta, paginationCompleteness, type ReadMeta } from './readCoverage.js'
 import type { ReadFailure } from './readFailure.js'
 import type { Message } from '../types.js'
 import type { SearchMessagesCoverage } from '../types/pythonOutputs.js'
@@ -119,8 +119,26 @@ export function renderMessageReadNote(meta: ReadMeta | undefined, opts: { empty:
   const opened = Number(shards?.opened) || 0
   const failed = Number(shards?.failed) || 0
   const warnings = (meta?.warnings ?? []).map(w => READ_WARNING_LABELS[w] || w).filter(Boolean)
+  const page = paginationCompleteness(meta)
+  const paginationNote = (() => {
+    if (page === 'limited') {
+      const pagination = meta?.pagination
+      const returned = Number(pagination?.returned)
+      const limit = Number(pagination?.limit)
+      const shown = Number.isFinite(returned) && returned > 0
+        ? `只读了前 ${returned} 条`
+        : (Number.isFinite(limit) && limit > 0 ? `最多只读 ${limit} 条` : '只读到本次上限')
+      return `（本次读取达到条数上限：${shown}，可能还有更多，不能据此断言全部或不存在）`
+    }
+    // 分片可读 ≠ 整段读完：拿不到分页信息时，有消息也不宣称"已全部读完"。
+    if (page === 'unknown' && coverage === 'complete' && !opts.empty) {
+      return '（没有拿到分页信息，无法确认这段消息是否已全部读完：以上只描述已读消息，不能据此断言全部或不存在）'
+    }
+    return ''
+  })()
   if (coverage === 'complete') {
-    if (!opts.empty) return ''
+    if (!opts.empty) return paginationNote
+    if (page === 'limited') return paginationNote
     return `（本次读取覆盖完整：分片 ${opened}/${scanned} 可读，请求范围内确实没有这些消息）`
   }
   const label = coverage === 'partial' ? '覆盖不完整' : '覆盖未确认'
@@ -129,9 +147,11 @@ export function renderMessageReadNote(meta: ReadMeta | undefined, opts: { empty:
     : '未取得分片覆盖报告'
   const why = warnings.length ? `（${warnings.join('、')}）` : ''
   if (opts.empty) {
-    return `（${label}：${scope}${why}；本次没有找到不代表不存在——未读部分可能还有这些消息，下一步：weflow-cli check --deep --json）`
+    const base = `（${label}：${scope}${why}；本次没有找到不代表不存在——未读部分可能还有这些消息，下一步：weflow-cli check --deep --json）`
+    return [base, paginationNote].filter(Boolean).join(' ')
   }
-  return `（${label}：${scope}${why}；以上只来自可读部分，未读分片可能还有消息，不能据此断言全部或不存在）`
+  const base = `（${label}：${scope}${why}；以上只来自可读部分，未读分片可能还有消息，不能据此断言全部或不存在）`
+  return [base, paginationNote].filter(Boolean).join(' ')
 }
 
 interface ToolMessageRead {
@@ -157,7 +177,12 @@ async function readMessagesForTool(
       if (res && Array.isArray(res.messages)) {
         return {
           messages: res.messages,
-          meta: buildReadMeta({ shards: res.shards, truncatedEarly: res.truncatedEarly === true }),
+          meta: buildReadMeta({
+            shards: res.shards,
+            pagination: res.pagination,
+            failure: !!res.failure,
+            truncatedEarly: res.truncatedEarly === true,
+          }),
           failure: res.failure,
         }
       }
@@ -168,7 +193,15 @@ async function readMessagesForTool(
   const messages = windowed
     ? await chatService.getMessagesInRange(talker, limit, from, to)
     : await chatService.getMessages(talker, limit)
-  return { messages, meta: buildReadMeta({}) }
+  // 旧接口没有分页信息：达到 limit 可确定"可能还有"；范围读没达到 limit 时
+  // 结束原因未知（短页可能提前结束），留空让上层按 unknown 处理，不宣称读完。
+  const reachedLimit = limit > 0 && messages.length >= limit
+  const pagination = reachedLimit
+    ? { limit, offset: 0, returned: messages.length, mayHaveMore: true }
+    : windowed
+      ? undefined
+      : { limit, offset: 0, returned: messages.length, mayHaveMore: false }
+  return { messages, meta: buildReadMeta(pagination ? { pagination } : {}) }
 }
 
 /** 把附注接在正文后面；空附注不产生多余空行。 */
@@ -179,25 +212,50 @@ export function appendLine(text: string, note: string): string {
 /**
  * `get_messages` 的读取 + 零消息/失败文案一次算好：工具分支里只留调用点，
  * 不把 god-file 撑长。返回 `error` 表示直接作为工具结果返回；否则给出消息与覆盖附注。
+ * 同时给出调用级回执字段（`state` / `coverage` / `mayHaveMore` / `meta` / `failure`），
+ * 让工具分支不必解析正文就能知道命中、覆盖程度与是否可能还有更多。
  */
+export interface MessagesView {
+  error?: string
+  messages?: Message[]
+  coverageNote?: string
+  /** 本次读取结果：有行 / 零命中 / 读失败（供调用级回执使用） */
+  state: 'hit' | 'miss' | 'failed'
+  coverage: ReadMeta['coverage']
+  mayHaveMore?: boolean
+  meta: ReadMeta
+  failure?: ReadFailure
+}
+
 export async function readMessagesView(
   contact: string, talker: string, limit: number, windowed: boolean,
   from: number | undefined, to: number | undefined, windowLabel: string,
-): Promise<{ error?: string; messages?: Message[]; coverageNote?: string }> {
+): Promise<MessagesView> {
   const read = await readMessagesForTool(talker, limit, windowed, from, to)
   const coverageNote = renderMessageReadNote(read.meta, { empty: !read.messages.length })
+  const mayHaveMore = typeof read.meta.pagination?.mayHaveMore === 'boolean'
+    ? read.meta.pagination.mayHaveMore
+    : undefined
+  const receipt = {
+    coverage: read.meta.coverage,
+    ...(mayHaveMore !== undefined ? { mayHaveMore } : {}),
+    meta: read.meta,
+    ...(read.failure ? { failure: read.failure } : {}),
+  }
   if (read.failure && !read.messages.length) {
     return {
       error: `(读取失败：${read.failure.message} 下一步：${read.failure.next}；这次没有读到消息，不能当作「没有消息」)`,
+      state: 'failed',
+      ...receipt,
     }
   }
   if (!read.messages.length) {
     const base = windowed
       ? `(${windowLabel} 这段时间里没有「${contact}」的消息)`
       : `(没找到「${contact}」的消息)`
-    return { error: appendLine(base, coverageNote) }
+    return { error: appendLine(base, coverageNote), state: 'miss', ...receipt }
   }
-  return { messages: read.messages, coverageNote }
+  return { messages: read.messages, coverageNote, state: 'hit', ...receipt }
 }
 
 /**

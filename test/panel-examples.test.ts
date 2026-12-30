@@ -36,7 +36,7 @@ async function boot() {
   window.fetch = (async (url: any, init: any) => {
     if (String(url).includes('/api/ask')) {
       asked.push(String(JSON.parse(String(init?.body ?? '{}')).text ?? ''))
-      return { ok: true, status: 200, json: async () => ({ ok: true, status: 'replied', text: '嗯' }) }
+      return { ok: true, status: 200, json: async () => ({ ok: true, status: 'replied', reply: '嗯' }) }
     }
     if (String(url).includes('/api/memory')) {
       return { ok: true, status: 200, json: async () => ({ ok: true, bucket: 'b', facts: [], summary: '', workingTurns: 0, saveError: '' }) }

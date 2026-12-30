@@ -40,9 +40,14 @@ const BUILDER = join(ROOT, 'test', 'fixtures', 'ask_boundary', 'make_ask_nt.py')
 test('renderMessageReadNote：完整+零消息才允许说「确实没有」，缺报告时明确保留判断', () => {
   const complete = buildReadMeta({
     shards: { scanned: 2, opened: 2, failed: 0, items: [] },
+    pagination: { limit: 20, offset: 0, returned: 1, mayHaveMore: false },
   })
   assert.match(renderMessageReadNote(complete, { empty: true }), /覆盖完整：分片 2\/2 可读/)
-  assert.equal(renderMessageReadNote(complete, { empty: false }), '', '有消息且覆盖完整不制造噪声')
+  assert.equal(renderMessageReadNote(complete, { empty: false }), '',
+    '有消息、覆盖完整且分页明确读完不制造噪声')
+  // 分片可读不等于整段读完：没有分页信息时不能宣称全部读完
+  const unknownPage = buildReadMeta({ shards: { scanned: 2, opened: 2, failed: 0, items: [] } })
+  assert.match(renderMessageReadNote(unknownPage, { empty: false }), /没有拿到分页信息|无法确认/)
 
   const unverified = renderMessageReadNote(buildReadMeta({}), { empty: true })
   assert.match(unverified, /覆盖未确认/)

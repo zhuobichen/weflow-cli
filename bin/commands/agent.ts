@@ -79,9 +79,8 @@ export function registerAgentCommands(program: Command): void {
         process.exit(2)
       }
 
-      const printTrace = () => {
+      const printTrace = (trace = service.recentTrace(bucket)) => {
         if (!opts.trace) return
-        const trace = service.recentTrace(bucket)
         if (!trace) {
           process.stderr.write(chalk.gray('（没有轨迹：这一轮没走到模型）\n'))
           return
@@ -101,9 +100,13 @@ export function registerAgentCommands(program: Command): void {
 
       const askOnce = async (text: string) => {
         const started = Date.now()
+        const beforeTrace = service.recentTrace(bucket)
         const outcome = await service.ask(bucket, text, (line) => logs.push(line), scene ?? undefined)
         const elapsedMs = Date.now() - started
-        const trace = service.recentTrace(bucket)
+        // D（Harness A–F）：只取**本轮**产生的轨迹；额度/未运行/内置指令没有本轮轨迹，
+        // 不能把上一轮的旧记录塞进信封或 --trace。
+        const afterTrace = service.recentTrace(bucket)
+        const trace = afterTrace && afterTrace !== beforeTrace ? afterTrace : undefined
         const quota = service.quotaState()
         const envelope = buildAgentEnvelope(outcome, {
           bucket, bucketNote, scene, elapsedMs,
@@ -121,7 +124,7 @@ export function registerAgentCommands(program: Command): void {
         } else {
           console.log(describeAgentOutcome(outcome))
         }
-        printTrace()
+        printTrace(trace)
         return outcome
       }
 

@@ -40,6 +40,7 @@ import { configService } from '../services/configService.js'
 import { assistantScenes } from '../services/assistantScenes.js'
 import { askRemote, remoteReady, remoteSummary } from './remoteHarness.js'
 import { resolvePackageRoot } from '../utils/packageRoot.js'
+import { SAFE_TURN_FAILED } from '../services/assistantTurn.js'
 
 /** 8KB 够一句问题用；超了就是有人在灌东西 */
 const MAX_BODY_BYTES = 8 * 1024
@@ -447,7 +448,7 @@ export async function startPanelServer(options: PanelServerOptions): Promise<Pan
         }
         if (raced.kind === 'failed') {
           onLog?.(`  → 本机入口抛错: ${raced.message}`)
-          json(res, 500, { ok: false, code: 'TURN_FAILED' })
+          json(res, 500, { ok: false, code: 'TURN_FAILED', error: SAFE_TURN_FAILED })
           return
         }
         const outcome = raced.value
@@ -459,13 +460,27 @@ export async function startPanelServer(options: PanelServerOptions): Promise<Pan
           // **它出错不许把答复弄丢**：轨迹是附加物，答复才是这一轮的结果。所以这里 catch 住——
           // 顶多少一块"思考过程"，不能因为附加物把 200 变成 500（第一版没包，测试立刻抓到：
           // 桩服务没有 `recentTrace`，于是每条 ask 都成了 500）。
+          // D（Harness A–F）：只有 replied 且**本轮真的产生了轨迹**时才附；额度分支没有本轮轨迹，
+          // 不把上一轮的旧记录挂上来。真实服务用 `lastTurnTrace()`；桩服务退回 `recentTrace`。
           let trace = { lines: [] as string[], reasoning: '' }
-          try {
-            trace = describeForPanel(service.recentTrace(memoryBucket))
-          } catch { /* 附加物失败不影响答复 */ }
+          if (outcome.status === 'replied') {
+            try {
+              const turnTrace = typeof service.lastTurnTrace === 'function'
+                ? service.lastTurnTrace()
+                : service.recentTrace(memoryBucket)
+              if (turnTrace) trace = describeForPanel(turnTrace)
+            } catch { /* 附加物失败不影响答复 */ }
+          }
           json(res, 200, {
             ok: true, status: outcome.status, reply: outcome.text, memoryBucket, trace,
           })
+          return
+        }
+        if (outcome.status === 'error') {
+          // 模型错误/空答复/耗尽：统一走既有 500 + TURN_FAILED，但把**安全提示**交给页面，
+          // 否则面板 500 分支只剩一句泛泛的失败（Harness A–F）。message 已在服务层脱敏/固定文案。
+          onLog?.(`  → 本机入口本轮失败: ${outcome.message}`)
+          json(res, 500, { ok: false, code: 'TURN_FAILED', error: outcome.message })
           return
         }
         if (outcome.status === 'not-running') {
@@ -475,7 +490,7 @@ export async function startPanelServer(options: PanelServerOptions): Promise<Pan
         // `denied` / `ignored` 对本机入口不该出现（它不过白名单）。真出现就是接线错了，
         // 记在本机日志里，对客户端只说"这一轮没成"，**不回显内部细节**。
         onLog?.(`  → 本机入口异常结果: ${outcome.status}`)
-        json(res, 500, { ok: false, code: 'TURN_FAILED' })
+        json(res, 500, { ok: false, code: 'TURN_FAILED', error: SAFE_TURN_FAILED })
       } finally {
         inFlight = false
       }

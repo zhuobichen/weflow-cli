@@ -16,6 +16,107 @@ import { DateRangeError, parseLocalDateOrIso } from '../../src/utils/dateRange.j
 import { resolveTalker as resolveTalkerCore } from '../../src/utils/talkerUtils.js'
 import { parseCliInteger } from '../cliHelpers.js'
 
+export type SyncRunOutcomeKind = 'complete' | 'pending' | 'partial' | 'failed'
+
+export interface SyncRunOutcome {
+  kind: SyncRunOutcomeKind
+  mark: '✓' | '!' | '✗'
+  label: string
+  tone: 'green' | 'yellow' | 'red'
+  /** 人读标题（不含前导换行）。 */
+  line: string
+  /** 标题下方的唯一一条人读指引；机器输出不包含这些文案。 */
+  note?: string
+}
+
+export interface SyncRunOutcomeInput {
+  success?: boolean
+  code?: string
+  partial?: boolean
+  coverage?: string
+  cumulativeCoverage?: string | null
+  pendingCoverage?: { coverage?: string } | null
+  failure?: { message?: string; next?: string } | null
+  recordsReturned: number
+  recordsRead: number
+  recordsDeduplicated: number
+}
+
+/**
+ * 同步结果的人读标题与指引（纯函数，不读文件、不联网）。
+ *
+ * 标题、符号、颜色和明细必须来自同一份状态：
+ * - 读取失败：`✗`，不宣称完成，也不出现重放指引；
+ * - 本次 partial：`✗`，部分完成，明细提示未推进成功时间；
+ * - 本次已读完但累计有 pending 缺口：`!`（待确认）或 `✗`（累计 partial），
+ *   标题不再说“同步完成”，指引只指向 `sync status` 与既有重放口径；
+ * - 完整成功：`✓ 同步完成`。
+ */
+export function syncRunOutcome(result: SyncRunOutcomeInput): SyncRunOutcome {
+  const counts = `${result.recordsReturned}/${result.recordsRead} 条（去重 ${result.recordsDeduplicated}）`
+
+  if (result.code === 'SYNC_READ_FAILED') {
+    return {
+      kind: 'failed',
+      mark: '✗',
+      label: '同步读取失败',
+      tone: 'red',
+      line: `✗ 同步读取失败，本次未更新检查点与成功时间（${result.failure?.message || '读取失败'}）`,
+      ...(result.failure?.next ? { note: `下一步：${result.failure.next}` } : {}),
+    }
+  }
+  if (result.success === false && !result.partial) {
+    return {
+      kind: 'failed',
+      mark: '✗',
+      label: '同步未成功',
+      tone: 'red',
+      line: `✗ 同步未成功 · ${counts}`,
+    }
+  }
+
+  const hasPending = !!result.pendingCoverage
+  let cumulative = String(result.cumulativeCoverage || 'unverified')
+  // pending 存在时累计覆盖不可能是 complete；不一致的输入按 pending 自身档位降级，
+  // 避免出现 `✓` 配“累计覆盖待确认”这种自相矛盾的标题。
+  if (hasPending && cumulative === 'complete') {
+    cumulative = result.pendingCoverage?.coverage === 'partial' ? 'partial' : 'unverified'
+  }
+
+  if (result.partial) {
+    return {
+      kind: 'partial',
+      mark: '✗',
+      label: '同步部分完成',
+      tone: 'yellow',
+      line: `✗ 同步部分完成 · ${counts}`,
+      note: '本次为部分完成，未推进成功时间；用 sync status 查看详情。',
+    }
+  }
+
+  if (hasPending || cumulative !== 'complete') {
+    const partialGap = cumulative === 'partial'
+    const mark = partialGap ? '✗' : '!'
+    const label = partialGap ? '本次已处理，累计覆盖仍不完整' : '本次已处理，累计覆盖待确认'
+    return {
+      kind: 'pending',
+      mark,
+      label,
+      tone: 'yellow',
+      line: `${mark} ${label} · ${counts}`,
+      note: '本次窗口已读，但累计仍有未确认历史；用 sync status 查看待补范围，按原 --since（或 --full）重放。',
+    }
+  }
+
+  return {
+    kind: 'complete',
+    mark: '✓',
+    label: '同步完成',
+    tone: 'green',
+    line: `✓ 同步完成 · ${counts}`,
+  }
+}
+
 export function registerSyncCommands(program: Command): void {
   // ==================== sync ====================
   // 增量同步检查点。契约见 docs/SYNC_CONTRACT.md, 边界见 D-029。
@@ -169,24 +270,20 @@ export function registerSyncCommands(program: Command): void {
           if (!result.success) process.exit(1)
           return
         }
+        const outcome = syncRunOutcome(result)
         if (result.code === 'SYNC_READ_FAILED') {
-          console.error(chalk.red(`
-✗ 同步读取失败，本次未更新检查点与成功时间（${result.failure?.message || '读取失败'}）`))
-          if (result.failure?.next) console.error(chalk.yellow(`  下一步：${result.failure.next}`))
+          console.error(chalk.red(`\n${outcome.line}`))
+          if (outcome.note) console.error(chalk.yellow(`  ${outcome.note}`))
           for (const warning of result.warnings) console.log(chalk.yellow(`  ⚠ ${warning}`))
           console.log('')
           process.exit(1)
           return
         }
-        const mark = result.cumulativeCoverage === 'complete' ? '✓' : result.cumulativeCoverage === 'unverified' ? '!' : '✗'
-        console.log(chalk.green(`\n${mark} 同步完成: ${result.recordsReturned}/${result.recordsRead} 条（去重 ${result.recordsDeduplicated}）`))
+        const paint = outcome.tone === 'green' ? chalk.green : outcome.tone === 'red' ? chalk.red : chalk.yellow
+        console.log(paint(`\n${outcome.line}`))
         console.log(chalk.gray(`  覆盖: 本次 ${result.coverage} · 累计 ${result.cumulativeCoverage}  ·  分片: ${result.shards?.opened ?? '?'} 读 / ${result.shards?.failed ?? 0} 失败`))
         for (const warning of result.warnings) console.log(chalk.yellow(`  ⚠ ${warning}`))
-        if (result.partial) {
-          console.log(chalk.yellow('  本次为部分完成，未推进成功时间；用 sync status 查看详情。'))
-        } else if (result.cumulativeCoverage !== 'complete' || result.pendingCoverage) {
-          console.log(chalk.yellow('  本次窗口已读，但累计仍有未确认历史；用 sync status 查看待补范围，按原 --since（或 --full）重放。'))
-        }
+        if (outcome.note) console.log(chalk.yellow(`  ${outcome.note}`))
         console.log('')
         if (!result.success) process.exit(1)
       } catch (error: any) {

@@ -26,6 +26,7 @@
  *    `producedContent`）时，紧接着在对话里补一句系统提醒，比事后再顶一次便宜。
  */
 import { producedContent } from './assistantTools.js'
+import { evidenceFor, type ReadReceipt, type Receipt } from './assistantReceipts.js'
 
 /** 这条工具结果是不是"没拿出内容"。复用 `assistantTools` 的约定，不另立一套判断 */
 export function isEmptyToolResult(raw: string): boolean {
@@ -188,18 +189,277 @@ export function emptyTalkPushback(input: { reply: string; toolText: string }): P
  *   2. 答复里出现 `《…》` 标题、或带小数点的数字、或"来源：xxx"——工具没给过的具体事实。
  * 诚实说"没找到"、只反问不编具体值的答复不会被拦。
  */
-export function fabricatedAfterNotFound(input: { reply: string; toolText: string }): Pushback | null {
+type GuardObjectEvidence = {
+  label: string
+  aliases: string[]
+  hit: boolean
+  fullText: boolean
+  miss: boolean
+  failed: boolean
+  notRun: boolean
+}
+
+function addGuardObject(
+  map: Map<string, GuardObjectEvidence>, raw: unknown,
+  patch: Partial<Pick<GuardObjectEvidence, 'hit' | 'fullText' | 'miss' | 'failed' | 'notRun'>> = {},
+): void {
+  const label = String(raw ?? '').trim().slice(0, 80)
+  if (!label) return
+  const cur = map.get(label) ?? {
+    label, aliases: [], hit: false, fullText: false, miss: false, failed: false, notRun: false,
+  }
+  if (patch.hit) cur.hit = true
+  if (patch.fullText) cur.fullText = true
+  if (patch.miss) cur.miss = true
+  if (patch.failed) cur.failed = true
+  if (patch.notRun) cur.notRun = true
+  map.set(label, cur)
+}
+
+/** 按子句核对：逗号也切开，避免"甲未找到，乙增长 2.5 倍"被当成同一主张。 */
+function guardClauses(text: string): string[] {
+  return (text ?? '').split(/[。！？!?；;\n，,]+/).map(s => s.trim()).filter(Boolean)
+}
+
+function clauseClaimsFullText(clause: string): boolean {
+  return /(读了|读到了|已读|看过|取得了|拿到了|获取了).{0,8}(全文|完整正文|正文全文)/.test(clause)
+    || /(全文|完整正文).{0,6}(如下|是|内容)/.test(clause)
+}
+
+function clauseNegatesFullText(clause: string): boolean {
+  return /(没有|没|未|无法|不能|未能|不).{0,8}(读|看|取得|拿|获取).{0,8}(全文|正文)/.test(clause)
+    || /(只|仅|只是|只有).{0,8}(摘要|简介|描述|标题)/.test(clause)
+    || /(不是|并非|谈不上).{0,4}全文/.test(clause)
+}
+
+function mentionedGuardObjects(clause: string, objects: Map<string, GuardObjectEvidence>): GuardObjectEvidence[] {
+  const out = new Map<string, GuardObjectEvidence>()
+  const titles = [...clause.matchAll(/《([^》]{2,60})》/g)].map(m => m[1].trim()).filter(Boolean)
+  for (const obj of objects.values()) {
+    const isMentioned = clause.includes(obj.label) || obj.aliases.some(a => a && clause.includes(a))
+    if (isMentioned || titles.some(t => t.includes(obj.label) || obj.label.includes(t)
+      || obj.aliases.some(a => a && (t.includes(a) || a.includes(t))))) {
+      out.set(obj.label, obj)
+    }
+  }
+  return [...out.values()]
+}
+
+/**
+ * 汇总本轮证据：回执里的 `subject`（生产路径）优先，工具原文里的对象名兜底
+ * （旧回执/单测没有 subject 时，仍能识别「示例甲未找到」「示例乙内容/正文」这类对象）。
+ */
+function collectGuardEvidence(receipts: readonly Receipt[], toolText: string): {
+  objects: Map<string, GuardObjectEvidence>
+  anyHit: boolean
+  anyFullText: boolean
+  anyNonHit: boolean
+  hasUnclassified: boolean
+} {
+  const objects = new Map<string, GuardObjectEvidence>()
+  let anyHit = false
+  let anyFullText = false
+  let anyNonHit = false
+  let hasUnclassified = false
+  const scopesBySubject = new Map<string, Set<number>>()
+  for (const r of receipts) {
+    if (r.kind === 'unclassified') hasUnclassified = true
+    if (r.kind !== 'read') continue
+    if (r.state === 'hit') {
+      anyHit = true
+      if (r.fullText === true) anyFullText = true
+    } else {
+      anyNonHit = true
+    }
+    const subject = String(r.subject ?? '').trim()
+    if (subject) {
+      if (!scopesBySubject.has(subject)) scopesBySubject.set(subject, new Set())
+      scopesBySubject.get(subject)!.add(r.scope)
+      addGuardObject(objects, subject)
+    }
+  }
+  for (const [subject, scopes] of scopesBySubject) {
+    const obj = objects.get(subject)!
+    for (const scope of scopes) {
+      const ev = evidenceFor(receipts, scope)
+      if (ev.hit) obj.hit = true
+      if (ev.hasFailure) obj.failed = true
+      if (ev.attempted && !ev.hit) obj.miss = true
+      if (ev.notChecked) obj.notRun = true
+      if (receipts.some(r => r.kind === 'read' && r.scope === scope && r.state === 'hit' && r.fullText === true)) {
+        obj.fullText = true
+      }
+    }
+  }
+  // 工具原文兜底：read_favorite 的未找到 / 摘要 / 正文 / 失败格式（S03 主路径）。
+  for (const m of toolText.matchAll(/未找到[「『《"]([^」』》"]{1,60})[」』》"]/g)) addGuardObject(objects, m[1], { miss: true })
+  for (const m of toolText.matchAll(/「([^」]{1,60})」没有可读/g)) addGuardObject(objects, m[1], { miss: true })
+  for (const m of toolText.matchAll(/「([^」]{1,60})」(?:\([^)]{0,40}\))?\s*(内容|正文)[:：]/g)) {
+    addGuardObject(objects, m[1], { hit: true, fullText: m[2] === '正文' })
+  }
+  for (const m of toolText.matchAll(/「([^」]{1,60})」(?:已被发布者删除|正文提取失败)/g)) addGuardObject(objects, m[1], { failed: true })
+  for (const obj of objects.values()) {
+    // 占位名短称（示例甲 → 甲）；只对"示例/样例/测试/案例/样本"前缀生效，不对真实姓名猜短称。
+    const short = /^(?:示例|样例|测试|案例|样本)(.+)$/.exec(obj.label)
+    if (short && short[1] && short[1].length <= 8) obj.aliases.push(short[1])
+    for (const m of toolText.matchAll(/《([^》]{2,60})》/g)) {
+      const title = m[1].trim()
+      if (title && (title.includes(obj.label) || obj.label.includes(title))) obj.aliases.push(title)
+    }
+    obj.aliases = [...new Set(obj.aliases.filter(a => a && a !== obj.label))]
+  }
+  return { objects, anyHit, anyFullText, anyNonHit, hasUnclassified }
+}
+
+export function fabricatedAfterNotFound(input: {
+  reply: string
+  toolText: string
+  /**
+   * 本轮每次工具调用的回执（Harness A–F）。按**对象/范围**核对：
+   *  - 同一对象有读命中才支持该对象的材料；另一对象的命中不能给未命中对象背书；
+   *  - 只有控制/跳过/写入，或读未命中/失败/未执行 → 给出具体标题/数字/来源就是无依据；
+   *  - 含未接回执的旧工具（unclassified）且无可用对象证据 → 退回旧的文本判据；
+   *  - 不给回执（旧调用者/单测）→ 保持旧的纯文本判据，行为不变。
+   */
+  receipts?: readonly Receipt[]
+}): Pushback | null {
   const reply = (input.reply ?? '').trim()
   const toolText = (input.toolText ?? '').trim()
-  if (!reply || !toolText) return null
-  // ① 工具明确否定
-  const notFound = /(未找到|未搜到|没找到|没有找到|不存在|未收录|没有.*(收藏|记录|文章))/.test(toolText)
-  if (!notFound) return null
-  // ② 答复却给出具体事实：书名号标题 / 小数数字 / 来源标注
+  if (!reply) return null
+  const receipts = input.receipts ?? []
+  const readReceipts = receipts.filter((e): e is ReadReceipt => e.kind === 'read')
+  const evidence = collectGuardEvidence(receipts, toolText)
+  const { objects } = evidence
+  const clauses = guardClauses(reply)
+  const labelsOf = (objs: readonly GuardObjectEvidence[]): string => objs.map(o => `「${o.label}」`).join('、')
+
+  // 1) 全文主张：必须由**同一对象**的 fullText=true 命中支持，不能拿另一范围的全文件放行。
+  if (readReceipts.length) {
+    for (const clause of clauses) {
+      if (!clauseClaimsFullText(clause) || clauseNegatesFullText(clause)) continue
+      const mentioned = mentionedGuardObjects(clause, objects)
+      if (mentioned.length) {
+        if (mentioned.some(o => o.hit && o.fullText)) continue
+        if (mentioned.some(o => o.hit)) {
+          return {
+            mechanism: 'fabricated-after-not-found',
+            reason: `只拿到摘要/标题（fullText=false），答复却声称读了全文：${labelsOf(mentioned)}`,
+            message: '注意：这一轮的工具**只拿到了摘要/简介或标题，没有取到正文全文**，'
+              + '但你却在答复里说"读了全文/拿到了正文"。请按实际拿到的东西说：'
+              + '只能概括摘要/标题，并说明没有读到正文；不要把它说成读了全文。',
+          }
+        }
+        return {
+          mechanism: 'fabricated-after-not-found',
+          reason: `${labelsOf(mentioned)} 没有取得可读材料（未命中或读取失败），答复却声称读了全文`,
+          message: `注意：这一轮**没有取得${labelsOf(mentioned)}的正文全文**（该对象未命中或读取失败），`
+            + '却声称读了全文。请如实说明没有读到全文，不要把它说成读了全文。',
+        }
+      }
+      // 没点名对象时：只要本轮存在任一“仅摘要/标题”的命中（fullText 不为 true），
+      // 就不能把任意一条的全文身份拿来背书“读了全文”；全部命中都有全文才放行。
+      if (evidence.anyHit && readReceipts.some(e => e.state === 'hit' && e.fullText !== true)) {
+        return {
+          mechanism: 'fabricated-after-not-found',
+          reason: '只拿到摘要/标题（fullText=false），答复却声称读了全文',
+          message: '注意：这一轮的工具**只拿到了摘要/简介或标题，没有取到正文全文**，'
+            + '但你却在答复里说"读了全文/拿到了正文"。请按实际拿到的东西说：'
+            + '只能概括摘要/标题，并说明没有读到正文；不要把它说成读了全文。',
+        }
+      }
+    }
+  }
+
+  // 2) 具体事实（书名号标题 / 小数数字 / 来源标注）：按子句核对同对象材料。
   const hasTitle = /《[^》]{2,}》/.test(reply)
   const hasDecimal = /\d+\.\d+/.test(reply)
   const hasSource = /(来源|公众号)[:：]/.test(reply)
   if (!hasTitle && !hasDecimal && !hasSource) return null
+
+  const claimClauses = clauses.filter(clause =>
+    /《[^》]{2,}》/.test(clause) || /\d+\.\d+/.test(clause) || /(来源|公众号)[:：]/.test(clause))
+  if (receipts.length) {
+    if (readReceipts.length || objects.size) {
+      for (const clause of claimClauses) {
+        const mentioned = mentionedGuardObjects(clause, objects)
+        if (mentioned.length) {
+          if (mentioned.some(o => o.hit)) continue
+          const failed = mentioned.some(o => o.failed || o.notRun)
+          const missed = mentioned.some(o => o.miss)
+          const firstLine = toolText.split(/[\n。]/).map(l => l.trim()).filter(Boolean)[0] ?? ''
+          const kind = failed ? '读取失败/没有执行' : missed ? '未找到' : '没有取得可核对材料'
+          return {
+            mechanism: 'fabricated-after-not-found',
+            reason: `工具对${labelsOf(mentioned)}${kind}，答复却给出该对象的具体标题/数字/来源`,
+            message: `注意：这一轮对${labelsOf(mentioned)}的读取**没有取得可核对的内容**（${kind}），`
+              + '但你却在答复里给出了这个对象名下的具体标题、数字或来源。'
+              + '不能把其他对象（另一个收藏/会话/概念）的材料安到它身上；请按对象分别如实作答。'
+              + (firstLine ? `工具原文：「${firstLine.slice(0, 80)}」。` : ''),
+          }
+        }
+        if (!evidence.anyHit) continue
+        const titles = [...clause.matchAll(/《([^》]{2,60})》/g)].map(m => m[1].trim()).filter(Boolean)
+        const absentTitles = titles.filter(t => !toolText.includes(t))
+        if (absentTitles.length && (evidence.anyNonHit || [...objects.values()].some(o => !o.hit))) {
+          return {
+            mechanism: 'fabricated-after-not-found',
+            reason: `答复提到《${absentTitles[0]}》，但本轮可读材料里没有它，且本轮有未命中/失败的读取`,
+            message: `注意：你提到的《${absentTitles[0]}》并没有出现在这一轮读到的材料里（本轮还有未命中或读取失败的对象）。`
+              + '不能把别的对象的数字、标题或来源安给它；请按实际读到的对象作答，没读到就说没读到。',
+          }
+        }
+      }
+      if (evidence.anyHit) return null
+    }
+    // 旧工具没接回执：无法从回执判断，沿用原有文本判据（不自动成功、也不无故收紧）。
+    if (!evidence.hasUnclassified) {
+      const reads = readReceipts
+      const attempted = reads.some(e => e.state === 'hit' || e.state === 'miss' || e.state === 'failed')
+      const failed = reads.some(e => e.state === 'failed')
+      const missed = reads.some(e => e.state === 'miss')
+      const firstLine = toolText.split(/[\n。]/).map(l => l.trim()).filter(Boolean)[0] ?? ''
+      if (failed) {
+        return {
+          mechanism: 'fabricated-after-not-found',
+          reason: '读取失败，答复却给出具体标题/数字/来源',
+          message: '注意：你刚用的读取工具**明确失败了**（原文见下），并没有取到可核对的内容，'
+            + '但你却在答复里给出了具体的标题、数字或来源——那是没有依据的。'
+            + (firstLine ? `工具原文：「${firstLine.slice(0, 80)}」。` : '')
+            + '请如实说明读取失败、没有拿到内容，不要编造或给出示例。',
+        }
+      }
+      if (missed) {
+        return {
+          mechanism: 'fabricated-after-not-found',
+          reason: `工具说未找到（「${firstLine.slice(0, 40)}」），答复却给出具体标题/数字/来源`,
+          message: '注意：你刚用的工具**明确说了没找到**（原文见下），但你却在答复里给出了'
+            + '具体的标题、数字或来源——那是编的。刚查到的是：'
+            + `「${firstLine.slice(0, 80)}」。`
+            + '请按工具原文如实回答：没找到就说没找到，不要编造内容或示例。',
+        }
+      }
+      if (!attempted) {
+        return {
+          mechanism: 'fabricated-after-not-found',
+          reason: '这一轮没有读取到任何可核对的数据，答复却给出具体标题/数字/来源',
+          message: '注意：你这一轮只做了控制、跳过或写入类调用，**没有读取任何可核对的数据**，'
+            + '但答复里却给出了具体的标题、数字或来源——那是没有依据的。'
+            + '请先调用读取类工具取真实数据；如果确实查不到，就照实说查不到。',
+        }
+      }
+      // attempted 但没有 hit/miss/failed 的组合只剩 not-run/denied
+      return {
+        mechanism: 'fabricated-after-not-found',
+        reason: '读取没有执行（未运行/被拒），答复却给出具体标题/数字/来源',
+        message: '注意：这一轮的读取**没有真正执行**（未运行或被拒绝），你手上没有可核对的数据，'
+          + '但答复里却给出了具体的标题、数字或来源——那是没有依据的。请如实说明没有查到。',
+      }
+    }
+  }
+  if (!toolText) return null
+  // ① 工具明确否定
+  const notFound = /(未找到|未搜到|没找到|没有找到|不存在|未收录|没有.*(收藏|记录|文章))/.test(toolText)
+  if (!notFound) return null
   // 诚实否认：说了"没有/未找到"且没有任何编造的标题/数字，放行
   const firstLine = toolText.split(/[\n。]/).map(l => l.trim()).filter(Boolean)[0] ?? ''
   return {

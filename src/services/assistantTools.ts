@@ -30,6 +30,11 @@ import { resolvePackageRoot } from '../utils/packageRoot.js'
 import type { Contact } from '../types.js'
 import { clipWithMarker } from '../utils/text.js'
 import { resolveSince, resolveUntil, resolveTimeWindow } from '../utils/dateRange.js'
+import type { Coverage, Receipt } from './assistantReceipts.js'
+import {
+  coverageFromNote, pushReceipt, readFavoriteTool, readReceipt, receiptScope,
+  saveMemoryTool, setTodoStatusTool,
+} from './assistantToolReceipts.js'
 import { statsOverview } from './assistantToolStats.js'
 import { isAllowedWeChatArticleUrl, safeDate } from '../utils/mcpSecurity.js'
 import { checkFileAccess, readFileSafe, levelLabel, type PrivilegeLevel } from './assistantPrivilege.js'
@@ -99,6 +104,23 @@ export interface ToolContext {
   privilegeLevel?: 0 | 1 | 2
   /** 会话工作目录（L0 允许根之一） */
   cwd?: string
+  /**
+   * 本次 `executeTool` 调用的内部回执（Harness A–F）。由调用方（`runToolCall`）在每次调用前放一个
+   * 空数组；工具只往这个数组里 push 它实际走到的分支能证明的事实。不回传正文、路径或密钥。
+   * 单独调用 `executeTool` 的旧调用者不传也能工作（回执是可选的）。
+   */
+  receipts?: Receipt[]
+  /** 本轮用户原话（已 trim）。只用于判断"用户有没有明确给出待办 id" */
+  userText?: string
+  /**
+   * 本轮跨多次工具调用共享的可变小状态（service 每轮新建；单独调用可不传）。
+   * 目前只有待办歧义与记忆落盘失败两件：前者用于拒绝模型在未澄清时自行挑 id，
+   * 后者用于让服务层知道这一轮有过保存失败。
+   */
+  turnState?: {
+    todoAmbiguous?: { ids: string[]; task: string }
+    memorySaveFailed?: boolean
+  }
 }
 
 /** 随某条消息一起发出去的图片。只在构造请求那一刻存在，不进记忆、不进审计内容。 */
@@ -592,9 +614,30 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
         const talker = await resolveTalker(contact)
         // B3：走带覆盖回执的读取（细节在 assistantToolBoundary）；失败/零消息/覆盖附注都在那里算好。
         const read = await readMessagesView(contact, talker, limit, windowed, from, to, windowLabel)
-        if (read.error) return read.error
+        // A/B（Harness A–F）：覆盖与分页是两个维度，分别进回执；旧边界没给结构化字段时按附注兜底。
+        const readView = read as typeof read & {
+          state?: 'hit' | 'miss' | 'failed'
+          coverage?: Coverage
+          mayHaveMore?: boolean
+          fullText?: boolean
+        }
+        const msgScope = receiptScope('get_messages', {
+          contact, limit, since: String(args.since ?? ''), until: String(args.until ?? ''),
+        })
+        if (read.error) {
+          const failed = readView.state === 'failed' || /读取失败/.test(read.error)
+          readReceipt(ctx, 'get_messages', msgScope, failed ? 'failed' : 'miss',
+            readView.coverage ?? coverageFromNote(read.coverageNote),
+            { mayHaveMore: readView.mayHaveMore ?? false, fullText: false, subject: contact })
+          return read.error
+        }
         const msgs = read.messages!
         const coverageNote = read.coverageNote || ''
+        const msgCoverage = readView.coverage ?? coverageFromNote(read.coverageNote)
+        // 达到 limit 时下一次可能还有：即使分片覆盖完整，也不能把"这一页"说成"全部"。
+        // 边界明确给 undefined = 分页未知，不把它猜成 false（unknown 不能当"读完了"）。
+        const msgMayHaveMore = readView.mayHaveMore
+          ?? (limit > 0 && msgs.length >= limit ? true : undefined)
         // 图片消息带一个句柄：`[图片 #1234]` 里的 1234 就是 `look_at_image` 的 `image` 参数。
         // strict 模式下图片不允许出境，那时不带句柄——不摆出一个工具必定会拒绝的东西。
         const canLook = privacyGate.mode() !== 'strict'
@@ -624,6 +667,8 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
         // 有时间窗时先说清窗口：模型据此判断"这些是不是那天的"，也免得它把窗口内的最后
         // 一条当成"最新的"。
         const bodyText = windowed ? `（${windowLabel}，共 ${msgs.length} 条）\n${rendered}` : rendered
+        readReceipt(ctx, 'get_messages', msgScope, 'hit', msgCoverage,
+          { mayHaveMore: msgMayHaveMore, fullText: true, subject: contact })
         return appendLine(bodyText, coverageNote)
       }
       case 'look_at_image': {
@@ -721,30 +766,8 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
       }
       case 'read_favorite': {
         HANDLED_TOOL_NAMES.add('read_favorite')
-        await ensureDb()
-        const keyword = String(args.keyword || '')
-        if (!keyword) return '(缺少 keyword 参数)'
-        const maxChars = boundedToolInteger(args.max_chars, 3000, 6000, 'max_chars')
-        const r = await chatService.getFavorites({ keyword, limit: 5 })
-        if (!r.success || !r.favorites?.length) {
-          return `(收藏中未找到「${keyword}」)`
-        }
-        const art = r.favorites.find(f => f.link) || r.favorites[0]
-        if (!art.link) {
-          const txt = (art.desc || art.content || '').trim()
-          return txt ? `「${art.title || '无标题'}」内容:\n${txt.slice(0, maxChars)}` : `(「${art.title}」没有可读的链接和内容)`
-        }
-        if (!isSafeUrl(art.link)) return `(链接不安全, 拒绝抓取: ${art.link.slice(0, 60)})`
-        // 微信内置浏览器 UA + Referer 绕 WAF（与 biz_daily.py 同策略）；
-        // 这段与 fetch_article 是同一份实现——两处各写一份必然会漂
-        const { status, html } = await fetchArticleHtml(art.link)
-        if (!html) return `(抓取失败 HTTP ${status})`
-        let text = articleTextFromHtml(html, maxChars)
-        if (html.includes('已被发布者删除')) return `(「${art.title}」已被发布者删除)`
-        if (!text.trim() || (text.match(/[\u4e00-\u9fff]/g) || []).length < 20) {
-          return `(「${art.title}」正文提取失败, 可能是纯图片文章或已被删除)`
-        }
-        return `「${art.title || '无标题'}」(${art.source_name || '未知来源'}) 正文:\n${text}`
+        // 实现与回执在 assistantToolReceipts（god-file 只许变小）
+        return await readFavoriteTool(args, ctx)
       }
       case 'get_daily_report': {
         HANDLED_TOOL_NAMES.add('get_daily_report')
@@ -1343,12 +1366,17 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
         if (!kw) return '(缺少 keyword 参数)'
         const line = toolLine(args.line)
         if (!line) return `(line 只能是 wiki / chat / all，收到「${String(args.line)}」)`
+        const kwScope = receiptScope('search_knowledge', { keyword: kw.trim().toLowerCase(), line })
         const all = vaultDirs().filter(dir => existsSync(dir))
-        if (!all.length) return '(知识库尚未生成, 先运行 weflow-cli wiki compile)'
+        if (!all.length) {
+          readReceipt(ctx, 'search_knowledge', kwScope, 'not-run', 'unverified', { fullText: false, subject: kw })
+          return '(知识库尚未生成, 先运行 weflow-cli wiki compile)'
+        }
         // **默认只搜文章线**（两条线分开是用户要求的）；`line: 'all'` 才两条一起搜。
         // 范围一定要写在输出里：不说的话，"这一条线里没有"会被读成"整个知识库里没有"。
         const liveDirs = line === 'all' ? all : all.filter(dir => vaultLineId(dir) === line)
         if (!liveDirs.length) {
+          readReceipt(ctx, 'search_knowledge', kwScope, 'not-run', 'unverified', { fullText: false, subject: kw })
           return `(${lineLabelOf(line)}还没有概念页——知识库里现在只有${all.map(vaultLineLabel).join('、')}；`
             + `要看那些用 line: 'all')`
         }
@@ -1405,6 +1433,7 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
             // "看了 0 个概念页"，模型和用户都分不清——这与 D-183 是同一类混淆
             // （"搜不了"被说成"搜了没有"），后果同样严重：用户会以为"确实没有这个概念"。
             if (total === 0) {
+              readReceipt(ctx, 'search_knowledge', kwScope, 'not-run', 'unverified', { fullText: false, subject: kw })
               return `(${lineLabelOf(line)}**还没有概念页**（知识库还没编译过），`
                 + '所以这次不是"查了没找到"，而是**根本没东西可查**。'
                 + '要查需要先在终端跑知识库编译；在那之前别告诉用户"知识库里没有"。'
@@ -1424,6 +1453,7 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
             }
             if (!semKey) {
               // 没有密钥就不发起语义检索（保持既有"不补隐式调用"的分支），但明确说"没查"。
+              readReceipt(ctx, 'search_knowledge', kwScope, 'miss', 'unverified', { fullText: false, subject: kw })
               return missBase + '；**未配置语义服务，没有检索语义索引**'
                 + '（这只是概念页没命中，不等于知识库里没有；可配置 dashscopeApiKey 后再试，或改用 `search`）' + missTail
             }
@@ -1431,6 +1461,7 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
               ['search', kw, '--line', line, '--top-k', '5', '--no-rerank'], { env: { DASHSCOPE_API_KEY: semKey } })
             if (!sem.ok) {
               const why = whyText(sem.error || sem.stderr)
+              readReceipt(ctx, 'search_knowledge', kwScope, 'failed', 'unverified', { fullText: false, subject: kw })
               return missBase + `；**语义检索执行失败**${why ? `（${why}）` : ''}，不能据此说知识库里没有` + missTail
             }
             if ((sem.data?.results || []).length) {
@@ -1441,10 +1472,14 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
               })
               // 肯定结论放最前：之前以"概念页里没有"开头，模型只读半句就答"知识库没有"——
               // 与"被校验拦下"那句同类：否定词开头会盖过后面的肯定结果（D-207）。
+              // 语义命中只有文章标题/日期（没有正文），所以 fullText=false、覆盖只到已索引范围。
+              readReceipt(ctx, 'search_knowledge', kwScope, 'hit', 'partial', { fullText: false, subject: kw })
               return `语义搜索在**文章原文**里找到 ${(sem.data?.results || []).length} 篇关于「${kw}」的文章:\n${rows.join('\n')}\n（这些是文章原文，不是概念页——照着标题与日期如实回答，别说"知识库里没有"。）`
             }
+            readReceipt(ctx, 'search_knowledge', kwScope, 'miss', 'partial', { fullText: false, subject: kw })
             return missBase + '；**语义检索已执行，0 命中**（索引里也没有命中；这只覆盖已索引范围）' + missTail
           }
+          readReceipt(ctx, 'search_knowledge', kwScope, 'hit', 'partial', { fullText: true, subject: kw })
           return `正文提及「${kw}」的概念页（${lineLabelOf(line)}）:` + '\n'
             + contentHits.map(e => `· ${e.file.replace('.md', '')}（${e.where}）: ${e.snippet}`).join('\n')
         }
@@ -1487,6 +1522,7 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
           for (const s of sources.slice(0, 8)) out.push(`· ${s}`)
           if (sources.length > 8) out.push(`（另有 ${sources.length - 8} 篇，按日期或标题可以继续查）`)
         }
+        readReceipt(ctx, 'search_knowledge', kwScope, 'hit', 'partial', { fullText: true, subject: kw })
         return out.join('\n')
       }
       case 'trace_concepts': {
@@ -1584,6 +1620,8 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
         // 逃生舱：不查数据，只记录模型"判断不用查"的理由。它让 tool_choice=required
         // 模式下模型有明确出口，不必为了凑调用去调无关工具（D-215）。
         const reason = String(args.reason || '').trim().slice(0, 120)
+        // 控制类调用：记录了"判断不用查"，不构成任何查询证据（Harness A–F）。
+        pushReceipt(ctx, { kind: 'control', tool: 'answer_directly', scope: 0 })
         return `(已记录判断：这条不需要查本机数据${reason ? `——${reason}` : ''}；请直接基于已有上下文作答)`
       }
       case 'get_stats': {
@@ -1623,10 +1661,7 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
       }
       case 'save_memory': {
         HANDLED_TOOL_NAMES.add('save_memory')
-        const content = String(args.content || '').trim().slice(0, 60)
-        if (!content) return '(内容为空, 未保存)'
-        const added = ctx.memory.addFact(ctx.userId, content)
-        return added ? '(已存入长期记忆)' : '(与已有记忆重复, 未保存)'
+        return saveMemoryTool(args, ctx)
       }
       case 'list_skills': {
         HANDLED_TOOL_NAMES.add('list_skills')
@@ -1879,33 +1914,7 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
       }
       case 'set_todo_status': {
         HANDLED_TOOL_NAMES.add('set_todo_status')
-        const status = String(args.status || '')
-        if (status !== 'done' && status !== 'pending') return '(参数错误: status 只能是 done（已完成）或 pending（取消完成）)'
-        const id = String(args.id || '').trim()
-        const task = String(args.task || '').trim()
-        if (!id && !task) return '(参数错误: 要给 id 或 task 指到哪一条待办)'
-        let target = id
-        if (!target) {
-          // 按任务文字找：**只认唯一**。命中 0 条或 ≥2 条都拒绝——
-          // 猜错条目比拒绝更糟（用户会以为自己的待办被改了，而改的是另一条）
-          const listed = await runPythonJson<TodoListMeta | Array<Record<string, unknown>>>('extract_todos.py', ['list', '--json'])
-          if (!listed.ok) return fail('待办读取失败', listed)
-          const items: any[] = Array.isArray(listed.data) ? listed.data : (listed.data?.items || [])
-          const norm = (s: unknown) => String(s || '').replace(/\s+/g, '')
-          const hit = items.filter(t => norm(t.task).includes(norm(task)))
-          if (!hit.length) return `(没有任务文字包含「${task}」的待办)`
-          if (hit.length > 1) {
-            return `(「${task}」匹配到 ${hit.length} 条待办，不能确定是哪一条，请用 id 指定:\n`
-              + hit.slice(0, 5).map(t => `· ${t.task}`).join('\n') + ')'
-          }
-          if (!hit[0].id) return '(这条待办没有 id——本机的待办文件格式比预期旧，请在电脑上用 `todos done` 处理)'
-          target = String(hit[0].id)
-        }
-        const r = await runPythonJson<TodoMutationResult>('extract_todos.py',
-          [status === 'done' ? 'done' : 'undone', target, '--json'])
-        if (!r.ok) return fail(status === 'done' ? '标记完成失败' : '取消完成失败', r)
-        // 括号开头 = "没有产出内容"（本仓的约定，见 producedContent）：这条只报告动作做成了
-        return status === 'done' ? `(已标记完成: ${target})` : `(已取消完成标记: ${target})`
+        return await setTodoStatusTool(args, ctx)
       }
       case 'escalate': {
         HANDLED_TOOL_NAMES.add('escalate')

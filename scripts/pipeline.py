@@ -12,7 +12,7 @@
   python scripts/pipeline.py --engine claude --api-key <key>
   python scripts/pipeline.py --date 2026-06-09 --skip-classify
 """
-import sys, os, subprocess, time, shutil
+import sys, os, subprocess, time, shutil, json
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -20,20 +20,183 @@ SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 SOURCE_ROOT = 'output/biz-daily'
 PYTHON = sys.executable
 
+# 私有内部通道（不是公开参数）：Node 包装把结果文件路径放进环境变量，脚本结束时写入
+# 每个步骤的真实状态，父进程不必解析中文日志（docs/02-next.md、03-acceptance D2）。
+RESULT_ENV = 'WEFLOW_PIPELINE_RESULT_FILE'
+STEP_STATUSES = ('ok', 'failed', 'skipped', 'not_requested')
+#: 规范步骤顺序与稳定 id（id 是私有协议的一部分，改名要同步 Node 包装）。
+PIPELINE_STEPS = (
+    ('biz_daily', 'biz_daily — 抓取+摘要'),
+    ('classify_daily', 'classify_daily — 后处理'),
+    ('vault_sync', 'vault sync — Vault 同步'),
+    ('wiki_compile', 'wiki compile — 概念编译'),
+    ('generate_html', 'generate_html'),
+    ('enrich_backlinks', 'enrich_backlinks — 双向链接'),
+    ('create_reading_notes', 'create_reading_notes — 阅读笔记'),
+    ('generate_ai_report', 'generate_ai_report — AI 阅读日报'),
+)
 
-def run_step(name: str, args: list[str]) -> bool:
-    """运行一个步骤，返回是否成功。"""
+
+class StepResult:
+    """run_step 的结果；仍可当 bool 用（True = 成功），兼容旧的 `if not run_step(...)`。"""
+
+    def __init__(self, name: str, status: str, exit_code=None, reason=None):
+        self.name = name
+        self.status = status
+        self.exit_code = exit_code
+        self.reason = reason
+
+    @property
+    def ok(self) -> bool:
+        return self.status == 'ok'
+
+    def __bool__(self) -> bool:
+        return self.ok
+
+
+class PipelineReporter:
+    """收集步骤状态，并在结束时原子写一份 JSON（只在给了私有结果文件时写）。"""
+
+    def __init__(self, path=None):
+        self.path = path
+        self.date = None
+        self.error = None
+        self.cleanup = None
+        self._steps = []
+        self._by_id = {}
+        for step_id, name in PIPELINE_STEPS:
+            entry = {'id': step_id, 'name': name, 'status': 'not_requested'}
+            self._steps.append(entry)
+            self._by_id[step_id] = entry
+
+    def expect(self, *step_ids):
+        """计划内、稍后会真的执行的步骤先标成内部 pending。"""
+        for step_id in step_ids:
+            self._by_id[step_id]['status'] = 'pending'
+
+    def set(self, step_id, status, **details):
+        if status not in STEP_STATUSES:
+            raise ValueError('invalid step status: %r' % (status,))
+        entry = self._by_id[step_id]
+        for key in list(entry):
+            if key not in ('id', 'name'):
+                del entry[key]
+        entry['status'] = status
+        for key, value in details.items():
+            if value is not None:
+                entry[key] = value
+
+    def skip(self, step_id, reason, **details):
+        self.set(step_id, 'skipped', reason=reason, **details)
+
+    def record(self, step_id, result):
+        """记录 run_step 的结果；测试替身返回 bool 时也兼容。"""
+        if isinstance(result, StepResult):
+            extra = {}
+            if result.exit_code is not None:
+                extra['exitCode'] = int(result.exit_code)
+            if result.reason:
+                extra['reason'] = result.reason
+            self.set(step_id, result.status, **extra)
+        else:
+            self.set(step_id, 'ok' if result else 'failed')
+
+    def finish(self, exit_code=0, abort_reason=None):
+        """补齐未执行步骤，写结果文件。写失败不影响流水线本身。"""
+        for entry in self._steps:
+            if entry['status'] == 'pending':
+                entry['status'] = 'skipped'
+                entry['reason'] = abort_reason or 'not_run'
+        failed = [e['id'] for e in self._steps if e['status'] == 'failed']
+        cleanup_failed = bool(self.cleanup and self.cleanup.get('status') == 'failed')
+        success = int(exit_code or 0) == 0 and not failed and not cleanup_failed
+        payload = {
+            'action': 'pipeline.run',
+            'success': success,
+            'exitCode': int(exit_code or 0),
+            'date': self.date,
+            'error': self.error,
+            'failedSteps': failed,
+            'steps': self._steps,
+        }
+        if self.cleanup is not None:
+            payload['cleanup'] = self.cleanup
+        if not self.path:
+            return payload
+        try:
+            target = Path(self.path)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            tmp = target.with_name(target.name + '.tmp')
+            tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+            os.replace(str(tmp), str(target))
+        except Exception as exc:
+            print('[WARN] 无法写入流水线结果文件（%s）' % type(exc).__name__, file=sys.stderr)
+        return payload
+
+
+def run_step(name: str, args: list[str]):
+    """运行一个步骤，返回 StepResult（bool 语义保持：成功为真）。"""
     print(f'\n{"="*50}')
     print(f'  Step: {name}')
     print(f'{"="*50}')
-    result = subprocess.run([PYTHON, '-u'] + args, cwd=os.path.dirname(SCRIPTS_DIR))
+    try:
+        result = subprocess.run([PYTHON, '-u'] + args, cwd=os.path.dirname(SCRIPTS_DIR))
+    except OSError as exc:
+        print(f'\n[FAIL] {name} 无法启动（{type(exc).__name__}）')
+        return StepResult(name, 'failed', reason='launch_failed')
     if result.returncode != 0:
         print(f'\n[FAIL] {name} 失败 (exit={result.returncode})')
-        return False
-    return True
+        return StepResult(name, 'failed', result.returncode)
+    return StepResult(name, 'ok', 0)
+
+
+def _plan_steps(reporter: PipelineReporter, args) -> None:
+    """按参数/配置确定各步骤的初始状态：未请求 / 已跳过 / 待执行。"""
+    reporter.expect('biz_daily', 'enrich_backlinks', 'create_reading_notes')
+    if not args.skip_classify and not args.no_ai:
+        reporter.expect('classify_daily')
+    else:
+        reporter.skip('classify_daily', '--skip-classify' if args.skip_classify else 'no_ai')
+    if args.with_vault:
+        reporter.expect('vault_sync')
+    # wiki_compile 默认不请求（保持 not_requested）；显式请求但关闭 AI 时只能跳过。
+    if args.with_wiki and args.no_ai:
+        reporter.skip('wiki_compile', 'no_ai')
+    elif args.with_wiki:
+        reporter.expect('wiki_compile')
+    if args.skip_html:
+        reporter.skip('generate_html', '--skip-html')
+    else:
+        reporter.expect('generate_html')
+    if not args.skip_ai_report and not args.no_ai:
+        reporter.expect('generate_ai_report')
+    else:
+        reporter.skip('generate_ai_report', '--skip-ai-report' if args.skip_ai_report else 'no_ai')
 
 
 def main():
+    reporter = PipelineReporter((os.environ.get(RESULT_ENV) or '').strip() or None)
+    try:
+        _pipeline_main(reporter)
+    except SystemExit as exc:
+        code = exc.code if isinstance(exc.code, int) else (0 if exc.code is None else 1)
+        if code:
+            if reporter.error is None:
+                reporter.error = 'INVALID_ARGUMENT' if code == 2 else 'PIPELINE_FAILED'
+            reporter.finish(exit_code=code, abort_reason='aborted_before_step')
+        else:
+            reporter.finish(exit_code=0)
+        raise
+    except BaseException:
+        if reporter.error is None:
+            reporter.error = 'PIPELINE_EXCEPTION'
+        reporter.finish(exit_code=1, abort_reason='aborted_after_exception')
+        raise
+    else:
+        reporter.finish(exit_code=0)
+
+
+def _pipeline_main(reporter: PipelineReporter):
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
     import argparse
     parser = argparse.ArgumentParser(description='端到端公众号日报流水线')
@@ -93,6 +256,7 @@ def main():
     if args.yesterday:
         if args.date:
             print('[ERROR] --date 与 --yesterday 不能同时给（前者是明确的一天，后者是"昨天"）')
+            reporter.error = 'INVALID_ARGUMENT'
             sys.exit(1)
         args.date = (datetime.now() - timedelta(days=1)).strftime('%Y-%m-%d')
 
@@ -101,6 +265,9 @@ def main():
     config = load_config()
     if str(config.get('dailyAiEnabled', 'true')).strip().lower() == 'false':
         args.no_ai = True
+    resolved_date = args.date or time.strftime('%Y-%m-%d')
+    reporter.date = resolved_date
+    _plan_steps(reporter, args)
 
     # api_key：本地/ollama 引擎不需要；云端需要。
     # `--no-summary` 时 biz_daily 不生成任何文字，所以这一步不需要 key——但**下游步骤
@@ -120,6 +287,7 @@ def main():
         if not api_key:
             print(f'[ERROR] --engine {args.engine} 需要 API key。请通过 --api-key、'
                   f'环境变量 DEEPSEEK_API_KEY 或 ~/.weflow-cli/config.json 提供')
+            reporter.error = 'AI_KEY_REQUIRED'
             sys.exit(1)
 
     if api_key:
@@ -163,7 +331,10 @@ def main():
         step1_args += ['--prefetch-bodies']
         if args.prefetch_bodies != 8:            # 显式给了数字才转发数字
             step1_args += [str(args.prefetch_bodies)]
-    if not run_step('biz_daily — 抓取+摘要', step1_args):
+    step1_result = run_step('biz_daily — 抓取+摘要', step1_args)
+    reporter.record('biz_daily', step1_result)
+    if not step1_result:
+        reporter.error = 'MAIN_STEP_FAILED'
         sys.exit(1)
 
     # Step 2: classify_daily（可选）
@@ -177,21 +348,32 @@ def main():
             step2_args += ['--deep']
         if args.date:
             step2_args.insert(1, args.date)
-        if not run_step('classify_daily — 后处理', step2_args):
+        step2_result = run_step('classify_daily — 后处理', step2_args)
+        reporter.record('classify_daily', step2_result)
+        if not step2_result:
             print('[WARN] classify_daily 失败，继续后续步骤')
 
     # Step 3: Vault sync（**默认不做**，见 --help）
     if args.with_vault:
-        date_str = args.date or time.strftime('%Y-%m-%d')
+        date_str = resolved_date
         source_dir = os.path.join(SOURCE_ROOT, date_str)
         vault_dir = os.path.join(os.path.dirname(SCRIPTS_DIR), 'output', 'wechat-vault',
                                  'Sources', 'WeChat', date_str)
         if os.path.exists(source_dir):
-            if os.path.exists(vault_dir):
-                shutil.rmtree(vault_dir)
-            shutil.copytree(source_dir, vault_dir)
-            file_count = sum(1 for _ in Path(vault_dir).rglob('*.md'))
-            print(f'\n  Vault 同步: {file_count} 个文件 → {vault_dir}')
+            replaced = os.path.exists(vault_dir)
+            try:
+                if replaced:
+                    shutil.rmtree(vault_dir)
+                shutil.copytree(source_dir, vault_dir)
+            except Exception as exc:
+                print(f'\n[FAIL] vault sync 失败（{type(exc).__name__}）')
+                reporter.set('vault_sync', 'failed', reason='copy_failed')
+            else:
+                file_count = sum(1 for _ in Path(vault_dir).rglob('*.md'))
+                print(f'\n  Vault 同步: {file_count} 个文件 → {vault_dir}')
+                reporter.set('vault_sync', 'ok', files=file_count, replaced=replaced)
+        else:
+            reporter.skip('vault_sync', 'source_missing')
 
     # Step 4: wiki compile（**默认不做**，见 --help）
     if args.with_wiki and not args.no_ai:
@@ -199,7 +381,8 @@ def main():
             os.path.join(SCRIPTS_DIR, 'compile_wiki.py'),
             '--limit', str(args.wiki_limit),
         ]
-        run_step('wiki compile — 概念编译', step3_args)
+        step3_result = run_step('wiki compile — 概念编译', step3_args)
+        reporter.record('wiki_compile', step3_result)
 
     # 默认不写 Vault：**Obsidian 自带的图谱视图是实时的** —— 它盯着 vault 里的文件，文件一变
     # 就重画，所以"内容一更新图谱就重建"只在"自动改 vault"时发生。要它变，显式加那两个开关。
@@ -211,18 +394,21 @@ def main():
 
     # Step 5: HTML 生成（可选）
     if not args.skip_html:
-        date_str = args.date or time.strftime('%Y-%m-%d')
-        run_step('generate_html',
-                 [os.path.join(SCRIPTS_DIR, 'generate_html.py'), '--date', date_str])
+        date_str = resolved_date
+        step5_result = run_step('generate_html',
+                                [os.path.join(SCRIPTS_DIR, 'generate_html.py'), '--date', date_str])
+        reporter.record('generate_html', step5_result)
 
     # Step 6: 双向链接增强
-    date_str = args.date or time.strftime('%Y-%m-%d')
-    run_step('enrich_backlinks — 双向链接',
-             [os.path.join(SCRIPTS_DIR, 'enrich_backlinks.py'), '--date', date_str])
+    date_str = resolved_date
+    step6_result = run_step('enrich_backlinks — 双向链接',
+                            [os.path.join(SCRIPTS_DIR, 'enrich_backlinks.py'), '--date', date_str])
+    reporter.record('enrich_backlinks', step6_result)
 
     # Step 7: 阅读笔记生成
-    run_step('create_reading_notes — 阅读笔记',
-             [os.path.join(SCRIPTS_DIR, 'create_reading_notes.py'), '--date', date_str])
+    step7_result = run_step('create_reading_notes — 阅读笔记',
+                            [os.path.join(SCRIPTS_DIR, 'create_reading_notes.py'), '--date', date_str])
+    reporter.record('create_reading_notes', step7_result)
 
     # Step 8: AI 深度阅读报告
     if not args.skip_ai_report and not args.no_ai:
@@ -233,7 +419,8 @@ def main():
         ]
         if args.date and args.ai_report_range == 1:
             step8_args += ['--date', args.date]
-        run_step('generate_ai_report — AI 阅读日报', step8_args)
+        step8_result = run_step('generate_ai_report — AI 阅读日报', step8_args)
+        reporter.record('generate_ai_report', step8_result)
 
     elapsed = time.time() - started
 
@@ -243,11 +430,24 @@ def main():
     # 关掉的办法有两个：`--keep-images`，或配置 `dailyKeepImages=true`。
     from _utils import cleanup_day_images, output_root
     day_dir = os.path.join(output_root(), 'biz-daily', date_str)
-    stats = cleanup_day_images(day_dir, cli_flag=getattr(args, 'keep_images', False), config=config)
-    if stats.get('kept'):
-        print('  images/ 已保留（--keep-images 或 dailyKeepImages=true）')
-    elif stats.get('removed'):
-        print(f'  images/ 已清理：{stats["removed"]:,} 个文件，释放 {stats["bytes"]/1024/1024:.0f} MB')
+    try:
+        stats = cleanup_day_images(day_dir, cli_flag=getattr(args, 'keep_images', False), config=config)
+    except Exception as exc:
+        print(f'[FAIL] images cleanup 失败（{type(exc).__name__}）')
+        reporter.cleanup = {'status': 'failed', 'reason': 'cleanup_failed'}
+    else:
+        if stats.get('kept'):
+            print('  images/ 已保留（--keep-images 或 dailyKeepImages=true）')
+            reporter.cleanup = {'status': 'skipped', 'reason': 'keep_images', 'kept': True}
+        elif stats.get('removed'):
+            print(f'  images/ 已清理：{stats["removed"]:,} 个文件，释放 {stats["bytes"]/1024/1024:.0f} MB')
+            reporter.cleanup = {'status': 'ok', 'removed': int(stats.get('removed') or 0),
+                                'bytes': int(stats.get('bytes') or 0)}
+        elif stats.get('missing'):
+            reporter.cleanup = {'status': 'skipped', 'reason': 'images_missing'}
+        else:
+            reporter.cleanup = {'status': 'ok', 'removed': int(stats.get('removed') or 0),
+                                'bytes': int(stats.get('bytes') or 0)}
 
     print(f'\n{"="*50}')
     print(f'  流水线完成！耗时 {elapsed/60:.1f} 分钟')

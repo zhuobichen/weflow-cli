@@ -55,7 +55,7 @@ async function boot(writeText: (text: string) => Promise<void>): Promise<Booted>
 
   window.fetch = (async (url: string) => {
     if (String(url).includes('/api/ask')) {
-      return { ok: true, json: async () => ({ ok: true, reply: '建议这样回：\n1. 今天下班前发你' }) }
+      return { ok: true, json: async () => ({ ok: true, status: 'replied', reply: '建议这样回：\n1. 今天下班前发你' }) }
     }
     return { ok: true, json: async () => ({ channelActive: false, quota: { used: 1, limit: 100 }, memoryBucket: 'u1' }) }
   }) as any
@@ -144,7 +144,7 @@ test('回答里的尖括号是文字，不是标签 —— 复制按钮不改变
   const before = window.document.querySelectorAll('script').length
   const evil = '<script>window.__pwned = 1</script><img src=x onerror="window.__pwned=2">'
   window.fetch = (async (url: string) => {
-    if (String(url).includes('/api/ask')) return { ok: true, json: async () => ({ ok: true, reply: evil }) }
+    if (String(url).includes('/api/ask')) return { ok: true, json: async () => ({ ok: true, status: 'replied', reply: evil }) }
     return { ok: true, json: async () => ({ channelActive: false, quota: { used: 1, limit: 100 }, memoryBucket: 'u1' }) }
   }) as any
   await ask('来点坏东西')

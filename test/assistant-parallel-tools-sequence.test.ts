@@ -49,7 +49,12 @@ test('runToolCall：失败提醒与取图走 deferred，不直接插进 messages
   assert.doesNotMatch(fn, /messages\.push\(\{ role: 'system', content: toolFailureNudge/)
 })
 
-test('runToolCall 签名带 deferred 默认参数（快路径单工具不传，保持原行为）', () => {
+test('runToolCall 签名带 deferred 默认参数；预派发显式传入并同批收尾（D-272）', () => {
+  const dc = src.indexOf('private async dispatchCapability')
+  const dp = src.slice(dc, dc + 1800)
+  assert.match(dp, /const deferred: ApiMessage\[\] = \[\]/, '预派发也要显式收集附加消息')
+  assert.match(dp, /runToolCall\([^)]*deferred\)/, '预派发必须把 deferred 传给 runToolCall')
+  assert.match(dp, /messages\.push\(\.\.\.deferred\)/, '预派发在同批 tool 消息写完后一次性追加')
   assert.match(src, /trace: TurnTrace, deferred: ApiMessage\[\] = \[\]\)/,
     'deferred 必须可选——快路径只调一个工具，没有并行问题')
 })

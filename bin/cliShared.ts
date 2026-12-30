@@ -199,11 +199,13 @@ export async function runOneExport(
   const { execFile } = await import('child_process')
   const { promisify } = await import('util')
 
+  let mediaSummary: unknown
   if ((opts.media && (format === 'json' || format === 'txt' || format === 'excel' || format === 'jsonl')) || (format === 'jsonl' && opts.retryMedia)) {
     const media = await exportService.extractMedia(talker, opts.output, !!opts.json, { fullImages: opts.fullImages === true }, limit, opts.date || '')
     if (!media.success) {
       return { result: media, zip: null, error: media.error || '媒体抽取失败' }
     }
+    mediaSummary = media.media
   } else if (opts.media && format === 'html' && !opts.json) {
     // HTML 的用法是"单文件可分享"，不写文档本体。静默忽略开关会让人以为它生效了。
     console.error(chalk.gray('  提示：HTML 导出不含文档本体（单文件分享的用法），--media 对它不生效；'))
@@ -243,6 +245,9 @@ export async function runOneExport(
       return { result: { success: false, code: 'INVALID_FORMAT', error: `不支持的格式: ${format}` }, zip: null, error: 'INVALID_FORMAT' }
   }
 
+  if (result?.success && result.media == null && mediaSummary != null) {
+    result = { ...result, media: mediaSummary }
+  }
   let zip: { path: string; entries: number; encrypted: boolean } | null = null
   if (opts.zip && result?.success) {
     // 只打包本次产物：导出文件 + 同名的 _assets 目录 + 媒体报告。

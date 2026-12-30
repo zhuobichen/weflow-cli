@@ -15,7 +15,8 @@ Agent 有独立版本号（与 npm 包版本解耦，因为 Agent 迭代比发�
 
 | 版本 | 日期 | 摘要 | 对应决策/迭代 |
 |---|---|---|---|
-| **agent-v1.3.1**（当前） | 2026-12-28 | `search_knowledge` 语义兜底四态分开：未配置（没查）/执行失败/已执行 0 命中/命中；不再把没查过或查失败说成「语义索引里也没找到」（审阅 C 卡 S11/S12） | EXP-055 / D-267 |
+| **agent-v1.4.0**（当前） | 2026-12-30 | Agent Harness 可靠性修复 A–F（施工交接包）：自然日期取数与分页/覆盖回执；调用级读/写回执接入证据守卫与纠错退路；待办歧义拒绝自选 id、写入与记忆落盘如实回报；CLI/面板/通道对错误/空/耗尽一致收口；重置清指针与跨进程记忆按用户合并；预派发与模型工具批次统一追加提醒；长程探针隔离与判分 | EXP-056 / D-272 |
+| agent-v1.3.1 | 2026-12-28 | `search_knowledge` 语义兜底四态分开：未配置（没查）/执行失败/已执行 0 命中/命中；不再把没查过或查失败说成「语义索引里也没找到」（审阅 C 卡 S11/S12） | EXP-055 / D-267 |
 | agent-v1.3.0 | 2026-12-26 | 缺数据时说清边界（B3）：`get_messages`/`get_messages`/`search_messages`/`search_chats` 带覆盖与边界说明（索引覆盖率不冒充分片覆盖率）；`ask` 在分片不可读/完整范围无交付/另一事项「已发」/重名/同秒时保留判断、不越界断言；`get_daily_report` 与 MCP `wechat.get_daily` 把来源「失败」与「未更新」分开计数并保留成功来源 | EXP-054 / D-259 |
 | agent-v1.2.0 | 2026-12-26 | 读取侧会话可见性（issue #31）：`readVisibility=off\|blacklist\|whitelist` 时助手/MCP 读工具源头排除隐藏会话；默认 off，发送权限不变 | EXP-053 / D-250 |
 | agent-v1.1.0 | 2026-12-18 | 新增专题空间 3 个助手工具：`list_topics` / `topic_scan` / `get_topic`（按「一件事」跨聊天/公众号/收藏/待办汇集；增量、带 ref/why） | EXP-052 |
@@ -47,6 +48,20 @@ Agent 有独立版本号（与 npm 包版本解耦，因为 Agent 迭代比发�
 详细规则见 `AGENTS.md` Documentation Protocol。
 
 ---
+
+## 2026-12-30 · Agent Harness 可靠性修复 A–F（EXP-056，D-272）
+
+**触发.** `weflow-harness-handoff.zip` 的审查（基线 `20f56c5`，Agent 1.3.1）在 15 条集成用例上 12 条失败：取错日期范围（昨天/前天/上周）、收藏读取失败被当成"未找到"、无依据数字冒充结果、控制/跳过调用被当成查询证据、补问抛错放回被否决的原答复、过期实例覆盖新偏好、模型失败被识别为成功、评测只凭 produced 判写入。
+
+**改法.** 按工单拆成六块，均只修现有行为、保持工具集合/权限/默认开关与 `weflow-agent/v1`：
+- **A 日期/分页**：`dateRange.calendarBounds` 只接受单一日历词；词法在保留 `since='前天'` 约定时补显式 `until`，上周/上月同时给起止；`readMessagesForTool` 把 `pagination`/`failure` 透传到 `ReadMeta`，`renderMessageReadNote` 把"分片可读"与"整段读完"分开（到 limit → 可能还有；无分页信息 → 不宣称全部）。
+- **B 证据/纠错**：新增 `assistantReceipts`（读 hit/miss/failed/not-run/denied + coverage/mayHaveMore/fullText；写 changed/unchanged/refused/unknown；control/skipped/unclassified）。`read_favorite` 区分失败/无匹配/仅摘要/正文；`get_messages`/`search_knowledge` 按分支留回执并按查询对象+时间范围分 scope。守卫 `fabricatedAfterNotFound` 按回执 `subject`/scope 归并同对象证据、按子句核对（另一对象命中不为未命中对象背书；全文主张须同对象 fullText=true；subject 仅本轮使用、写轨迹前剥离；旧回执按工具原文对象名兜底；保留旧工具无回执的文本路径）；补问校验改看整轮证据，补问异常/耗尽时 `failedCorrection` 不再放回被判定无依据的答复。
+- **C 写入/评测**：`set_todo_status` 对"用户未确认的多条同名候选"拒绝模型自选 id，写入回执取实际脚本返回/前后状态；`save_memory` 与「记住」直接路径核对 `lastSaveError`，落盘失败不承诺持久化；轨迹 `ToolStep.receipt` 只存回执元数据；评测 `neverSucceeds` 读回执而非 `produced`，缺回执/旧轨迹/结果不明报"观测缺失"；`extract_todos.py` 评测桩改为有状态模拟 list/done/undone 并校验目标与参数。
+- **D 入口一致**：`runTurn` 用本轮局部 `TurnEnd` 收口（answer/error/empty/exhausted），保留 `handleMessage` 字符串外壳；模型错误/空回复 → `error/TURN_FAILED` 安全提示，耗尽失败但保留已脱敏的已核实部分；未预期异常不外泄（仅有意的场景校验错误经脱敏保留）；通道对 error 也发送安全提示（拒绝/忽略仍不发）；面板额度分支不附旧轨迹、需本轮新轨迹才附，`lastTurnTrace()` 与 `recentTrace()` 分工；renderer 只在 `status==='replied'` 时当成功并播放 hop；CLI 只取本轮轨迹。
+- **E 记忆**：`AssistantMemory` 记录每用户磁盘基线，`refreshUser` 在回合前刷新且不覆盖未保存修改；`save()` 在短写锁内读-合并-原子写（锁不跨模型/工具 await），按用户三方合并：保留磁盘新偏好、只并入本地新增事实/窗口、不复活本地已顶掉/已清空的旧事实；重置/删除遇到基线后磁盘变更时保留较新磁盘版本并通过 `lastSaveError` 报告未保存。清空记忆同时清该用户 `lastContact`/`lastRetrieval`/按用户隔离的 `privilege`，不动其他用户与审计，`traces` 保留给「轨迹」命令。
+- **F 循环/探针**：`dispatchCapability` 与 `runReactLoop` 共用 deferred 收尾（同批 tool 消息连续写完后一次性追加失败提醒/成功提醒/图片）；长程探针改用独立临时家目录+合成用户，要求 20 条按序可解析 success 回复，最后同时答对姓名与年龄；错年龄/只答一项/否认/提前退出/额外回复都判失败；判分器纯函数合成测试，未实际跑付费长程。
+
+**验证.** 见 `docs/DECISIONS.md` D-272 的验证段与本次交付报告；包内 `verify.mjs` 18/18（参考实现未复制进 `src`）；交接包 15 条集成用例从 3/15 → 15/15；新增回归覆盖 A 日期边界、B 回执/守卫、C 状态桩/回执判分、D 入口一致、E 合并/冲突/双进程、F 批次顺序/探针判分。未使用真实微信数据、未调用付费模型、未推送/发布。
 
 ## 2026-12-28 · `search_knowledge` 的“没查”不能写成“也没找到”（EXP-055，审阅 C 卡）
 

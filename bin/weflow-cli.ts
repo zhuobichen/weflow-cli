@@ -4,8 +4,8 @@ import type { AvatarResult, DraftReplyResult, ExtrasResult, GraphResult, LedgerR
 import chalk from 'chalk'
 import { loadInquirer, prompt } from '../src/utils/interactivePrompt.js'
 import { basename, join } from 'path'
-import { existsSync, readFileSync, statSync, writeFileSync } from 'fs'
-import { homedir } from 'os'
+import { existsSync, readFileSync, statSync, writeFileSync, unlinkSync } from 'fs'
+import { homedir, tmpdir } from 'os'
 import { SYNC_SCHEMA, SYNC_SOURCE, syncStateStore } from '../src/services/syncState.js'
 import { SyncRangeRequiredError, runSync } from '../src/services/syncService.js'
 import { probeCursorReadiness } from '../src/services/cursorProbe.js'
@@ -17,6 +17,12 @@ import { NtCore } from '../src/core/ntCore.js'
 import { configService } from '../src/services/configService.js'
 import { mergeKeyMap, ntPathsFromScan } from '../src/utils/keyMapMerge.js'
 import { redactForReport } from '../src/services/diagnosticReport.js'
+import { bookId, bookHint } from './nextHints.js'
+import { buildPipelineRunPlan } from './pipelinePlan.js'
+import {
+  evaluateDailyArtifacts, formatDailySourceSummary, hasFailedCleanup, runMailStep, summarizeExportBatch,
+  type PipelineStepResult,
+} from './outputReceipts.js'
 import { nextSteps, renderDiagnosticReport } from '../src/services/diagnosticReport.js'
 import { buildTaskReadiness, type MessageReadProbe, type SearchIndexProbe } from '../src/services/taskReadiness.js'
 import { chatService } from '../src/services/chatService.js'
@@ -99,6 +105,40 @@ function resolveAiKey(explicit?: string): string {
     || (configService.get('aiBaseUrl') ? configService.get('aiApiKey') : '')
     || configService.get('deepseekApiKey') || ''
   return picked
+}
+
+/** D2：pipeline 用私有环境变量把本次各步骤结果写到临时 JSON（不改公开参数/协议）。 */
+function makePipelineResultFile(): string {
+  return join(tmpdir(), `weflow-pipeline-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.json`)
+}
+function readPipelinePayload(file: string): {
+  steps?: PipelineStepResult[]; success?: boolean; cleanup?: unknown; failedSteps?: string[]
+} | undefined {
+  try {
+    if (!existsSync(file)) return undefined
+    const data = JSON.parse(readFileSync(file, 'utf8'))
+    if (!data || typeof data !== 'object') return undefined
+    return {
+      ...(Array.isArray(data.steps) ? { steps: data.steps } : {}),
+      ...(typeof data.success === 'boolean' ? { success: data.success } : {}),
+      ...(data.cleanup !== undefined ? { cleanup: data.cleanup } : {}),
+      ...(Array.isArray(data.failedSteps) ? { failedSteps: data.failedSteps } : {}),
+    }
+  } catch { return undefined }
+}
+function removeTempFile(file: string): void {
+  try { unlinkSync(file) } catch { /* 临时文件清理失败不影响结果 */ }
+}
+const PIPELINE_STEP_LABELS: Record<string, string> = {
+  ok: '完成', failed: '失败', skipped: '跳过', not_requested: '未请求',
+}
+function formatPipelineSteps(steps: PipelineStepResult[]): string[] {
+  const mark: Record<string, string> = { ok: '✓', failed: '✗', skipped: '-', not_requested: '·' }
+  return steps.map(step => {
+    const status = String(step.status || '')
+    const label = PIPELINE_STEP_LABELS[status] || status || '未知'
+    return `  ${mark[status] || '?'} ${step.name || step.id || ''} · ${label}`
+  })
 }
 
 import { disabledIds, describeSkill, readSkillBody, scanSkills, skillRoots, skillState } from '../src/services/assistantSkills.js'
@@ -1749,15 +1789,14 @@ program
       }
     }
 
-    const summary = {
-      success: ok > 0, format, total: targets.length, succeeded: ok,
-      failed: targets.length - ok, items,
-    }
+    const summary = summarizeExportBatch(items, format, targets.length)
     if (opts.json) {
       console.log(JSON.stringify(summary, null, 2))
     } else {
       console.log('')
-      console.log(chalk.cyan(`批量导出完成：成功 ${ok} / ${targets.length}`))
+      const pendingNote = summary.pendingCoverage > 0 ? `（其中 ${summary.pendingCoverage} 项覆盖待核）` : ''
+      const failedNote = summary.failed > 0 ? `，失败 ${summary.failed}` : ''
+      console.log(chalk.cyan(`批量导出完成：成功 ${summary.succeeded} / ${summary.total}${pendingNote}${failedNote}`))
       for (const it of items) {
         if (!it.success) console.log(chalk.red(`  ✗ ${it.talker}: ${it.error}`))
         else if (it.meta && it.meta.coverage && it.meta.coverage !== 'complete') {
@@ -1765,7 +1804,7 @@ program
         }
       }
     }
-    if (ok === 0) process.exit(1)
+    if (summary.succeeded === 0) process.exit(1)
   })
 
 // ==================== evidence ====================
@@ -2429,6 +2468,10 @@ snsCmd
     })
 
     if (!result.success || !result.timeline || result.timeline.length === 0) {
+      if (!result.success) {
+        process.exitCode = 1
+        if (!opts.json) { console.error(chalk.red('朋友圈动态读取失败，无法判断是否有记录')); return }
+      }
       if (opts.json) { console.log(JSON.stringify({ success: result.success, timeline: [], error: result.error || null })); return }
       console.log(chalk.gray(`未找到朋友圈动态${result.error ? `: ${result.error}` : ''}`))
       console.log(chalk.gray('提示: 在微信客户端打开朋友圈让数据落盘后再查询'))
@@ -2473,6 +2516,10 @@ snsCmd
 
     const result = await chatService.getSnsUsernames()
     if (!result.success || !result.usernames || result.usernames.length === 0) {
+      if (!result.success) {
+        process.exitCode = 1
+        if (!opts.json) { console.error(chalk.red('朋友圈用户列表读取失败，无法判断是否有记录')); return }
+      }
       if (opts.json) { console.log(JSON.stringify({ success: result.success, usernames: [], error: result.error || null })); return }
       console.log(chalk.gray('本地缓存中无朋友圈动态'))
       return
@@ -2513,6 +2560,7 @@ snsCmd
     const myWxid = configService.get('wxid') || undefined
     const result = await chatService.getSnsExportStats(myWxid)
     if (!result.success || !result.data) {
+      process.exitCode = 1
       if (opts.json) { console.log(JSON.stringify({ success: false, code: 'SNS_STATS_FAILED', error: result.error || '获取统计失败' })); return }
       console.log(chalk.gray(`获取统计失败${result.error ? `: ${result.error}` : ''}`))
       return
@@ -2567,6 +2615,7 @@ snsCmd
     const result = await chatService.getSnsComments({ tid, limit })
     if (!result.success) {
       if (opts.json) { console.log(JSON.stringify({ success: false, code: 'SNS_COMMENTS_FAILED', error: result.error || '读取评论失败' })); process.exit(1) }
+      process.exitCode = 1
       console.log(chalk.gray(`读取评论失败${result.error ? `: ${result.error}` : ''}`))
       return
     }
@@ -3283,25 +3332,21 @@ program
           const wikiLimit = parseCliInteger(opts.wikiLimit, 'wiki-limit', 1, 1000, opts.json)
           const aiReportRange = parseCliInteger(opts.aiReportRange, 'ai-report-range', 1, 365, opts.json)
           const sources = opts.source as string[]
-          const noAi = opts.ai === false
-          const preview = {
-            success: true,
-            dryRun: true,
-            action: 'pipeline.run',
-            dateSpecified: !!opts.date,
-            sourceCount: sources.length,
-            engine: opts.engine,
-            aiEnabled: !noAi,
-            cloudAiEnabled: !noAi && ['deepseek', 'claude'].includes(opts.engine),
-            vaultSyncEnabled: !opts.skipVault,
-            htmlEnabled: !opts.skipHtml,
-            wikiEnabled: !opts.skipWiki && !noAi,
-            classifyEnabled: !opts.skipClassify && !noAi,
-            aiReportEnabled: !opts.skipAiReport && !noAi,
-          }
+          // A4：预览与执行共享同一份计划（纯函数，测试可直接对比 preview 与 argv）
+          const plan = buildPipelineRunPlan({
+            engine: opts.engine, date: opts.date, interest: opts.interest,
+            wikiLimit, aiReportRange, sources,
+            skipClassify: opts.skipClassify, deep: opts.deep,
+            withWiki: opts.withWiki, withVault: opts.withVault,
+            skipHtml: opts.skipHtml, skipAiReport: opts.skipAiReport,
+            ai: opts.ai, summary: opts.summary,
+            configDailyAiEnabled: configService.get('dailyAiEnabled'),
+          })
+          const preview = plan.preview
+          const noAi = !preview.aiEnabled
           if (opts.dryRun) {
             if (opts.json) console.log(JSON.stringify(preview))
-            else console.log(chalk.cyan(`流水线预览：${sources.length || '全部'} 个指定来源，AI ${noAi ? '关闭' : '开启'}，Vault 同步 ${opts.skipVault ? '关闭' : '开启'}`))
+            else console.log(chalk.cyan(`流水线预览：${sources.length || '全部'} 个指定来源，AI ${noAi ? '关闭' : '开启'}，Vault 同步 ${preview.vaultSyncEnabled ? '开启' : '关闭'}，Wiki 编译 ${preview.wikiEnabled ? '开启' : '关闭'}`))
             return
           }
           if (!opts.yes) {
@@ -3312,7 +3357,7 @@ program
             const { confirmed } = await prompt([{
               type: 'confirm',
               name: 'confirmed',
-              message: `确认运行流水线？将抓取内容并写入本地输出${opts.skipVault ? '' : '，同时替换当天 Vault 副本'}。`,
+              message: `确认运行流水线？将抓取内容并写入本地输出${preview.vaultSyncEnabled ? '，同时替换当天 Vault 副本' : ''}${preview.wikiEnabled ? '，编译概念页' : ''}。`,
               default: false,
             }])
             if (!confirmed) {
@@ -3326,34 +3371,58 @@ program
           const pkgRoot = resolvePackageRoot()
           const script = join(pkgRoot, 'scripts', 'pipeline.py')
 
-          const args: string[] = [
-            script,
-            '--engine', opts.engine,
-            '--interest', opts.interest,
-            '--wiki-limit', String(wikiLimit),
-            '--ai-report-range', String(aiReportRange),
-          ]
-          if (opts.date) args.push('--date', opts.date)
-          for (const source of sources) args.push('--source', source)
-          if (opts.skipClassify) args.push('--skip-classify')
-          if (opts.deep) args.push('--deep')
-          if (opts.withWiki) args.push('--with-wiki')
-          if (opts.withVault) args.push('--with-vault')
-          if (opts.skipHtml) args.push('--skip-html')
-          if (opts.skipAiReport) args.push('--skip-ai-report')
-          if (noAi) args.push('--no-ai')
-          if (opts.noSummary && !noAi) args.push('--no-summary')
+          const args: string[] = [script, ...plan.args]
 
-          await runPythonCli(script, args.slice(1), {
-            json: !!opts.json,
-            code: 'PIPELINE_FAILED',
-            humanLabel: '流水线失败',
+          const resultFile = makePipelineResultFile()
+          const pipelineEnv = {
+            ...(opts.apiKey ? { DEEPSEEK_API_KEY: String(opts.apiKey) } : {}),
+            WEFLOW_PIPELINE_RESULT_FILE: resultFile,
+          }
+          const { runPythonScriptAt } = await import('../src/services/pythonBridge.js')
+          const run = await runPythonScriptAt(script, args.slice(1), {
             timeoutMs: 600_000,
-            // JSON 模式只回 {success, action}，不把脚本文本塞进机器输出
-            suppressStdout: true,
-            env: opts.apiKey ? { DEEPSEEK_API_KEY: String(opts.apiKey) } : undefined,
+            env: pipelineEnv,
           })
-          if (opts.json) console.log(JSON.stringify({ success: true, action: 'pipeline.run' }))
+          const payload = readPipelinePayload(resultFile)
+          const steps = payload?.steps
+          removeTempFile(resultFile)
+          const failedSteps = (steps || []).filter(step => step.status === 'failed')
+          const stepFailure = failedSteps.length > 0 || payload?.success === false
+          if (!run.ok || stepFailure || !payload) {
+            const failedNames = failedSteps.map(step => String(step.id || step.name || '')).filter(Boolean)
+            const error = String((run as any).error || '').trim()
+              || (stepFailure
+                ? `流水线步骤未全部成功${failedNames.length ? `：${failedNames.join('、')}` : ''}`
+                : '')
+              || (payload ? '' : '未取得逐步骤结果，不能确认每一步成功')
+              || safeSubprocessError(run, '流水线失败') || '流水线失败'
+            if (opts.json) {
+              console.log(JSON.stringify({
+                success: false, code: 'PIPELINE_FAILED', error,
+                ...(steps ? { steps } : {}),
+                ...(payload?.cleanup !== undefined ? { cleanup: payload.cleanup } : {}),
+              }))
+            } else {
+              if (steps?.length) {
+                console.error(chalk.red('\n流水线未全部成功：'))
+                for (const line of formatPipelineSteps(steps)) console.error(line)
+              }
+              console.error(chalk.red(`\n✗ 流水线失败：${error}`))
+            }
+            process.exit(1)
+          }
+          if (opts.json) {
+            console.log(JSON.stringify({
+              success: true, action: 'pipeline.run',
+              ...(steps ? { steps } : {}),
+              ...(payload?.cleanup !== undefined ? { cleanup: payload.cleanup } : {}),
+            }))
+          } else if (steps?.length) {
+            console.log(chalk.cyan('\n流水线结果：'))
+            for (const line of formatPipelineSteps(steps)) console.log(line)
+          } else {
+            console.log(chalk.gray('流水线进程已结束；未取得逐步骤结果，不能确认每一步都成功。'))
+          }
         })
     )
 
@@ -3594,9 +3663,13 @@ program
           requireCliChoice(opts.line, ['wiki', 'chat', 'all'], 'line', opts.json)
           const topK = parseCliInteger(opts.topK, 'top-k', 1, 100, opts.json)
           const days = parseCliInteger(opts.days, 'days', 1, 3650, opts.json)
+          // D3：资料线切换提示只在人读终端且未走 JSON 时出现；Python 输出被桥捕获，
+          // 子进程 isatty 不可用，由父进程用私有环境变量传目标状态（用户环境不能覆盖）。
           await runPythonCmd(script, [query, '--type', opts.type, '--line', opts.line,
                                       '--top-k', String(topK), '--days', String(days),
-                                      ...(opts.json ? ['--json'] : [])])
+                                      ...(opts.json ? ['--json'] : [])], undefined, 'DEEPSEEK_API_KEY', {
+            WEFLOW_INTERNAL_HINT_TTY: !opts.json && process.stdout.isTTY ? '1' : '0',
+          })
         })
     )
 
@@ -4096,9 +4169,12 @@ program
         const b = d.books[i]
         const num = String(i + 1).padStart(2)
         const star = b.rating ? ` ⭐${b.rating}` : ''
-        console.log(`  ${num}. ${b.title}  ${chalk.gray(b.author)}${star}`)
+        const id = process.stdout.isTTY ? bookId(b.bookId) : undefined
+        console.log(`  ${num}. ${b.title}  ${chalk.gray(b.author)}${star}${id ? `  书籍 ID ${id}` : ''}`)
         if (b.intro) console.log(`     ${chalk.gray(b.intro.slice(0, 80))}`)
       }
+      const hint = bookHint({ tty: !!process.stdout.isTTY, json: !!opts.json }, d.books || [])
+      if (hint) console.log(chalk.gray(`  下一步  ${hint}`))
     })
 
   wereadCmd
@@ -4198,12 +4274,14 @@ program
     })
 
   // 辅助函数
-  async function runPythonCmd(script: string, args: string[], apiKey?: string, apiKeyVariable = 'DEEPSEEK_API_KEY') {
+  async function runPythonCmd(script: string, args: string[], apiKey?: string, apiKeyVariable = 'DEEPSEEK_API_KEY',
+                              extraEnv?: Record<string, string>) {
+    const env = { ...(apiKey ? { [apiKeyVariable]: apiKey } : {}), ...(extraEnv || {}) }
     await runPythonCli(script, args, {
       code: 'PYTHON_COMMAND_FAILED',
       humanLabel: '执行失败',
       timeoutMs: 120_000,
-      env: apiKey ? { [apiKeyVariable]: apiKey } : undefined,
+      env: Object.keys(env).length ? env : undefined,
     })
   }
 
@@ -5523,7 +5601,7 @@ program
       ? isoDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))
       : localDate)
     const apiKey = resolveAiKey(opts.apiKey)
-    const noAi = opts.ai === false || configService.get('dailyAiEnabled') === 'false'
+    const noAi = opts.ai === false || String(configService.get('dailyAiEnabled')).toLowerCase().trim() === 'false'
     const dailyLog = (...values: any[]) => opts.json ? console.error(...values) : console.log(...values)
 
     const artifactStatus = (targetDate: string) => {
@@ -5539,12 +5617,21 @@ program
       }
     }
     const isComplete = (targetDate: string): boolean => Object.values(artifactStatus(targetDate)).every(Boolean)
+    const sourceSummary = (targetDate: string): Record<string, unknown> | undefined => {
+      try {
+        const data = JSON.parse(readFileSync(join(resolveOutputRoot(), 'biz-daily', targetDate, '.articles.json'), 'utf8'))
+        const summary = data?.sourceStatus?.summary
+        return summary && typeof summary === 'object' ? summary : undefined
+      } catch { return undefined }
+    }
 
-    const runPipeline = (targetDate: string): Promise<number> => new Promise((resolve) => {
+    const runPipeline = (targetDate: string): Promise<{
+      code: number; steps: PipelineStepResult[] | undefined; cleanup?: unknown
+    }> => new Promise((resolve) => {
       const args = [pipeline, '--date', targetDate, '--engine', noAi ? 'local' : 'deepseek', '--interest', 'AI']
       if (noAi) args.push('--no-ai')
       // 与 --no-ai 不同：这一条保留判断（Jev），只关掉 LLM 的文字生成。
-      if (opts.noSummary && !noAi) args.push('--no-summary')
+      if (opts.summary === false && !noAi) args.push('--no-summary')
       // 默认由 pipeline 在收尾时删掉当天的 images/；这条是"别删"的开关。
       if (opts.keepImages) args.push('--keep-images')
       if (opts.skipImages) args.push('--skip-images')
@@ -5556,7 +5643,9 @@ program
       if (opts.skipClassify) args.push('--skip-classify')
       // 只在**给了**这个旗标时才解析数字：`--prefetch-bodies`（不带数字）是合法的，
       // 而默认并发数只在 python 侧写一份（这里再写一份迟早漂移）。
-      if (opts.prefetchBodies !== undefined) {
+      if (opts.prefetchBodies === false) {
+        args.push('--no-prefetch-bodies')
+      } else if (opts.prefetchBodies !== undefined) {
         args.push('--prefetch-bodies')
         if (opts.prefetchBodies !== true) {
           args.push(String(parseCliInteger(opts.prefetchBodies, 'prefetch-bodies', 1, 64, !!opts.json)))
@@ -5564,17 +5653,25 @@ program
       }
 
       dailyLog(chalk.cyan(`\n📰 正在生成 ${targetDate} 公众号日报${noAi ? '（AI 已关闭）' : ''}...\n`))
+      const resultFile = makePipelineResultFile()
       const child = spawn(getPythonCommand(), args, {
         windowsHide: true,
         stdio: opts.json ? ['ignore', 'pipe', 'pipe'] : 'inherit',
-        env: pythonProcessEnv(apiKey),
+        env: { ...pythonProcessEnv(apiKey), WEFLOW_PIPELINE_RESULT_FILE: resultFile },
       })
       if (opts.json) {
         child.stdout?.pipe(process.stderr)
         child.stderr?.pipe(process.stderr)
       }
-      child.on('error', () => resolve(1))
-      child.on('exit', (code) => resolve(code || 0))
+      const done = (code: number) => {
+        const payload = readPipelinePayload(resultFile)
+        const steps = payload?.steps
+        const cleanup = payload?.cleanup
+        removeTempFile(resultFile)
+        resolve({ code, steps, ...(cleanup !== undefined ? { cleanup } : {}) })
+      }
+      child.on('error', () => done(1))
+      child.on('close', (code) => done(code === 0 ? 0 : (code && code > 0 ? code : 1)))
     })
 
     if (opts.dryRun) {
@@ -5592,9 +5689,13 @@ program
         child.stdout?.pipe(process.stderr)
         child.stderr?.pipe(process.stderr)
       }
-      child.on('exit', (code) => {
-        if (opts.json) console.log(JSON.stringify({ success: code === 0, dryRun: true, date, aiEnabled: false }))
-        process.exit(code || 0)
+      let failedToSpawn = false
+      child.once('error', () => { failedToSpawn = true })
+      child.once('close', (code) => {
+        const ok = !failedToSpawn && code === 0
+        if (opts.json) console.log(JSON.stringify({ success: ok, dryRun: true, date, aiEnabled: false }))
+        else if (!ok) console.error(chalk.red('日报预览未完成'))
+        if (!ok) process.exitCode = code && code > 0 ? code : 1
       })
       return
     }
@@ -5610,7 +5711,7 @@ program
       process.exit(1)
     }
 
-    if (!apiKey && !noAi) {
+    if (!apiKey && !noAi && (opts.summary !== false || !opts.skipClassify)) {
       if (opts.json) {
         console.log(JSON.stringify({ success: false, code: 'AI_KEY_REQUIRED', error: 'AI 已启用但未配置 API key' }))
         process.exit(1)
@@ -5621,14 +5722,17 @@ program
       process.exit(1)
     }
 
-    if (!opts.date) {
+    if (!opts.date && !opts.yesterday) {
       const previous = new Date(now)
       previous.setDate(previous.getDate() - 1)
       const previousDate = `${previous.getFullYear()}-${String(previous.getMonth() + 1).padStart(2, '0')}-${String(previous.getDate()).padStart(2, '0')}`
       if (!opts.dryRun && !isComplete(previousDate)) {
         dailyLog(chalk.yellow(`\n⚠️ 昨日报不完整，先补生成 ${previousDate}...`))
-        const previousCode = await runPipeline(previousDate)
-        if (previousCode !== 0 || !isComplete(previousDate)) {
+        const previous = await runPipeline(previousDate)
+        const previousCode = previous.code
+        const previousArtifacts = evaluateDailyArtifacts(artifactStatus(previousDate), previous.steps ?? [])
+        const previousComplete = previousArtifacts.readme && previousArtifacts.articleIndex && previousArtifacts.reader
+        if (previousCode !== 0 || !previousComplete) {
           if (opts.json) {
             console.log(JSON.stringify({ success: false, code: 'PREVIOUS_DAILY_INCOMPLETE', date, previousDate }))
             process.exit(previousCode || 1)
@@ -5636,13 +5740,23 @@ program
           console.log(chalk.red(`\n✗ 昨日报补生成失败或仍不完整，已停止当天日报生成。`))
           process.exit(previousCode || 1)
         }
+        if (hasFailedCleanup(previous.cleanup)) {
+          dailyLog(chalk.yellow(`\n⚠️ 昨日报补生成的图片清理未成功，原图可能仍保留在 output/biz-daily/${previousDate}/images/`))
+        }
         dailyLog(chalk.green(`\n✓ 昨日报已补齐: output/biz-daily/${previousDate}/`))
       }
     }
 
-    const code = await runPipeline(date)
+    const run = await runPipeline(date)
+    const code = run.code
     if (code === 0) {
-      const complete = isComplete(date)
+      // A5：产物必须由**本次**运行生成；旧 HTML 仍在也不能把本次 HTML 失败当成功。
+      const artifactsFull = evaluateDailyArtifacts(artifactStatus(date), run.steps ?? [])
+      const artifacts = {
+        readme: artifactsFull.readme, articleIndex: artifactsFull.articleIndex, reader: artifactsFull.reader,
+      }
+      const complete = artifacts.readme && artifacts.articleIndex && artifacts.reader
+      const cleanupFailed = hasFailedCleanup(run.cleanup)
       // 邮件只依赖 `.articles.json`（逐篇摘要已经由 biz_daily 写好），所以放在生成之后、
       // 与"是否完整"无关：不完整时也先把已有的发出去，用户不至于什么都收不到。
       let mail: { ok: boolean; code: number } | null = null
@@ -5650,16 +5764,11 @@ program
         const mailArgs = [dailyMail, '--date', date]
         if (opts.mailTo) mailArgs.push('--to', String(opts.mailTo))
         dailyLog(chalk.cyan('\n📧 正在按主题整理并发邮件...'))
-        mail = await new Promise((resolve) => {
-          const child = spawn(getPythonCommand(), mailArgs, {
-            windowsHide: true,
-            stdio: 'inherit',
-            env: pythonProcessEnv(apiKey),
-          })
-          child.on('error', () => resolve({ ok: false, code: 1 }))
-          child.on('exit', (c) => resolve({ ok: (c || 0) === 0, code: c || 0 }))
+        mail = await runMailStep({
+          spawn, python: getPythonCommand(), script: dailyMail, args: mailArgs, env: pythonProcessEnv(apiKey),
+          json: !!opts.json,
         })
-        if (mail && !mail.ok) dailyLog(chalk.yellow('  ! 邮件没发出去（日报本身已生成，见上面的报错）'))
+        if (mail && !mail.ok) dailyLog(chalk.yellow('邮件步骤未成功，发送结果未确认。请先核对记录，避免重复发送。'))
       }
       if (opts.json) {
         console.log(JSON.stringify({
@@ -5668,15 +5777,32 @@ program
           date,
           aiEnabled: !noAi,
           output: `output/biz-daily/${date}`,
-          artifacts: artifactStatus(date),
+          artifacts,
+          ...(run.steps ? { steps: run.steps } : {}),
+          ...(run.cleanup !== undefined ? { cleanup: run.cleanup } : {}),
+          ...(sourceSummary(date) ? { sourceSummary: sourceSummary(date) } : {}),
           mail,
         }, null, 2))
         if (!complete) process.exit(1)
         return
       }
-      console.log(chalk.green(`\n✓ 日报已生成: output/biz-daily/${date}/`))
-      if (mail) console.log(chalk.green(`✓ 邮件已发送${opts.mailTo ? ` → ${opts.mailTo}` : ''}`))
-      console.log(chalk.gray(`  HTML 阅读器: weflow-cli daily-server --date ${date}`))
+      if (!complete) {
+        const missing = Object.entries(artifacts).filter(([, ok]) => !ok).map(([name]) => name)
+        console.error(chalk.yellow(`日报产物不完整，缺少或为空 · ${missing.join(' / ')}`))
+        const sourceLine = formatDailySourceSummary(sourceSummary(date))
+        if (sourceLine) console.error(chalk.gray(`  ${sourceLine}`))
+        if (cleanupFailed) console.error(chalk.yellow('  ⚠️ 图片清理未成功：原图可能仍保留在当天 images/（详见本机 pipeline 结果或日志）'))
+        process.exitCode = 1
+        return
+      }
+      console.log(chalk.green(`\n✓ 日报文件已就绪 · output/biz-daily/${date}/`))
+      const sourceLine = formatDailySourceSummary(sourceSummary(date))
+      if (sourceLine) console.log(chalk.gray(`  ${sourceLine}`))
+      if (cleanupFailed) console.error(chalk.yellow('  ⚠️ 图片清理未成功：原图可能仍保留在当天 images/（详见本机 pipeline 结果或日志）'))
+      // 邮件脚本已在交互终端说明发送或同日跳过。退出 0 本身不能证明新发了邮件。
+      if (process.stdout.isTTY && !mail) {
+        console.log(chalk.gray(`  下一步  预览本地阅读器的启动设置  weflow-cli daily-server --date ${date} --dry-run`))
+      }
     } else {
       if (opts.json) console.log(JSON.stringify({ success: false, code: 'DAILY_PIPELINE_FAILED', date, aiEnabled: !noAi }))
       process.exit(code || 1)
@@ -6590,7 +6716,11 @@ program
       humanLabel: '检索失败',
       jsonMessage: '检索不可用：先运行 check --json 检查配置与依赖',
       // 会话标识走环境变量，不进参数列表（privacy-paths 测试钉着这条）
-      env: opts.talker ? { WEFLOW_TALKER: String(opts.talker) } : undefined,
+      env: {
+        ...(opts.talker ? { WEFLOW_TALKER: String(opts.talker) } : {}),
+        // Python 输出由桥捕获，子进程的 isatty() 无法反映外层目标。
+        WEFLOW_INTERNAL_HINT_TTY: !opts.json && process.stdout.isTTY ? '1' : '0',
+      },
     })
   })
 

@@ -14,9 +14,10 @@
  * 单一真相源：`capabilities --json` 从这里读，用户与脚本都能查询当前安装的版本。
  */
 export const AGENT_VERSION = {
-  version: '1.3.1',
-  released: '2026-12-28',
-  note: 'search_knowledge 语义兜底区分四态：未配置（没查）、执行失败、已执行 0 命中、命中；'
-    + '不再把没查过/查失败写成「语义索引里也没找到」。B3 的覆盖边界（get_messages/search_messages/'
-    + 'search_chats/get_daily_report）与 ask 保留判断保持。',
+  version: '1.4.0',
+  released: '2026-12-30',
+  note: 'Agent Harness 可靠性修复（Harness A–F）：自然日期的取数边界与分页/覆盖回执；调用级读/写回执'
+    + '接入证据守卫（失败/未命中/控制调用分清，混合命中不误伤）；待办歧义拒绝模型自选 id、'
+    + '写入与记忆落盘如实回报；同一轮结果在 CLI/面板/通道一致（错误/空/耗尽与安全提示）；'
+    + '重置清指针、跨进程记忆按用户合并；预派发与模型工具批次统一追加提醒；长程探针隔离与判分。',
 } as const

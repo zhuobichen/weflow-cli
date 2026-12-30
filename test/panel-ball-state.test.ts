@@ -56,7 +56,7 @@ async function boot(opts: { statusFails?: boolean; overQuota?: boolean } = {}) {
       // **挂住不 resolve**：`busy` 是"正在答"，桩里立刻返回的话，等一个宏任务它就已经被
       // finally 收掉了 —— 断言"此刻正在答"根本来不及成立（第一版就是这么红的）。
       return new Promise((resolve) => {
-        release = () => resolve({ ok: true, status: 200, json: async () => ({ ok: true, reply: '嗯' }) })
+        release = () => resolve({ ok: true, status: 200, json: async () => ({ ok: true, status: 'replied', reply: '嗯' }) })
       })
     }
     return { ok: true, status: 200, json: async () => ({ ok: true }) }

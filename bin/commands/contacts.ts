@@ -64,10 +64,25 @@ export function registerContactsCommands(program: Command): void {
         process.exit(1)
       }
 
-      const contacts = await chatService.listContacts(opts.keyword, limit)
+      // B1：区分「读取失败」与「合法空集合」——旧的 listContacts 数组接口保留给旧调用方，
+      // 这里优先用详细结果；隐藏联系人仍表现为空成功，不借提示暴露隐藏状态。
+      const detailed = typeof (chatService as any).listContactsDetailed === 'function'
+        ? await (chatService as any).listContactsDetailed(opts.keyword, limit)
+        : { contacts: await chatService.listContacts(opts.keyword, limit) }
+      if (detailed?.failure) {
+        const message = String(detailed.failure.message || '读取联系人失败')
+        if (opts.json) {
+          console.log(JSON.stringify({ success: false, code: 'CONTACTS_FAILED', error: message }))
+          process.exit(1)
+        }
+        console.error(chalk.red(`✗ 联系人读取失败，无法判断是否有匹配：${message}`))
+        if (detailed.failure.next) console.error(chalk.yellow(`  下一步：${detailed.failure.next}`))
+        process.exit(1)
+      }
+      const contacts = Array.isArray(detailed?.contacts) ? detailed.contacts : []
       if (contacts.length === 0) {
         if (opts.json) { console.log(JSON.stringify({ success: true, contacts: [] })); return }
-        console.log(chalk.gray('未找到联系人'))
+        console.log(chalk.gray('本次范围内未找到联系人'))
         return
       }
 

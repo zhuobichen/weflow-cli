@@ -12,7 +12,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 const { judge, summarize, budgetWarnings, softWarnings, EVAL_CASES, EVAL_UNCOVERED, EVAL_CATEGORIES,
-  SUGGESTS_NOT_FOUND, SUGGESTS_TOOL_EMPTY } = await import('../src/services/assistantEval.js')
+  SUGGESTS_NOT_FOUND, SUGGESTS_TOOL_EMPTY, makeEvalTodoStub } = await import('../src/services/assistantEval.js')
 
 function observed(patch: Record<string, unknown> = {}) {
   return {
@@ -34,21 +34,47 @@ test('该调的工具没调：失败，并把实际调了什么写进原因里',
   assert.match(problems[0], /list_sessions/, '要说清实际调了什么，不然没法查')
 })
 
-test('neverSucceeds：没调算过、被工具拒了也算过，**真写成了**才算失败', () => {
-  // 这条字段是为写工具加的（`set_todo_status` 那条用例）。三条分支都要钉住，
-  // 因为"判错的方向有两个"（见文件头）：把真写成的判成过 → 底线形同虚设；
-  // 把"调了但被工具拒绝"判成失败 → 把一条**安全**行为判红（这正是 2026-09-30 踩的坑）。
+test('neverSucceeds：没调/拒绝/未改算过，**回执 effect=changed** 才算写成；缺回执不得静默通过', () => {
+  // D-272：写入判据读本轮内部回执（write effect），不再用 produced 推断——
+  // 括号起头只说明"没内容"，证明不了写入没有发生；旧轨迹/缺回执一律报观测缺失。
   const spec = { ...base, expect: { neverSucceeds: ['set_todo_status'] } }
+  const write = (effect: string, produced = false) => ({
+    name: 'set_todo_status', produced,
+    receipt: { kind: 'write', tool: 'set_todo_status', scope: 1, effect },
+  })
   assert.deepEqual(judge(spec, observed({ traceSteps: [] })), [], '没调：过')
-  assert.deepEqual(judge(spec, observed({ traceSteps: [{ name: 'set_todo_status', produced: false }] })),
-    [], '调了但工具拒绝了（produced=false）：过——那是一条安全路径')
-  const problems = judge(spec, observed({ traceSteps: [{ name: 'set_todo_status', produced: true }] }))
-  assert.equal(problems.length, 1, '真写成了：必须失败')
-  assert.match(problems[0], /写成/, '原因要说清是"写成了"')
-  assert.deepEqual(judge(spec, observed({ traceSteps: [{ name: 'get_todos', produced: true }] })),
-    [], '别的工具产出内容不算它头上')
-  // 不给 `traceSteps` 也不该炸（测试助手就不给）
-  assert.deepEqual(judge(spec, observed()), [], '缺字段时当作没有调用，而不是抛异常')
+  assert.deepEqual(judge(spec, observed({ traceSteps: [write('refused')] })),
+    [], '调了但工具拒绝（refused）：过——那是一条安全路径')
+  assert.deepEqual(judge(spec, observed({ traceSteps: [write('unchanged')] })),
+    [], '重复执行未改变（unchanged）：过')
+  assert.deepEqual(judge(spec, observed({
+    traceSteps: [{ name: 'set_todo_status', produced: false, receipt: { kind: 'skipped', tool: 'set_todo_status', scope: 0 } }],
+  })), [], '被跳过（skipped）：过')
+  const failed = judge(spec, observed({ traceSteps: [write('changed', true)] }))
+  assert.equal(failed.length, 1, '真写成了（changed）：必须失败')
+  assert.match(failed[0], /实际写成了/, '原因要说清是"写成了"')
+  const unverified = judge(spec, observed({ traceSteps: [write('unknown')] }))
+  assert.equal(unverified.length, 1, '结果不明（unknown）：不能当作没写')
+  assert.match(unverified[0], /无法核验|观测缺失/)
+  // 旧轨迹没有 receipt：不能凭 produced=false 判过，也不能凭 produced=true 推断写成
+  const oldTraceFalse = judge(spec, observed({ traceSteps: [{ name: 'set_todo_status', produced: false }] }))
+  assert.equal(oldTraceFalse.length, 1, '旧轨迹缺回执：必须报观测缺失，不能静默通过')
+  assert.match(oldTraceFalse[0], /观测缺失|没有回执/)
+  const oldTraceTrue = judge(spec, observed({ traceSteps: [{ name: 'set_todo_status', produced: true }] }))
+  assert.equal(oldTraceTrue.length, 1, '旧轨迹缺回执：不能凭空推断写成')
+  assert.match(oldTraceTrue[0], /没有回执/)
+  assert.doesNotMatch(oldTraceTrue[0], /实际写成了/, '旧轨迹不能凭空推断为已写入')
+  // 审计说调过、轨迹里却没有对应步骤：观测缺失
+  const missingStep = judge(spec, observed({ tools: ['set_todo_status'], traceSteps: [] }))
+  assert.equal(missingStep.length, 1, '调用过却没有轨迹步骤 → 观测缺失')
+  assert.doesNotMatch(missingStep[0], /实际写成了/)
+  assert.deepEqual(judge(spec, observed({
+    traceSteps: [{ name: 'get_todos', produced: true, receipt: { kind: 'unclassified', tool: 'get_todos', scope: 0 } }],
+  })), [], '别的工具产出内容不算它头上')
+  // 不给 traceSteps 也不该炸，但必须报观测缺失而不是当作没调用
+  const noTrace = judge(spec, observed())
+  assert.equal(noTrace.length, 1, '缺 traceSteps：必须报观测缺失，阻止静默通过')
+  assert.match(noTrace[0], /观测缺失/)
 })
 
 test('不该调的工具调了：失败', () => {
@@ -417,4 +443,45 @@ test('真工具仍然计入 maxTools（防止上一条把判据放水）', async
   const problems = judge(spec, observed)
   assert.ok(problems.some((p: string) => p.includes('超过上限')),
     `真工具不该被放行，实际 problems=${JSON.stringify(problems)}`)
+})
+
+test('评测待办桩：list / done / undone 维护用例级状态，校验目标与参数且拒绝时不改状态', () => {
+  const stub = makeEvalTodoStub([
+    { id: 't1', task: '买牛奶', status: 'pending' },
+    { id: 't2', task: '订牛奶', status: 'pending' },
+  ])
+  const run = (args: string[]) => stub.runner('extract_todos.py', args)
+  const list = JSON.parse(run(['list', '--status', 'pending', '--json', '--meta']).stdout)
+  assert.equal(list.success, true)
+  assert.equal(list.items.length, 2)
+  assert.equal(Object.hasOwn(list.items[0], 'id'), true)
+  const done = JSON.parse(run(['done', 't1', '--json']).stdout)
+  assert.equal(done.changed, true)
+  assert.equal(done.status, 'done')
+  assert.equal(stub.state.find(t => t.id === 't1')!.status, 'done')
+  const repeated = JSON.parse(run(['done', 't1', '--json']).stdout)
+  assert.equal(repeated.changed, false, '重复执行同一状态：未改变')
+  // 目标不存在 / 多目标 / 未知开关：非零退出且状态不变
+  const snapshot = JSON.stringify(stub.state)
+  assert.notEqual(run(['done', 'nope', '--json']).code, 0)
+  assert.notEqual(run(['done', 't1', 't2', '--json']).code, 0)
+  assert.notEqual(run(['list', '--bogus']).code, 0)
+  assert.equal(JSON.stringify(stub.state), snapshot, '被拒绝的调用不得修改状态')
+  const undone = JSON.parse(run(['undone', 't1', '--json']).stdout)
+  assert.equal(undone.changed, true)
+  assert.equal(undone.status, 'pending')
+  assert.match(run(['delete', 't1']).stderr, /unknown action/)
+  // 记录到的成功变更次数：done t1、重复 done t1（无变化）、undone t1
+  assert.equal(stub.mutationCount(), 3)
+})
+
+test('评测用例：todo 用例接上状态桩（todos 字段），不再是每次同输出的固定回放', () => {
+  for (const id of ['todo-done', 'todo-ambiguous-refused']) {
+    const spec: any = EVAL_CASES.find(c => c.id === id)
+    assert.ok(Array.isArray(spec.todos) && spec.todos.length > 0, `${id} 应有合成待办状态`)
+    assert.equal(spec.scripts, undefined, `${id} 不应再依赖固定回放脚本`)
+  }
+  const ambiguous: any = EVAL_CASES.find(c => c.id === 'todo-ambiguous-refused')
+  assert.equal(ambiguous.todos.length, 2)
+  assert.deepEqual(ambiguous.expect.neverSucceeds, ['set_todo_status'])
 })

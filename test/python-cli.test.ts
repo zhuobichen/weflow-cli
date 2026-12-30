@@ -119,7 +119,9 @@ test('Knowledge pipeline exposes a side-effect-free no-AI preview', () => {
   assert.equal(data.sourceCount, 2)
   assert.equal(data.aiEnabled, false)
   assert.equal(data.cloudAiEnabled, false)
-  assert.equal(data.vaultSyncEnabled, true)
+  // A4：预览与执行一致——默认不写 Vault/Wiki，只有显式 --with-vault/--with-wiki 才开启
+  assert.equal(data.vaultSyncEnabled, false)
+  assert.equal(data.wikiEnabled, false)
 
   const refused = spawnSync(process.execPath, [
     '--import', 'tsx', entry, 'pipeline', 'run', '--no-ai', '--json',

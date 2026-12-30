@@ -57,6 +57,11 @@ export interface ToolStep {
   bytes: number
   /** 这次**有没有给出内容**。判据与边界见 `assistantTools.producedContent` */
   produced: boolean
+  /**
+   * 这次调用的内部回执（Harness A–F）：只记读/写/控制类别与结果（hit/miss/failed、changed/unchanged/
+   * refused/unknown、覆盖/分页），不含原文、联系人、路径或密钥。旧轨迹没有该字段。
+   */
+  receipt?: import('./assistantReceipts.js').Receipt
 }
 
 export interface NoteStep {

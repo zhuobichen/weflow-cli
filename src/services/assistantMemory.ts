@@ -26,7 +26,10 @@
  */
 import { join } from 'path'
 import { writeFileAtomic } from '../utils/atomicWrite.js'
-import { existsSync, readFileSync, writeFileSync, mkdirSync, renameSync } from 'fs'
+import {
+  existsSync, readFileSync, writeFileSync, mkdirSync, renameSync,
+  openSync, closeSync, unlinkSync, statSync,
+} from 'fs'
 import os from 'os'
 import { privacyGate } from './assistantPrivacy.js'
 
@@ -149,22 +152,59 @@ export function explicitRememberIntent(text: string): string | null {
   return fact
 }
 
+/** 用户的规范化指纹：只含会进合并的状态字段，键序固定。 */
+function userFingerprint(u: UserMemory | undefined): string {
+  if (!u) return 'absent'
+  return JSON.stringify({
+    working: u.working.map(t => [t.role, t.content]),
+    summary: u.summary ?? '',
+    facts: u.facts.map(f => [
+      f.content, f.ts, f.kind ?? null, f.sourceTurn ?? null, f.sourceQuote ?? null,
+      f.usedAt ?? null, f.verified ?? null, f.evidence ?? null,
+    ]),
+    turnCount: u.turnCount ?? 0,
+    archive: u.archive ?? [],
+  })
+}
+
+function turnKey(t: ChatTurn): string {
+  return `${t.role}\u0000${t.content}`
+}
+
+/** 同步等待（毫秒）。只在极短的写锁重试里用，不用于网络/模型等待。 */
+function sleepSync(ms: number): void {
+  try {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+  } catch {
+    const until = Date.now() + ms
+    while (Date.now() < until) { /* busy wait fallback */ }
+  }
+}
+
 export class AssistantMemory {
   private states: Record<string, UserMemory> = {}
   /** 本进程修改过的用户 (save 时只回写这些用户, 其余保留磁盘最新值) */
   private dirtyUsers = new Set<string>()
+  /**
+   * 每个用户**最近一次与磁盘同步时**的规范化快照（Harness A–F）。
+   * save 靠它做按用户的三方合并：磁盘没变 → 写本地；只有磁盘变 → 用磁盘；
+   * 两边都改 → 合成本地增量 + 磁盘新版本，避免旧窗口/旧快照覆盖别的进程刚写入的偏好。
+   */
+  private baseline: Record<string, UserMemory> = {}
   /** 加载时出了什么值得说出来的事（版本不认识 → 已留档；文件坏了 → 已留档）。空串＝没事 */
   private loadIssue = ''
   /** 上一次落盘失败的原因；成功一次就清空。见 `save()` 里那段注释 */
   private saveIssue: string | null = null
+  /** 清空/删除或并发修改冲突导致本轮未完全保存的原因（随下一次成功保存清空） */
+  private conflictIssue: string | null = null
 
   constructor() { this.load() }
 
   /** 加载期的问题。调用方（服务启动时）应当把它**打出来**，而不是让用户面对一份空记忆 */
   get problem(): string { return this.loadIssue }
 
-  /** 上一次落盘失败的原因（成功过就是 null）。存在不等于"这次没存上"——错误是累积前的最后一次 */
-  get lastSaveError(): string | null { return this.saveIssue }
+  /** 上一次落盘失败/未完全保存的原因（成功且无冲突后为 null） */
+  get lastSaveError(): string | null { return this.saveIssue ?? this.conflictIssue }
 
   private normalizeUser(s: any): UserMemory {
     const facts: Fact[] = Array.isArray(s?.facts)
@@ -173,6 +213,11 @@ export class AssistantMemory {
         .map((f: any) => ({
           content: String(f.content),
           ts: Number(f.ts) || 0,
+          // 这些是已知的可选字段：必须原样保留，否则「内存态 vs 磁盘态」的指纹对不上，
+          // 重置/合并会把一次正常重新加载误判成"磁盘被别处改过"（Harness A–F）。
+          ...(f.kind === 'profile' || f.kind === 'rule' || f.kind === 'lesson' ? { kind: f.kind } : {}),
+          ...(typeof f.verified === 'boolean' ? { verified: f.verified } : {}),
+          ...(typeof f.evidence === 'string' ? { evidence: f.evidence } : {}),
           ...(Number.isFinite(Number(f.sourceTurn)) ? { sourceTurn: Number(f.sourceTurn) } : {}),
           ...(typeof f.sourceQuote === 'string' && f.sourceQuote ? { sourceQuote: f.sourceQuote } : {}),
           ...(Number.isFinite(Number(f.usedAt)) ? { usedAt: Number(f.usedAt) } : {}),
@@ -185,6 +230,7 @@ export class AssistantMemory {
       summary: typeof s?.summary === 'string' ? s.summary : '',
       facts,
       turnCount: Number(s?.turnCount) || 0,
+      ...(Array.isArray(s?.archive) ? { archive: s.archive } : {}),
     }
   }
 
@@ -225,6 +271,7 @@ export class AssistantMemory {
         this.loadIssue = `记忆文件是 v0 格式，已迁移到 v${MEMORY_FORMAT_VERSION}（下次保存时落盘）`
         for (const uid of Object.keys(this.states)) this.dirtyUsers.add(uid)
       }
+      this.snapshotBaseline()
       return
     }
 
@@ -243,31 +290,210 @@ export class AssistantMemory {
     for (const [uid, state] of Object.entries<any>(users)) {
       this.states[uid] = this.normalizeUser(state)
     }
+    this.snapshotBaseline()
+  }
+
+  private snapshotBaseline(): void {
+    this.baseline = {}
+    for (const [uid, state] of Object.entries(this.states)) {
+      this.baseline[uid] = structuredClone(state)
+    }
+  }
+
+  /**
+   * 开始处理某个用户前，如果本进程没有它的未保存修改，就从磁盘刷新它的最新状态（Harness A–F）。
+   * 只刷新这一个用户；磁盘上被别处清空时，本地也跟随清空（不拿旧快照复活）。
+   */
+  refreshUser(userId: string): void {
+    if (this.dirtyUsers.has(userId)) return
+    let diskUsers: Record<string, any> | null = {}
+    try {
+      if (existsSync(MEMORY_FILE)) {
+        const disk = JSON.parse(readFileSync(MEMORY_FILE, 'utf8'))
+        if (disk?.version === MEMORY_FORMAT_VERSION) diskUsers = disk.users
+        else if (disk?.version === undefined) diskUsers = disk
+        else return
+        if (!diskUsers || typeof diskUsers !== 'object') return
+      }
+    } catch { return }
+    const raw = (diskUsers as any)[userId]
+    const diskNorm = raw ? this.normalizeUser(raw) : undefined
+    const diskFp = userFingerprint(diskNorm)
+    const baseFp = userFingerprint(this.baseline[userId])
+    if (diskFp === baseFp) return
+    if (diskNorm) {
+      this.states[userId] = diskNorm
+      this.baseline[userId] = structuredClone(diskNorm)
+    } else {
+      delete this.states[userId]
+      delete this.baseline[userId]
+    }
+  }
+
+  /**
+   * 双边都改过时的按用户合并：磁盘是较新版本，本地只追加自己的增量。
+   *  - 事实：以磁盘为底；去掉「基线有、本地已删/被顶掉」的旧事实（不复活）；
+   *    加入「本地新增、基线没有」的事实（去重/上限沿用 rememberFact）。
+   *  - 工作窗口：磁盘窗口 + 本地新增轮次（多重集扣掉基线）。
+   *  - 摘要：只有本地改过且磁盘没改时采用本地；两边都改保留磁盘并记冲突。
+   */
+  private mergeUser(disk: UserMemory, ours: UserMemory,
+                    base: UserMemory | undefined): { user: UserMemory; conflicts: string[] } {
+    const conflicts: string[] = []
+    const baseFacts = base?.facts ?? []
+    const baseSet = new Set(baseFacts.map(f => normalizeFact(f.content)))
+    const oursSet = new Set(ours.facts.map(f => normalizeFact(f.content)))
+    const merged: UserMemory = {
+      working: disk.working.map(t => ({ ...t })),
+      summary: disk.summary ?? '',
+      facts: disk.facts
+        .filter(f => !(baseSet.has(normalizeFact(f.content)) && !oursSet.has(normalizeFact(f.content))))
+        .map(f => ({ ...f })),
+      turnCount: Math.max(disk.turnCount ?? 0, ours.turnCount ?? 0, base?.turnCount ?? 0),
+      ...(disk.archive?.length ? { archive: structuredClone(disk.archive) }
+        : ours.archive?.length ? { archive: structuredClone(ours.archive) } : {}),
+    }
+    // 本地新增事实（基线里没有、磁盘也没有的）才并入；基线里的事实由磁盘版本决定。
+    const mergedSet = new Set(merged.facts.map(f => normalizeFact(f.content)))
+    for (const f of ours.facts) {
+      const norm = normalizeFact(f.content)
+      if (!norm || baseSet.has(norm) || mergedSet.has(norm)) continue
+      this.rememberFact(merged, f.content, { sourceTurn: f.sourceTurn, sourceQuote: f.sourceQuote })
+      const hit = merged.facts.find(x => normalizeFact(x.content) === norm)
+      if (hit) {
+        if (f.kind) hit.kind = f.kind
+        if (f.verified !== undefined) hit.verified = f.verified
+        if (f.evidence !== undefined) hit.evidence = f.evidence
+        if (f.usedAt !== undefined) hit.usedAt = f.usedAt
+      }
+      mergedSet.add(norm)
+    }
+    if (merged.facts.length > FACTS_MAX) merged.facts = merged.facts.slice(-FACTS_MAX)
+    // 工作窗口：本地新增的轮次（ours 里扣掉 base 的多重集）追加到磁盘窗口之后。
+    const baseCount = new Map<string, number>()
+    for (const t of base?.working ?? []) baseCount.set(turnKey(t), (baseCount.get(turnKey(t)) ?? 0) + 1)
+    const localAdded: ChatTurn[] = []
+    for (const t of ours.working) {
+      const k = turnKey(t)
+      const n = baseCount.get(k) ?? 0
+      if (n > 0) baseCount.set(k, n - 1)
+      else localAdded.push(t)
+    }
+    if (localAdded.length) {
+      const seen = new Map<string, number>()
+      for (const t of merged.working) seen.set(turnKey(t), (seen.get(turnKey(t)) ?? 0) + 1)
+      for (const t of localAdded) {
+        const k = turnKey(t)
+        // 磁盘里已经有一模一样的轮次（说明别的进程也写入了同一内容）就不重复追加
+        if ((seen.get(k) ?? 0) > 0) continue
+        merged.working.push({ ...t })
+        seen.set(k, (seen.get(k) ?? 0) + 1)
+      }
+      if (merged.working.length > WORKING_MAX) merged.working = merged.working.slice(-WORKING_MAX)
+    }
+    // 摘要：只有本地改过且磁盘没改时采用本地；两边都改保留磁盘并记一条冲突提示。
+    const baseSummary = base?.summary ?? ''
+    if (ours.summary !== baseSummary) {
+      if (disk.summary === baseSummary) merged.summary = ours.summary
+      else if (ours.summary !== disk.summary) conflicts.push('摘要同时在两处被改写，保留了磁盘版本')
+    }
+    return { user: merged, conflicts }
   }
 
   save(): void {
+    const dir = join(os.homedir(), '.weflow-cli')
+    const lockPath = `${MEMORY_FILE}.lock`
+    let locked = false
     try {
-      // 读改写合并: MCP server / assistant 守护进程并发写同一文件,
-      // 只回写本进程修改过的用户, 防止旧快照覆盖其他进程刚写入的数据 (同 configService 策略)
-      const merged: Record<string, UserMemory> = {}
+      if (!existsSync(dir)) mkdirSync(dir, { recursive: true, mode: 0o700 })
+      // 短写保护：只在"读盘-合并-原子写"这几毫秒里持锁；等待模型/工具/网络时绝不持锁。
+      const deadline = Date.now() + 800
+      for (;;) {
+        try {
+          const fd = openSync(lockPath, 'wx')
+          closeSync(fd)
+          locked = true
+          break
+        } catch (e: any) {
+          if (e?.code !== 'EEXIST') throw e
+          // 崩溃残留：超过 5 秒未释放的锁视为过期
+          try {
+            if (Date.now() - statSync(lockPath).mtimeMs > 5000) { unlinkSync(lockPath); continue }
+          } catch { /* 锁可能刚被释放，下一轮重试即可 */ }
+          if (Date.now() >= deadline) break
+          sleepSync(15)
+        }
+      }
+      if (!locked) {
+        this.saveIssue = '记忆文件正被另一个进程写入（未取得写锁），本次未保存'
+        privacyGate.audit('MEMORY_SAVE_FAILED', 0, 'code=LOCK_BUSY')
+        return
+      }
+      // 读磁盘最新状态（在锁内，保证与随后的原子写是一次一致的读改写）
+      let diskUsers: Record<string, any> | null = {}
+      let diskKnown = true
       try {
         if (existsSync(MEMORY_FILE)) {
           const disk = JSON.parse(readFileSync(MEMORY_FILE, 'utf8'))
-          const diskUsers = disk?.version === MEMORY_FORMAT_VERSION ? disk.users
-            : disk?.version === undefined ? disk : null
-          if (diskUsers && typeof diskUsers === 'object') {
-            for (const [uid, s] of Object.entries<any>(diskUsers)) {
-              if (this.dirtyUsers.has(uid)) continue
-              merged[uid] = this.normalizeUser(s)
-            }
+          if (disk?.version === MEMORY_FORMAT_VERSION) diskUsers = disk.users
+          else if (disk?.version === undefined) diskUsers = disk
+          else { diskUsers = null; diskKnown = false }
+          if (diskUsers === null || typeof diskUsers !== 'object' || Array.isArray(diskUsers)) {
+            diskUsers = null
+            diskKnown = false
           }
         }
-      } catch { /* 磁盘损坏 → 只落内存态（上面 load 已经留过档了） */ }
-      for (const uid of this.dirtyUsers) {
-        if (this.states[uid]) merged[uid] = this.states[uid]
+      } catch { diskUsers = null; diskKnown = false }
+      const diskNorm: Record<string, UserMemory> = {}
+      if (diskKnown && diskUsers) {
+        for (const [uid, s] of Object.entries<any>(diskUsers)) diskNorm[uid] = this.normalizeUser(s)
       }
-      const dir = join(os.homedir(), '.weflow-cli')
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true, mode: 0o700 })
+      const merged: Record<string, UserMemory> = {}
+      const conflicts: string[] = []
+      // 非 dirty 用户以磁盘为准：保留别的进程/用户的写入
+      if (diskKnown) {
+        for (const [uid, s] of Object.entries(diskNorm)) {
+          if (this.dirtyUsers.has(uid)) continue
+          merged[uid] = s
+        }
+      }
+      for (const uid of this.dirtyUsers) {
+        const ours = this.states[uid]
+        const base = this.baseline[uid]
+        const diskUser = diskNorm[uid]
+        const short = uid.slice(0, 8)
+        if (!ours) {
+          // 本地清空/重置：磁盘没变 → 保持删除；另一处在基线之后写过 → 保留磁盘较新版本并报告
+          if (diskUser && userFingerprint(diskUser) !== userFingerprint(base)) {
+            merged[uid] = diskUser
+            this.states[uid] = structuredClone(diskUser)
+            conflicts.push(`清空「${short}…」时另一处已更新该用户，保留磁盘较新版本`)
+          }
+          continue
+        }
+        if (!diskKnown) {
+          // 磁盘不可读（坏文件/未知版本）：只落本地 dirty 用户，保持原有失败恢复路径
+          merged[uid] = ours
+          continue
+        }
+        if (!diskUser) {
+          if (base !== undefined) {
+            // 基线存在而磁盘被别处删除/重置：保留删除，不复活旧数据，并报告本轮未保存
+            conflicts.push(`保存「${short}…」时发现另一处已清空该用户，保留较新的清空结果，本轮未保存`)
+            delete this.states[uid]
+            continue
+          }
+          merged[uid] = ours
+          continue
+        }
+        const diskFp = userFingerprint(diskUser)
+        const baseFp = userFingerprint(base)
+        if (diskFp === baseFp) { merged[uid] = ours; continue }
+        if (userFingerprint(ours) === baseFp) { merged[uid] = diskUser; continue }
+        const combined = this.mergeUser(diskUser, ours, base)
+        merged[uid] = combined.user
+        conflicts.push(...combined.conflicts.map(c => `「${short}…」${c}`))
+      }
       const payload = { version: MEMORY_FORMAT_VERSION, users: merged }
       // 走 writeFileAtomic：Windows 上 rename 覆盖被别的句柄打开的文件会 EPERM，
       // 直接 rename 的话这里会**静默失败**（本条就是这个 bug 的现场）
@@ -275,15 +501,17 @@ export class AssistantMemory {
       this.states = merged
       this.dirtyUsers.clear()
       this.saveIssue = null
+      this.conflictIssue = conflicts.length ? conflicts.join('；') : null
+      this.snapshotBaseline()
+      if (conflicts.length) privacyGate.audit('MEMORY_SAVE_CONFLICT', conflicts.length, 'kept-newer-disk')
     } catch (error: any) {
       // **不抛**是对的：磁盘打嗝不该毁掉这次对话（内存态还在，dirty 没清，下一次还会试）。
       // 但**不吭声是错的**：用户说"记住"，写失败，这条记忆就是没了——而没有任何地方留下痕迹。
-      // 这里此前整个是一个空 catch，连审计都没有。实测撞到过：一次临时目录上的写失败让两条
-      // "记忆能跨重启"的测试失败，系统里却没有任何记录指向它。
-      //
       // 审计只记错误码，不记消息本身（消息里可能带路径）；要给人看的在 `lastSaveError`。
       this.saveIssue = String(error?.message ?? error).slice(0, 120)
       privacyGate.audit('MEMORY_SAVE_FAILED', 0, `code=${error?.code ?? error?.name ?? 'unknown'}`)
+    } finally {
+      if (locked) { try { unlinkSync(lockPath) } catch { /* 已被清掉 */ } }
     }
   }
 
@@ -787,5 +1015,3 @@ export function frameLocalData(label: string, body: string): string {
   const crlf = String.fromCharCode(10)
   return '<' + FRAME_OPEN + ' source="' + label + '">' + crlf + safe + crlf + '<' + FRAME_CLOSE + '>'
 }
-
-

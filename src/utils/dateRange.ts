@@ -66,18 +66,71 @@ export function resolveExportDateRange(options: {
  *
  * 日/周**按当天零点**而不是精确 24 小时前：人说的"三天"指的是那三天，不是一个瞬时。
  * 给不出明确的窗口就抛——**猜一个比报错更糟**，模型会以为它查的正是自己说的那段时间。
+ *
+ * 单一自然日历词（今天/昨天/前天/大前天/上周/上个月/上月）先走 `calendarBounds`
+ * 的**本地日历**运算：`7d`/`30d` 的滚动窗口跨月、跨年或遇到夏令时会偏一天，而
+ * 用户说的"上周"就是周一至周日、"上个月"就是上一个自然月。
  */
+export type Bounds = { since: string; until: string }
+
+function ymd(date: Date): string {
+  const two = (n: number) => String(n).padStart(2, '0')
+  return [String(date.getFullYear()).padStart(4, '0'), two(date.getMonth() + 1), two(date.getDate())].join('-')
+}
+
+/**
+ * 单一自然日历词 → 本地日历起止日（`YYYY-MM-DD`，首尾都含当天）。
+ *
+ * 只接受**完整的一个日历词**：`上周三`、`昨天到今天`、`从昨天起`、`7d`、`12h`、
+ * `2026-12-31` 都返回 `undefined`，由调用方保留原来的滚动/区间/显式路径。
+ * 周一按自然周起点。用本地中午做日历运算，避免夏令时切换日的零点/23 点偏移。
+ */
+export function calendarBounds(word: string, now = new Date()): Bounds | undefined {
+  if (!Number.isFinite(now.getTime())) return undefined
+  const text = word.trim()
+  const y = now.getFullYear(), m = now.getMonth(), d = now.getDate()
+  const day = (delta: number) => new Date(y, m, d + delta, 12)
+  const range = (a: Date, b: Date) => ({ since: ymd(a), until: ymd(b) })
+  const offsets = new Map([
+    ['今天', 0], ['今日', 0], ['昨天', -1], ['昨日', -1],
+    ['前天', -2], ['前日', -2], ['大前天', -3],
+  ])
+  const offset = offsets.get(text)
+  if (offset !== undefined) return range(day(offset), day(offset))
+  if (text === '上周') {
+    const monday = -((now.getDay() + 6) % 7)
+    return range(day(monday - 7), day(monday - 1))
+  }
+  if (text === '上个月' || text === '上月') {
+    return range(new Date(y, m - 1, 1, 12), new Date(y, m, 0, 12))
+  }
+  // 保留"最近"、滚动时间、区间、具体日期等原路径。
+  return undefined
+}
+
+/** 时段修饰词不改变窗口边界（"昨天下午"仍是昨天整天）；与 normalizeRelativeDate 同一张表。 */
+const TIME_OF_DAY_MODIFIERS = /(早上|上午|中午|下午|傍晚|晚上|夜里|凌晨|半夜)/g
+
+function calendarBoundsForInput(value: string, nowMs: number): Bounds | undefined {
+  const stripped = value.trim().replace(TIME_OF_DAY_MODIFIERS, '').trim()
+  if (!stripped) return undefined
+  return calendarBounds(stripped, new Date(nowMs))
+}
+
 export function resolveSince(value: unknown, nowMs = Date.now()): number | undefined {
-  const text = normalizeRelativeDate(String(value ?? ''))
+  const raw = String(value ?? '')
+  const bounds = calendarBoundsForInput(raw, nowMs)
+  if (bounds) return parseLocalDateOrIso(bounds.since)
+  const text = normalizeRelativeDate(raw)
   if (!text) return undefined
   const relative = text.match(/^(\d+)\s*([dhw])$/i)
   if (relative) {
     const amount = Number(relative[1])
     const unit = relative[2].toLowerCase()
     if (unit === 'h') return Math.floor((nowMs - amount * 3_600_000) / 1000)
-    return startOfDayMs(nowMs - amount * (unit === 'w' ? 7 : 1) * 86_400_000)
+    return startOfLocalDayMinusDays(nowMs, amount * (unit === 'w' ? 7 : 1))
   }
-  if (/^\d+$/.test(text)) return startOfDayMs(nowMs - Number(text) * 86_400_000)
+  if (/^\d+$/.test(text)) return startOfLocalDayMinusDays(nowMs, Number(text))
   return parseLocalDateOrIso(text)
 }
 
@@ -90,9 +143,9 @@ export function resolveSince(value: unknown, nowMs = Date.now()): number | undef
  * 它本来就不擅长的步骤上多给一次出错机会：实测千问 flash 在「前天的聊天里说了什么」这种
  * 问法上干脆**不带 since**，于是按"最近 N 条"取，取到的根本不是那天。
  *
- * 只收**能唯一确定**的那几个（今天/昨天/前天/大前天/前天这类、`N天前`）。「上周」「上个月」
- * 故意不收：它们指日历上的上一周/上一月，"7 天前"与"上周"不是一回事，猜一个比如实报错更糟
- * （同这个文件里那条"猜一个比报错更糟"）。
+ * `resolveSince` / `resolveUntil` 现在会先用 `calendarBounds` 处理单一日历词；这张表保留
+ * 给 `normalizeRelativeDate` 的既有输出以及 `N天前` 等滚动写法。`上周` / `上个月` 不再
+ * 映射成 `7d` / `30d`——它们指日历上的上一周/上一月，与"7 天前"不是一回事。
  */
 const RELATIVE_DAY_WORDS: Array<[RegExp, string]> = [
   [/^今天$|^今日$/, '0d'],
@@ -114,15 +167,14 @@ const RELATIVE_DAY_WORDS: Array<[RegExp, string]> = [
 const VAGUE_RECENT = /^(最近|近期|这几天|这两天|这段时间|最近几天|前阵子|最近一段)$/
 
 /**
- * **能落成一个"肯定包含用户所指"的窗口**的说法：给超集，不去猜精确边界。
+ * 仍是"给一个宽窗口"的说法：`这周/本周` → `7d`，`这个月/本月` → `30d`。
  *
- * 「上周」严格说是日历上的上一周，与"7 天前"不是一回事——但 7 天窗口**一定包含**它，
- * 多给几条消息不会误导，而报错会让模型去反问用户。区别在于：模糊词（上面那张表）当"没给"，
- * 这里是当"给了一个宽窗口"，两者都不猜具体是哪一天。
+ * 「上周」「上个月」「上月」已由 `calendarBounds` 按本地日历给出精确起止，不在表里。
+ * 区别在于：模糊词（上面那张表）当"没给"，这里当"给了一个宽窗口"，两者都不猜具体是哪一天。
  */
 const WINDOW_WORDS: Array<[RegExp, string]> = [
-  [/^(这周|本周|上周|这一周)$/, '7d'],
-  [/^(这个月|本月|上个月|上月)$/, '30d'],
+  [/^(这周|本周|这一周)$/, '7d'],
+  [/^(这个月|本月)$/, '30d'],
 ]
 
 export function normalizeRelativeDate(text: string): string {
@@ -147,12 +199,26 @@ export function normalizeRelativeDate(text: string): string {
   return trimmed
 }
 
-/** 上界：`2026-09-16` 指**含当天**（当天 23:59:59），因为"到那天为止"总是指一整天。 */
-export function resolveUntil(value: unknown): number | undefined {
-  const text = normalizeRelativeDate(String(value ?? ''))
+/**
+ * 上界：`2026-09-16` 指**含当天**（当天 23:59:59），因为"到那天为止"总是指一整天。
+ * 单一自然日历词同样按本地日历给到当天/该周或该月的最后一天，不再走
+ * `normalizeRelativeDate`（那会把"昨天"变成 `1d`，`Date.parse('1d')` 是 NaN）。
+ */
+export function resolveUntil(value: unknown, nowMs = Date.now()): number | undefined {
+  const raw = String(value ?? '')
+  const bounds = calendarBoundsForInput(raw, nowMs)
+  if (bounds) return parseLocalDateOrIso(bounds.until, true)
+  const text = normalizeRelativeDate(raw)
   if (!text) return undefined
   if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return parseLocalDateOrIso(text, true)
   return parseLocalDateOrIso(text)
+}
+
+/** 本地日历上往前 N 天的零点：不用 `now - N*86400000`，夏令时切换日会偏一小时/一天。 */
+function startOfLocalDayMinusDays(nowMs: number, days: number): number {
+  const now = new Date(nowMs)
+  const target = new Date(now.getFullYear(), now.getMonth(), now.getDate() - days, 12)
+  return startOfDayMs(target.getTime())
 }
 
 function startOfDayMs(ms: number): number {
@@ -196,7 +262,7 @@ export function resolveTimeWindow(
   let to: number | undefined
   try {
     from = resolveSince(since, nowMs)
-    to = resolveUntil(until)
+    to = resolveUntil(until, nowMs)
   } catch {
     return {
       ok: false,
