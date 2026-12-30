@@ -6350,26 +6350,24 @@ assistantCmd
     // Linux 上 `systemctl stop` / `kill` 发的是 **SIGTERM**，默认行为是直接终止：
     // 不跑清理，日志里也没有一句"收到信号"。两个信号都走有序关闭，
     // 这样 systemd 的日志能看出"是被停掉的"，端点文件与 pid 文件也会被清掉。
-    let stopping = false
-    for (const sig of ['SIGINT', 'SIGTERM'] as const) {
-      process.on(sig, async () => {
-        if (stopping) return
-        stopping = true
-        console.log(chalk.gray(`\n收到 ${sig}，正在停止助手...`))
-        try {
-          await assistant.stop()
-        } catch (e: any) {
-          console.error(chalk.gray(`停止时出错（继续退出）: ${e?.message || e}`))
-        }
-        // 自己清理 pid / 端点文件：`assistant stop` 那条路是外部替我们删的，
-        // 而 systemctl/kill 发 SIGTERM 时没有外部那一方。
-        try {
-          const { cleanupDaemonFiles } = await import('../src/services/assistantDaemon.js')
-          cleanupDaemonFiles()
-        } catch { /* 清理失败不影响退出 */ }
-        process.exit(0)
-      })
-    }
+    const { installGracefulShutdown } = await import('../src/core/localHttp.js')
+    installGracefulShutdown(async () => {
+      try {
+        await assistant.stop()
+      } catch (e: any) {
+        console.error(chalk.gray(`停止时出错（继续退出）: ${e?.message || e}`))
+      }
+      // 自己清理 pid / 端点文件：`assistant stop` 那条路是外部替我们删的，
+      // 而 systemctl/kill 发 SIGTERM 时没有外部那一方。
+      try {
+        const { cleanupDaemonFiles } = await import('../src/services/assistantDaemon.js')
+        cleanupDaemonFiles()
+      } catch { /* 清理失败不影响退出 */ }
+      process.exit(0)
+    }, {
+      onSignal: (sig) => console.log(chalk.gray(`\n收到 ${sig}，正在停止助手...`)),
+      onRepeat: () => process.exit(130),
+    })
     await assistant.start((line) => console.log(chalk.gray(line)))
   })
 

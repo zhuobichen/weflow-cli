@@ -99,7 +99,7 @@
 | 入口 | 适用问题 | 下一步 / 边界 |
 | --- | --- | --- |
 | `weflow-cli promises` | 我说过要给谁做什么、后来做了没有？ | 规则判定、本地只读；给原话与同一事项后续；“没有看到交付证据”保留未知，不写成“没做”；不是送达/履约证明。MCP 对应手写工具 `wechat.promises`。 |
-| `weflow-cli ask` | 需要按原话核对承诺、聊天或统计？ | 当前只实现 `promises` / `search_chats` / `stats`；按 `success`、`verdict`、`answer`、`verified`、`citations` 读；未实现路由给 `note` / `suggest`；`--profile offline` 只覆盖已实现路由。 |
+| `weflow-cli ask` | 需要按原话核对承诺、聊天或统计？ | **离线取证轻路径**：不共享助手记忆/配额、不走助手工具循环；当前只实现 `promises` / `search_chats` / `stats`；按 `success`、`verdict`、`answer`、`verified`、`citations` 读；未实现路由给 `note` / `suggest`；`--profile offline` 只覆盖已实现路由。要连续对话/记忆/工具用 `agent` 或 `assistant`（见 [AGENT.md](./AGENT.md)）。 |
 | `weflow-cli leads` | 聊天里出现了报价/采购/合作/需求信号？ | 规则判定、本地只读；带原话与跟进状态；分数不是成交概率；不自动触达、不做用户画像。MCP 对应手写工具 `wechat.leads`。 |
 | `weflow-cli awaiting` | 谁在等我回话、可能漏回了谁？ | 读取聊天正文并调用已配置的判断模型；先 `--dry-run` 看范围/字符数，确认后才 `--yes`；候选需核实；不把“收到”当已交付。 |
 | `weflow-cli draft` | 帮我起草回复，但别替我发送？ | 判断 + 生成模型；先 `--dry-run`；默认只出候选文本；**只有** `--pick N --send --yes` 才真的发送；风险高时可拒绝给草稿。 |
@@ -111,7 +111,7 @@
 | 入口 | 适用问题 | 下一步 / 边界 |
 | --- | --- | --- |
 | `weflow-cli daily` | 集中读某天的公众号订阅、生成日报？ | 生成会抓取、按需调 AI、写盘；`--no-ai` 只关 AI（仍可能抓网/写盘）；`--dry-run` 只预览；`--yesterday` 补昨天；本次步骤成功且产物非空才算完整，来源状态分开显示（`cleanup` 失败单独告警）；读已有日报用 `daily-server` / MCP `get_daily`。 |
-| `weflow-cli daily-server` | 已有日报想重新打开阅读器？ | `daily-server --date YYYY-MM-DD --open`；只读已有日报，不重新抓取、不自动生成；启动需 `--dry-run` 预览、`--yes` 确认；`--status` 看运行状态。 |
+| `weflow-cli daily-server` | 已有日报想重新打开阅读器？ | `daily-server --date YYYY-MM-DD --open`；只读已有日报，不重新抓取、不自动生成；启动需 `--dry-run` 预览、`--yes` 确认；`--status` 看运行状态。只绑 `127.0.0.1`；校验 `Host`（只认 `localhost:<port>` / `127.0.0.1:<port>` / `[::1]:<port>`，缺失或伪造 403，防 DNS rebinding）与浏览器来源（外来 `Origin`、`Sec-Fetch-Site` 为 cross-site/same-site、外部 `Referer` 都 403；同源与无浏览器头的本机客户端照常）；`/proxy` 只代理公众号图片域（`*.qpic.cn` / `*.qlogo.cn`），先解析并**固定**公网 IP 再连接，只接受 `image/*` 且文件头为 JPEG/PNG/GIF/WebP，拒绝重定向/HTML/SVG/超大响应；响应 `no-store` + `nosniff`。直接运行 `scripts/fav_server.py --token[=<值>]` 可开可选本机令牌（默认关闭，不影响已有书签/旧 HTML）。 |
 | `weflow-cli fav-server` | 旧版收藏阅读器兼容入口？ | 新文档统一指向 `daily-server`；保留兼容，不新增宣传入口。 |
 | `weflow-cli weread` | 读书笔记、书架、阅读统计？ | `weread shelf|stats|notes|search|book|review|discover|profile`；需 `wereadApiKey`，会访问微信读书服务；与公众号统计/日报分开。 |
 | `weflow-cli sns` | 回看朋友圈、评论点赞或归档导出？ | `sns timeline` / `users` / `stats` / `comments` / `media` / `export`；仅本地已缓存动态；`sns export` 写 HTML/JSON/CSV/MD；`sns capture-key` 属敏感取钥，边界见 [SECURITY.md](../SECURITY.md)。 |
@@ -158,7 +158,7 @@
 | `weflow-cli pipeline` | 一键跑 `biz_daily → classify → wiki compile`？ | `pipeline run` 默认涉及抓取、写盘与可选 AI；先 `--dry-run`（预览与执行共用同一份计划）；`--no-ai` 可关 AI；`--with-vault` / `--with-wiki` 才写 Vault/概念页；`--json` 的 `steps` 逐项区分完成/失败/跳过/未请求，`cleanup` 失败单独带出并告警。 |
 | `weflow-cli decide` | 已有应用需要一个 state + 一批问题的判断原语？ | 显式确认后才把 state 发给已配置的决策模型；`--dry-run` 只校验请求；不暴露为 MCP 工具，避免远端驱动本机外发任意文本；边界见 [SECURITY.md](../SECURITY.md)。 |
 | `weflow-cli assistant` | 需要常驻守护进程、微信消息通道或本机面板？ | `assistant status` 先看运行态；`start` / `run` 需显式确认 `--yes`（先 `--dry-run`）；`assistant memory` 看/重建记忆桶；本地数据、模型、消息通道登录、守护进程是四件分别确认的事，详见 [AGENT.md](./AGENT.md)。 |
-| `weflow-cli agent` | 想按自己的习惯连续追问、跨天接续？ | `agent --dry-run --json` 先看引擎、记忆桶、场景；无需先开守护进程；同桶共享记忆/场景，配额与串行队列按进程独立；实际工具随配置/隐私裁剪，详见 [AGENT.md](./AGENT.md)。 |
+| `weflow-cli agent` | 想按自己的习惯连续追问、跨天接续？ | `agent --dry-run --json` 先看引擎、记忆桶、场景；无需先开守护进程；与面板/微信走同一套编排策略（`assistantOrchestration.ts`，配额/工具裁剪/判断层/强制工具回炉/trace 单点在 `AssistantService`）；同桶共享记忆/场景，配额与串行队列按进程独立；实际工具随配置/隐私裁剪，详见 [AGENT.md](./AGENT.md)。 |
 | `weflow-cli panel` | 不习惯终端，想用本机窗口？ | `panel --status` / `--dry-run` 先看；打开窗口需 `--yes`；依赖本机入口/守护进程；与 `agent` 同桶共享记忆/场景，详见 [AGENT.md](./AGENT.md)。 |
 | `weflow-cli scene` | 怎样让同一会话保持固定答题格式？ | `scene list` / `show` / `add` / `bind` 等；本机提示词预设；区分临时选择与长期绑定；与记忆桶/配额边界见 [AGENT.md](./AGENT.md)。 |
 | `weflow-cli skill` | 本机技能包怎么查、怎么体检？ | `skill list` / `show` / `check`；只扫本机技能目录；与 `plugin`（外部 MCP 插件）不同。 |

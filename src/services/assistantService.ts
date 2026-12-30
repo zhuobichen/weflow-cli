@@ -28,8 +28,9 @@ import { coerceToolArgs } from './assistantToolArgs.js'
 import { resolveEngineConfig, fetchWithRetry, usageFromEnvelope, auditUsage } from './assistantEngine.js'
 import { unattributedFactsPushback, capabilityGapPushback, estimateWithoutSource,
          argErrorAsAbsentPushback, fabricatedTimestampPushback } from './assistantAttribution.js'
-import { TOOL_DEFS, availableToolDefs, unavailableCapabilities, unavailableToolReason,
+import { TOOL_DEFS, unavailableCapabilities, unavailableToolReason,
          executeTool } from './assistantTools.js'
+import { entryPolicy, toolsForEntry } from './assistantOrchestration.js'
 import type { AttachedImage, ToolContext } from './assistantTools.js'
 import { producedContent } from './assistantTools.js'
 import { recordTurn, describeForChat, summarizeArgs, clipReasoning } from './assistantTrace.js'
@@ -780,7 +781,8 @@ export class AssistantService {
     let forceToolNext = ''     // 上轮被 Jev 回炉 → 本轮精确指定这个工具（D-212）；空=不强制
     for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
       // 只摆这台机器**跑得了**的工具：摆了跑不了的，模型会去试、拿一个错回来
-      const toolDefs = availableToolDefs()
+      // 工具面由入口策略统一决定（cli/panel/wechat 同一套可用工具过滤；见 assistantOrchestration）
+      const toolDefs = toolsForEntry('panel')
       // D-214：Jev 建议的工具可能不在这台机器的工具表里（没配置/被排除），
       // 直接 tool_choice 指定它会让 API 400（实测对抗压测撞到）。不在就退回 'required'。
       const canName = forceToolNext && toolDefs.some((d: any) => d.function?.name === forceToolNext)
@@ -1871,6 +1873,10 @@ export class AssistantService {
    * 本方法**不负责"往哪回"**：结果交给调用方（微信是 `sendText`，面板是 HTTP 响应）。
    */
   private async runTurn(input: TurnInput, onLog?: (line: string) => void): Promise<TurnOutcome> {
+    // 先清掉上一轮的本轮状态：not-running / 拒绝 / 忽略 / 额度分支不会进入下方 try，
+    // 若不清，lastTurnTrace() 会把上一轮的旧轨迹带进 agent 的 --json/--trace（WP6 审核复现）。
+    this.lastTurnEnd = null
+    this.turnTraceForPanel = undefined
     if (!this.running) return { status: 'not-running' }
     const { sessionId, kind, origin } = input
     // D-128：带**已落盘**图片的来信从"整条忽略"变成一轮（文本占位）；没落盘的
@@ -1879,7 +1885,7 @@ export class AssistantService {
     const imageAsTurn = kind === 'image' && inboundImages.length > 0
     const text = imageAsTurn ? (input.text.trim() || '（发来一张图片）') : input.text
 
-    if (origin === 'wechat') {
+    if (entryPolicy(origin === 'wechat' ? 'wechat' : 'panel').applyWhitelist) {
       const msg = input.message!
       const access = this.accessDecision(msg)
       if (!access.allowed) {
@@ -1906,8 +1912,6 @@ export class AssistantService {
     }
 
     try {
-      this.lastTurnEnd = null
-      this.turnTraceForPanel = undefined
       const traceBefore = this.traces.get(sessionId)
       const reply = await this.handleMessage(sessionId, text, kind, inboundImages, input.sceneId)
       const traceAfter = this.traces.get(sessionId)
@@ -1954,6 +1958,34 @@ export class AssistantService {
     return this.queue
   }
 
+  /**
+   * 入口共用的运行态准备：报告记忆/场景加载问题（落日志 + 审计 + onLog）并解析记忆桶。
+   *
+   * `start()`（守护进程/微信/面板）与 `prepareCliEntry()`（`weflow-cli agent`）都走这里，
+   * 避免"读坏了要说出来"这段逻辑两处各写一份后漏掉一边（WP6 收拢；行为不变）。
+   */
+  private prepareRuntime(onLog?: (line: string) => void): { bucket: string; bucketNote: string } {
+    // 记忆加载出过事（版本不认识 / 文件坏了）要说出来：否则用户面对一份空记忆，
+    // 只会以为「它忘了我」。原文件此时已经留档，所以这句话里带着文件名。
+    if (this.memory.problem) {
+      appendLog(`[记忆] ${this.memory.problem}`)
+      privacyGate.audit('MEMORY_LOAD_ISSUE', 0, this.memory.problem.slice(0, 80))
+      onLog?.(`⚠ 记忆: ${this.memory.problem}`)
+    }
+    // 场景文件同理：读不出来时用户面对的是"我加过的场景全没了"，而原因在被留档的文件名里
+    if (assistantScenes.problem) {
+      appendLog(`[场景] ${assistantScenes.problem}`)
+      privacyGate.audit('SCENES_LOAD_ISSUE', 0, assistantScenes.problem.slice(0, 80))
+      onLog?.(`⚠ 场景: ${assistantScenes.problem}`)
+    }
+    const bucket = resolvePanelUserId({
+      whitelist: configService.get('assistantWhitelist'),
+      configured: configService.get('assistantPanelUser'),
+    })
+    this.memoryBucket = bucket.userId
+    return { bucket: bucket.userId, bucketNote: bucket.note }
+  }
+
   /** 启动常驻监听 */
   async start(onLog?: (line: string) => void): Promise<void> {
     const token = configService.get('wechatOcToken')
@@ -1972,19 +2004,8 @@ export class AssistantService {
       onLog?.('⚠ 消息通道未登录：微信里暂时说不了话；本机面板仍然可用')
     }
 
-    // 记忆加载出过事（版本不认识 / 文件坏了）要说出来：否则用户面对一份空记忆，
-    // 只会以为「它忘了我」。原文件此时已经留档，所以这句话里带着文件名。
-    if (this.memory.problem) {
-      appendLog(`[记忆] ${this.memory.problem}`)
-      privacyGate.audit('MEMORY_LOAD_ISSUE', 0, this.memory.problem.slice(0, 80))
-      onLog?.(`⚠ 记忆: ${this.memory.problem}`)
-    }
-    // 场景文件同理：读不出来时用户面对的是"我加过的场景全没了"，而原因在被留档的文件名里
-    if (assistantScenes.problem) {
-      appendLog(`[场景] ${assistantScenes.problem}`)
-      privacyGate.audit('SCENES_LOAD_ISSUE', 0, assistantScenes.problem.slice(0, 80))
-      onLog?.(`⚠ 场景: ${assistantScenes.problem}`)
-    }
+    // 记忆/场景加载问题与记忆桶解析（与 prepareCliEntry 共用同一段）
+    const entryBucket = this.prepareRuntime(onLog)
     const { local } = resolveEngineConfig()
     // bot 那一段只在真有通道时报：没有通道还报一个 bot 账号，是让人以为它在收消息
     onLog?.('助手已启动 (' + (token ? `bot: ${configService.get('wechatOcAccountId')}, ` : '本机入口模式, ') +
@@ -1992,16 +2013,11 @@ export class AssistantService {
 
     // 本机入口：**只绑回环** + 每次启动随机口令。悬浮窗与 `weflow-cli panel` 都走它，
     // 于是两个入口落在**同一个进程**里（配额、串行队列、记忆都只有一份）。
-    const bucket = resolvePanelUserId({
-      whitelist: configService.get('assistantWhitelist'),
-      configured: configService.get('assistantPanelUser'),
-    })
-    this.memoryBucket = bucket.userId
     try {
       this.panelServer = await startPanelServer({
         service: this,
         memoryBucket: this.memoryBucket,
-        memoryNote: bucket.note,
+        memoryNote: entryBucket.bucketNote,
         channel: token ? 'wechat' : 'local',
         onLog,
       })
@@ -2056,28 +2072,13 @@ export class AssistantService {
   } {
     this.running = true
     this.logSink = onLog
-    // 记忆/场景读坏时要说出来，并**记进审计轨迹**（`start()` 有这一步；CLI 入口也必须有，
-    // 否则"加载失败"只出现在一次性的终端输出里，事后查不到）
-    if (this.memory.problem) {
-      appendLog(`[记忆] ${this.memory.problem}`)
-      privacyGate.audit('MEMORY_LOAD_ISSUE', 0, this.memory.problem.slice(0, 80))
-      onLog?.(`⚠ 记忆: ${this.memory.problem}`)
-    }
-    if (assistantScenes.problem) {
-      appendLog(`[场景] ${assistantScenes.problem}`)
-      privacyGate.audit('SCENES_LOAD_ISSUE', 0, assistantScenes.problem.slice(0, 80))
-      onLog?.(`⚠ 场景: ${assistantScenes.problem}`)
-    }
-    const bucket = resolvePanelUserId({
-      whitelist: configService.get('assistantWhitelist'),
-      configured: configService.get('assistantPanelUser'),
-    })
-    this.memoryBucket = bucket.userId
+    // 记忆/场景读坏时要说出来，并**记进审计轨迹**（与 start() 共用 prepareRuntime）
+    const bucket = this.prepareRuntime(onLog)
     // `channelActive` 在这个进程里**必然 false**：CLI 不起微信长轮询（那是 daemon 的事）。
     // 所以再给一个 `channelConfigured`（配了 token 没），否则用户会以为"微信没登录"。
     return {
-      bucket: bucket.userId,
-      bucketNote: bucket.note,
+      bucket: bucket.bucket,
+      bucketNote: bucket.bucketNote,
       channelActive: this.isChannelActive(),
       channelConfigured: Boolean(configService.get('wechatOcToken')),
     }

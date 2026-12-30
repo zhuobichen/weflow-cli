@@ -21,10 +21,16 @@ import { join } from 'node:path'
 import {
   allowedHostsFor,
   allowedOriginsFor,
+  assertLoopbackBindHost,
+  checkLocalRequest,
+  closeHttpServer,
+  healthPayload,
   isAuthorized,
+  listenOnLoopback,
   LOOPBACK_HOSTS,
   MIN_TOKEN_CHARS,
-} from '../../mcp-server/httpConfig.js'
+  writeJson,
+} from '../core/localHttp.js'
 import { redactWxidStrings } from '../../mcp-server/redact.js'
 import { chatService } from './chatService.js'
 import { collectNewMessages, contactLabel, NewMessagesError, type NewMessagesCursor } from './newMessagesService.js'
@@ -120,9 +126,7 @@ function shortError(error: unknown): string {
 }
 
 export async function startApiServer(opts: ApiOptions, deps: ApiDeps = {}): Promise<RunningApiServer> {
-  if (!LOOPBACK_HOSTS.includes(opts.host)) {
-    throw new Error('只允许绑定回环地址（127.0.0.1 / localhost / ::1）')
-  }
+  assertLoopbackBindHost(opts.host, '只允许绑定回环地址（127.0.0.1 / localhost / ::1）')
   if (!opts.token || opts.token.length < MIN_TOKEN_CHARS) {
     throw new Error(`令牌至少 ${MIN_TOKEN_CHARS} 个字符（--token 或 WEFLOW_API_TOKEN）`)
   }
@@ -137,12 +141,7 @@ export async function startApiServer(opts: ApiOptions, deps: ApiDeps = {}): Prom
   const sseClients = new Set<ServerResponse>()
 
   const sendJson = (res: ServerResponse, status: number, body: unknown): void => {
-    if (res.headersSent || res.writableEnded) return
-    res.writeHead(status, {
-      'content-type': 'application/json; charset=utf-8',
-      'cache-control': 'no-store',
-    })
-    res.end(JSON.stringify(redactWxidStrings(body)))
+    writeJson(res, status, redactWxidStrings(body))
   }
 
   const handleSessions = async (res: ServerResponse, url: URL): Promise<void> => {
@@ -319,16 +318,12 @@ export async function startApiServer(opts: ApiOptions, deps: ApiDeps = {}): Prom
 
   const handler = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     try {
-      const hostHeader = String(req.headers.host || '')
-      if (!allowedHosts.includes(hostHeader)) {
-        sendJson(res, 403, { success: false, code: 'BAD_HOST', error: 'Host 不在允许列表内（只允许回环地址）' })
+      const boundary = checkLocalRequest(req, { allowedHosts, allowedOrigins })
+      if (!boundary.ok) {
+        sendJson(res, boundary.status, { success: false, code: boundary.code, error: boundary.error })
         return
       }
-      const origin = req.headers.origin
-      if (origin && !allowedOrigins.includes(String(origin))) {
-        sendJson(res, 403, { success: false, code: 'BAD_ORIGIN', error: 'Origin 不在允许列表内' })
-        return
-      }
+      const hostHeader = boundary.host
       const base = `http://${hostHeader || `${opts.host}:${opts.port}`}`
       const url = new URL(req.url || '/', base)
       const isEvents = url.pathname === `${API_PREFIX}/events`
@@ -349,9 +344,10 @@ export async function startApiServer(opts: ApiOptions, deps: ApiDeps = {}): Prom
       if (url.pathname === `${API_PREFIX}/health`) {
         sendJson(res, 200, {
           success: true,
-          service: 'weflow-cli-api',
-          version,
-          routes: API_ROUTES.map(r => ({ method: r.method, path: r.path })),
+          ...healthPayload('weflow-cli-api', {
+            version,
+            routes: API_ROUTES.map(r => ({ method: r.method, path: r.path })),
+          }),
         })
         return
       }
@@ -380,28 +376,19 @@ export async function startApiServer(opts: ApiOptions, deps: ApiDeps = {}): Prom
   }
 
   const httpServer: Server = createServer((req, res) => { void handler(req, res) })
-  await new Promise<void>((resolve, reject) => {
-    httpServer.once('error', reject)
-    httpServer.listen(opts.port, opts.host, () => {
-      httpServer.removeListener('error', reject)
-      resolve()
-    })
-  })
-  const address = httpServer.address()
-  const port = typeof address === 'object' && address ? address.port : opts.port
+  const port = await listenOnLoopback(httpServer, { host: opts.host, port: opts.port, label: '本地 HTTP API ' })
   allowedHosts = allowedHostsFor(opts.host, port)
   allowedOrigins = allowedOriginsFor(opts.host, port)
   const shownHost = opts.host === '::1' ? '[::1]' : opts.host
   return {
     url: `http://${shownHost}:${port}`,
     port,
-    close: () => new Promise<void>((resolve) => {
+    close: async () => {
       for (const client of sseClients) {
         try { client.end() } catch { /* ignore */ }
       }
       sseClients.clear()
-      try { (httpServer as any).closeAllConnections?.() } catch { /* ignore */ }
-      httpServer.close(() => resolve())
-    }),
+      await closeHttpServer(httpServer)
+    },
   }
 }

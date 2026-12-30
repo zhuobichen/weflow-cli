@@ -139,6 +139,16 @@ Four boundaries, enforced in `mcp-server/httpConfig.ts` and `mcp-server/http.ts`
 | **Loopback only** (`127.0.0.1` / `localhost` / `::1`) | `0.0.0.0` is rejected on purpose. For another machine use a tunnel (`ssh -L 8790:127.0.0.1:8790 <host>`) or your own reverse proxy in front of it - widening the bind is not something this command should do for you. |
 | **DNS-rebinding protection on** | The SDK defaults it to `false`. The realistic attack on a loopback server is a web page you happen to visit reaching `127.0.0.1`, so the `Host` header must match and any `Origin` must be allowlisted. |
 
+Since D-274 the same boundary is also checked **before** auth and routing by the shared
+`src/core/localHttp.ts` (`checkLocalRequest`): a foreign `Host` returns `403 {"error":…,"code":"BAD_HOST"}`
+and a foreign `Origin` returns `403 {"error":…,"code":"BAD_ORIGIN"}` (the SDK's own check remains enabled as
+defense in depth). `src/core/localHttp.ts` also supplies the loopback listener with a readable port-in-use
+error, unified JSON headers, bounded shutdown (`closeHttpServer`: active connections are closed and a timeout bounds `close()`, so SSE / keep-alive / half-open requests cannot hang SIGINT/SIGTERM; a repeated signal can force exit) and SIGINT/SIGTERM handling. The tool surface is derived from
+`assistantOrchestration.ts` (`toolsForEntry('mcp')`, `MCP_TOOL_DEFS`) and the confirm gate from
+`entryPolicy('mcp').requiresConfirm` — MCP has **no assistant-ask entry**, so an MCP call never consumes the
+assistant daily quota or shares its memory; confirmation, tool availability (`unavailableToolReason`) and
+`executeTool` are the same rules the assistant uses.
+
 On startup (stdio or HTTP), the server kicks off a **background pre-warm** of the local daemon (`scripts/daemon_server.py`; only the read-only `read_image.py` script, reusing the media-index cache in memory; no plaintext database). Disable with `WEFLOW_DAEMON=0` or `WEFLOW_WARMUP=0`; inspect/stop with `weflow-cli daemon status|stop`.
 
 A **separate** read-only HTTP API with JSON endpoints and an SSE new-message stream is available via `weflow-cli serve` (default `127.0.0.1:8791`, token + loopback + Host/Origin allow-list, same boundary rules); see [HTTP_API.md](./HTTP_API.md).

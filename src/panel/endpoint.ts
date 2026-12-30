@@ -29,9 +29,10 @@
  */
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'fs'
 import { writeFileAtomic } from '../utils/atomicWrite.js'
-import { randomBytes, timingSafeEqual } from 'crypto'
+import { randomBytes } from 'crypto'
 import { join } from 'path'
 import os from 'os'
+import { timingSafeTokenMatches } from '../core/localHttp.js'
 
 /** 端点文件的格式版本。读不出来或不认识就**当作不存在**，不猜、不迁移（同记忆文件的纪律） */
 export const PANEL_ENDPOINT_VERSION = 1
@@ -137,10 +138,5 @@ export function clearEndpoint(): void {
  * 用 `timingSafeEqual` 是为了不把"前几个字符对了"这件事通过耗时泄漏出去。
  */
 export function tokenMatches(expected: string, given: unknown): boolean {
-  if (typeof given !== 'string' || given.length !== expected.length) return false
-  try {
-    return timingSafeEqual(Buffer.from(expected, 'utf8'), Buffer.from(given, 'utf8'))
-  } catch {
-    return false
-  }
+  return timingSafeTokenMatches(expected, given)
 }

@@ -16,11 +16,12 @@ import * as readline from 'node:readline'
 import { configService } from '../../src/services/configService.js'
 import { AGENT_SCHEMA, buildAgentEnvelope, describeAgentOutcome } from '../../src/services/agentCli.js'
 import { resolveEngineConfig } from '../../src/services/assistantEngine.js'
+import { entryPolicy, entrySharedFor, lastTurnTraceFor } from '../../src/services/assistantOrchestration.js'
 
 export function registerAgentCommands(program: Command): void {
   program
     .command('agent [message]')
-    .description('在终端里跟助手对话（记忆/场景与微信共享，同桶时才是同一个大脑；配额与队列按进程独立）；不给 message 进交互模式')
+    .description('在终端里跟助手对话（走模型/工具/记忆；与 ask 的离线取证轻路径分开；记忆/场景与微信共享，同桶时才是同一个大脑；配额与队列按进程独立）；不给 message 进交互模式')
     .option('--json', '输出 JSON 格式（weflow-agent/v1）')
     .option('--trace', '把这一轮怎么走的打到 stderr（判断层 → 工具 → 答复）')
     .option('--scene <id>', '本次使用指定场景（不传则用会话默认场景）')
@@ -100,23 +101,22 @@ export function registerAgentCommands(program: Command): void {
 
       const askOnce = async (text: string) => {
         const started = Date.now()
-        const beforeTrace = service.recentTrace(bucket)
         const outcome = await service.ask(bucket, text, (line) => logs.push(line), scene ?? undefined)
         const elapsedMs = Date.now() - started
         // D（Harness A–F）：只取**本轮**产生的轨迹；额度/未运行/内置指令没有本轮轨迹，
-        // 不能把上一轮的旧记录塞进信封或 --trace。
-        const afterTrace = service.recentTrace(bucket)
-        const trace = afterTrace && afterTrace !== beforeTrace ? afterTrace : undefined
+        // 不能把上一轮的旧记录塞进信封或 --trace。与面板共用同一条取轨迹策略（WP6）：
+        // 优先 lastTurnTrace()，桩服务没有时退回 recentTrace(bucket)。
+        const trace = lastTurnTraceFor(service, bucket)
         const quota = service.quotaState()
         const envelope = buildAgentEnvelope(outcome, {
           bucket, bucketNote, scene, elapsedMs,
           // 配额是**本进程**的：CLI 每次调用都是新进程，不与微信守护进程共用计数器
-          quota: { ...quota, scope: 'process' },
+          quota: { ...quota, scope: entryPolicy('cli').quotaScope },
           channelActive: entry.channelActive,
           channelConfigured: entry.channelConfigured,
           toolCalls: trace?.toolCalls,
           rounds: trace?.rounds,
-          shared: { memory: true, scenes: true, quota: false, queue: false },
+          shared: entrySharedFor('cli'),
         })
         if (opts.json) {
           // 交互模式下一行一个 JSON（NDJSON）：多轮拼接的美化 JSON 下游解析不了

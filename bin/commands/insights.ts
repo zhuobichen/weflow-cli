@@ -117,7 +117,7 @@ export function registerInsightCommands(program: Command): void {
   // ==================== ask（带引用的问答）====================
   program
     .command('ask <question>')
-    .description('问一句：路由 → 取证据 → 判定 → 组句 → 校验，每条结论都挂原话')
+    .description('离线取证轻路径：路由 → 取证据 → 判定 → 组句 → 校验，每条结论都挂原话；不共享助手记忆/配额，连续对话与工具用 agent / assistant')
     .option('--profile <name>', '出网档位：balanced（默认）| offline | cloud', 'balanced')
     .option('--thread <id>', '线程 id：让"那后来呢"接上上一轮')
     .option('--fresh', '不复用上次的阶段产物，全部重算')

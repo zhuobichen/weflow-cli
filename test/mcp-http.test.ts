@@ -185,6 +185,39 @@ test('DNS 重绑定防护：Host 头对不上的请求被拒（SDK 默认是关�
   })
 })
 
+test('DNS 重绑定防护：伪造 Origin（即使 Host 与令牌都对）被共享边界 403 BAD_ORIGIN', async () => {
+  const { request } = await import('node:http')
+  await withServer(async (base) => {
+    const port = Number(new URL(base).port)
+    const send = (origin: string) => new Promise<{ status: number; body: string }>((resolve) => {
+      const req = request({
+        host: '127.0.0.1',
+        port,
+        path: MCP_HTTP_PATH,
+        method: 'POST',
+        headers: {
+          host: `127.0.0.1:${port}`,
+          origin,
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+          authorization: `Bearer ${TOKEN}`,
+        },
+      }, (res) => {
+        let body = ''
+        res.setEncoding('utf8')
+        res.on('data', (chunk) => { body += chunk })
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, body }))
+      })
+      req.end(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }))
+    })
+    const ok = await send(`http://127.0.0.1:${port}`)
+    assert.ok(ok.status < 400, `对照：本机 Origin 应放行（拿到 ${ok.status}）`)
+    const evil = await send('https://evil.example')
+    assert.equal(evil.status, 403)
+    assert.equal(JSON.parse(evil.body).code, 'BAD_ORIGIN')
+  })
+})
+
 test('只绑回环：服务报出来的地址是 127.0.0.1', async () => {
   const opts = resolveHttpOptions({}, ['--http=0', `--token=${TOKEN}`])!
   const running = await startHttpServer(opts, buildServer)
@@ -193,4 +226,25 @@ test('只绑回环：服务报出来的地址是 127.0.0.1', async () => {
   } finally {
     await running.close()
   }
+})
+
+test('close() 有界返回：存在打开的 SSE/keep-alive 连接时也不挂死（SIGINT/SIGTERM 退出回归）', async () => {
+  const net = await import('node:net')
+  const opts = resolveHttpOptions({}, ['--http=0', `--token=${TOKEN}`])!
+  const running = await startHttpServer(opts, buildServer)
+  const socket = net.connect(running.port, '127.0.0.1')
+  await new Promise<void>((resolve, reject) => {
+    socket.once('connect', () => resolve())
+    socket.once('error', reject)
+  })
+  // 模拟 MCP Streamable HTTP 客户端的 GET SSE 流：连接保持打开、服务端不会主动结束
+  socket.write(
+    `GET ${MCP_HTTP_PATH} HTTP/1.1\r\nHost: 127.0.0.1:${running.port}\r\n`
+    + `Authorization: Bearer ${TOKEN}\r\nAccept: text/event-stream\r\n\r\n`,
+  )
+  await new Promise((r) => setTimeout(r, 50))
+  const started = Date.now()
+  await running.close()
+  assert.ok(Date.now() - started < 1500, `close() 不应等待长连接结束（耗时 ${Date.now() - started}ms）`)
+  socket.destroy()
 })

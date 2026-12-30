@@ -35,12 +35,22 @@ import {
 } from './endpoint.js'
 import type { AssistantService, TurnOutcome } from '../services/assistantService.js'
 import { describeForPanel } from '../services/assistantTrace.js'
+import { lastTurnTraceFor } from '../services/assistantOrchestration.js'
 import { privacyGate } from '../services/assistantPrivacy.js'
 import { configService } from '../services/configService.js'
 import { assistantScenes } from '../services/assistantScenes.js'
 import { askRemote, remoteReady, remoteSummary } from './remoteHarness.js'
 import { resolvePackageRoot } from '../utils/packageRoot.js'
 import { SAFE_TURN_FAILED } from '../services/assistantTurn.js'
+import {
+  allowedLoopbackHostsFor,
+  allowedLoopbackOriginsFor,
+  checkLocalRequest,
+  closeHttpServer,
+  healthPayload,
+  listenOnLoopback,
+  writeJson,
+} from '../core/localHttp.js'
 
 /** 8KB 够一句问题用；超了就是有人在灌东西 */
 const MAX_BODY_BYTES = 8 * 1024
@@ -133,19 +143,13 @@ export interface PanelServer {
 }
 
 function json(res: ServerResponse, status: number, payload: unknown): void {
-  const body = JSON.stringify(payload)
-  res.writeHead(status, {
-    'Content-Type': 'application/json; charset=utf-8',
-    'Cache-Control': 'no-store',
-    'X-Content-Type-Options': 'nosniff',
-  })
-  res.end(body)
+  writeJson(res, status, payload)
 }
 
 /** 只认本机来源。带 Origin 就必须对得上；不带 Origin 放行（curl / file:// 的 Electron） */
 export function isLocalOrigin(origin: string | undefined, port: number): boolean {
   if (!origin) return true
-  return origin === `http://127.0.0.1:${port}` || origin === `http://localhost:${port}`
+  return allowedLoopbackOriginsFor(port).includes(origin)
 }
 
 function bearer(req: IncomingMessage): string | undefined {
@@ -283,8 +287,17 @@ export async function startPanelServer(options: PanelServerOptions): Promise<Pan
     const port = (server.address() as { port: number } | null)?.port ?? wantedPort
     const url = new URL(req.url ?? '/', `http://127.0.0.1:${port}`)
 
-    if (!isLocalOrigin(req.headers.origin as string | undefined, port)) {
-      json(res, 403, { ok: false, code: 'ORIGIN_DENIED' })
+    // 统一本地请求边界（WP6）：Host 必须是回环白名单（防 DNS 重绑定）；带 Origin 也必须对得上。
+    // 面板保留既有错误码（Origin 失败仍是 ORIGIN_DENIED）；Host 失败是本轮新增的 HOST_DENIED。
+    const boundary = checkLocalRequest(req, {
+      allowedHosts: allowedLoopbackHostsFor(port),
+      allowedOrigins: allowedLoopbackOriginsFor(port),
+    })
+    if (!boundary.ok) {
+      json(res, 403, {
+        ok: false,
+        code: boundary.code === 'BAD_ORIGIN' ? 'ORIGIN_DENIED' : 'HOST_DENIED',
+      })
       return
     }
 
@@ -366,9 +379,7 @@ export async function startPanelServer(options: PanelServerOptions): Promise<Pan
 
     if (url.pathname === '/api/status') {
       if (req.method !== 'GET') { json(res, 405, { ok: false, code: 'METHOD_NOT_ALLOWED' }); return }
-      json(res, 200, {
-        ok: true,
-        service: PANEL_SERVICE_ID,
+      json(res, 200, healthPayload(PANEL_SERVICE_ID, {
         startedAt,
         channel,
         channelActive: service.isChannelActive(),
@@ -382,8 +393,7 @@ export async function startPanelServer(options: PanelServerOptions): Promise<Pan
         // 重名会得到"匹配多个会话"这种可读的失败，不猜）。
         quickReplies: String(configService.get('quickReplyContacts') || '')
           .split(',').map(item => item.trim()).filter(Boolean).slice(0, 20),
-
-      })
+      }))
       return
     }
 
@@ -465,9 +475,8 @@ export async function startPanelServer(options: PanelServerOptions): Promise<Pan
           let trace = { lines: [] as string[], reasoning: '' }
           if (outcome.status === 'replied') {
             try {
-              const turnTrace = typeof service.lastTurnTrace === 'function'
-                ? service.lastTurnTrace()
-                : service.recentTrace(memoryBucket)
+              // 与 CLI agent 共用同一条"只取本轮轨迹"策略（优先 lastTurnTrace，桩服务退回 recentTrace）
+              const turnTrace = lastTurnTraceFor(service as any, memoryBucket)
               if (turnTrace) trace = describeForPanel(turnTrace)
             } catch { /* 附加物失败不影响答复 */ }
           }
@@ -500,21 +509,9 @@ export async function startPanelServer(options: PanelServerOptions): Promise<Pan
     json(res, 404, { ok: false, code: 'NOT_FOUND' })
   }
 
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject)
-    // **只绑回环**。这个字面量就是 D-004 那条决策的落点，不要做成可配置项。
-    server.listen(wantedPort, '127.0.0.1', () => {
-      server.removeListener('error', reject)
-      resolve()
-    })
-  }).catch((error: any) => {
-    if (error?.code === 'EADDRINUSE') {
-      throw new Error(`本机端点端口 ${wantedPort} 已被占用（换一个：--port，或先停掉占用的程序）`)
-    }
-    throw error
-  })
-
-  const actualPort = (server.address() as { port: number }).port
+  // **只绑回环**。这个字面量就是 D-004 那条决策的落点，不要做成可配置项。
+  // 端口占用 / 权限不足的可读报错与另外两条 Node 服务共用 `listenOnLoopback`。
+  const actualPort = await listenOnLoopback(server, { host: '127.0.0.1', port: wantedPort, label: '本机端点' })
   const endpoint: PanelEndpoint = {
     version: PANEL_ENDPOINT_VERSION,
     service: PANEL_SERVICE_ID,
@@ -530,11 +527,8 @@ export async function startPanelServer(options: PanelServerOptions): Promise<Pan
   return {
     port: actualPort,
     endpoint,
-    close: () => new Promise<void>((resolve) => {
-      server.close(() => resolve())
-      // 长连接挂着时 close 不会回调；本机服务没有长连接，但给个兜底
-      setTimeout(resolve, 500).unref?.()
-    }),
+    // 长连接挂着时裸 close 不会回调；统一走有超时兜底的 closeHttpServer
+    close: () => closeHttpServer(server),
   }
 }
 

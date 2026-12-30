@@ -19,12 +19,16 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import type { Server as McpServer } from '@modelcontextprotocol/sdk/server/index.js'
+import { type HttpOptions } from './httpConfig.js'
 import {
   allowedHostsFor,
   allowedOriginsFor,
+  checkLocalRequest,
+  closeHttpServer,
   isAuthorized,
-  type HttpOptions,
-} from './httpConfig.js'
+  listenOnLoopback,
+  writeJson,
+} from '../src/core/localHttp.js'
 
 export const MCP_HTTP_PATH = '/mcp'
 
@@ -36,8 +40,7 @@ export interface RunningHttpServer {
 }
 
 function json(res: ServerResponse, code: number, body: unknown): void {
-  res.writeHead(code, { 'content-type': 'application/json' })
-  res.end(JSON.stringify(body))
+  writeJson(res, code, body)
 }
 
 /**
@@ -52,6 +55,13 @@ export async function startHttpServer(
   let allowedOrigins: string[] = []
 
   const handler = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    // 先过统一的本地请求边界（WP6）：Host/Origin 不对的请求在鉴权与路径判断之前就拒掉。
+    // SDK 自己也开着 DNS 重绑定防护，这里多一道是**同一套判据**，保证三条 Node 服务行为一致。
+    const boundary = checkLocalRequest(req, { allowedHosts, allowedOrigins })
+    if (!boundary.ok) {
+      json(res, boundary.status, { error: boundary.error, code: boundary.code })
+      return
+    }
     const url = req.url ?? '/'
     if (url !== MCP_HTTP_PATH && !url.startsWith(MCP_HTTP_PATH + '?')) {
       json(res, 404, { error: 'not found', hint: `MCP 端点在 ${MCP_HTTP_PATH}` })
@@ -85,16 +95,7 @@ export async function startHttpServer(
 
   const httpServer: Server = createServer((req, res) => { void handler(req, res) })
 
-  await new Promise<void>((resolve, reject) => {
-    httpServer.once('error', reject)
-    httpServer.listen(opts.port, opts.host, () => {
-      httpServer.removeListener('error', reject)
-      resolve()
-    })
-  })
-
-  const address = httpServer.address()
-  const port = typeof address === 'object' && address ? address.port : opts.port
+  const port = await listenOnLoopback(httpServer, { host: opts.host, port: opts.port, label: 'MCP HTTP ' })
   // **绑定之后**才算白名单：端口传 0 时真实端口此刻才知道，而白名单必须用真实端口。
   allowedHosts = allowedHostsFor(opts.host, port)
   allowedOrigins = allowedOriginsFor(opts.host, port)
@@ -103,6 +104,8 @@ export async function startHttpServer(
   return {
     url: `http://${shownHost}:${port}${MCP_HTTP_PATH}`,
     port,
-    close: () => new Promise<void>((resolve) => { httpServer.close(() => resolve()) }),
+    // `close()` 必须保证返回：MCP 的 `GET /mcp` SSE 流与 keep-alive 连接会让裸 `server.close()`
+    // 永不回调；`closeHttpServer` 主动关闭连接并有超时兜底，避免 SIGINT/SIGTERM 退出挂死。
+    close: () => closeHttpServer(httpServer),
   }
 }

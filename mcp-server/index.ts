@@ -31,6 +31,7 @@ import { createWeFlowEnvelope } from '../src/services/messageContract.js'
 import { buildReadMeta } from '../src/services/readCoverage.js'
 import { resolveHttpOptions } from './httpConfig.js'
 import { startHttpServer } from './http.js'
+import { installGracefulShutdown } from '../src/core/localHttp.js'
 import {
   canonicalizeExposedToolName,
   exposeCanonicalToolName,
@@ -56,7 +57,8 @@ import { resolveSince } from '../src/utils/dateRange.js'
 
 
 /** 简单的 HTML → Markdown 转换（处理微信文章常见结构） */
-import { boundedToolInteger, MCP_TOOL_DEFS, dailySourceGapNote, executeTool } from '../src/services/assistantTools.js'
+import { boundedToolInteger, dailySourceGapNote, executeTool } from '../src/services/assistantTools.js'
+import { entryPolicy, toolsForEntry } from '../src/services/assistantOrchestration.js'
 import { AssistantMemory } from '../src/services/assistantMemory.js'
 import { PLUGIN_TOOL_PREFIX, callPluginTool, closePlugins, listPluginTools } from '../src/services/pluginService.js'
 
@@ -68,12 +70,12 @@ import { PLUGIN_TOOL_PREFIX, callPluginTool, closePlugins, listPluginTools } fro
 // `draft_reply`：把一段对话发给两个云端模型），机器调用默认只给预览，要显式带
 // `confirm: true` 才真出境。面板/微信那条路不置这一位。
 const mcpMemory = new AssistantMemory()
-const MCP_TOOL_CTX = { userId: 'mcp', memory: mcpMemory, requiresConfirm: true }
+const MCP_TOOL_CTX = { userId: 'mcp', memory: mcpMemory, requiresConfirm: entryPolicy('mcp').requiresConfirm }
 
 /** assistant 工具 (OpenAI function 格式) → MCP 工具格式; get_stats 并入现有 wechat.get_stats */
 // 手写表曾经有一份 `get_stats`（把知识库统计与本地数据拼起来），它由助手那边的同名工具
 // 一并承担了，所以这里不再排除派生项——两处各报一半正是"同一个名字两个答案"的来源。
-const ASSISTANT_TOOLS = MCP_TOOL_DEFS
+const ASSISTANT_TOOLS = toolsForEntry('mcp')
   .map(t => ({
     name: `wechat.${t.function.name}`,
     description: t.function.description,
@@ -689,21 +691,26 @@ export async function startServer() {
   void warmupForMcp().catch(() => {})
   // 插件是**子进程**：本服务退出时不关，它们会留在后台。所以两条传输都在这里收尾。
   let closing = false
+  let runningHttp: Awaited<ReturnType<typeof startHttpServer>> | null = null
   const shutdown = async (code: number) => {
     if (closing) return
     closing = true
+    try { await runningHttp?.close() } catch { /* HTTP 连接收尾失败也要退出 */ }
     try { await closePlugins() } catch { /* 关不掉也要退出 */ }
     process.exit(code)
   }
-  process.on('SIGINT', () => { void shutdown(0) })
-  process.on('SIGTERM', () => { void shutdown(0) })
+  // 与 `serve` / `assistant run` 共用同一套信号钩子（WP6）：只处理第一次信号。
+  // 收尾期间再次 Ctrl+C 直接退出（130），避免任何未预期阻塞让用户只能强杀。
+  installGracefulShutdown(async () => shutdown(0), { onRepeat: () => process.exit(130) })
 
   const opts = resolveHttpOptions(process.env, process.argv.slice(2))
   if (!opts) {
     await buildServer().connect(new StdioServerTransport())
     return
   }
-  const { url } = await startHttpServer(opts, buildServer, (line) => process.stderr.write(line + '\n'))
+  const running = await startHttpServer(opts, buildServer, (line) => process.stderr.write(line + '\n'))
+  runningHttp = running
+  const { url } = running
   // **令牌一个字符都不打印**：日志会被翻、会被贴进 issue。只报地址与"用什么连"。
   process.stderr.write(
     `WeFlow MCP 已监听 ${url}\n`

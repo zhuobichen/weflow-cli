@@ -101,7 +101,7 @@ weflow-cli config set dailyExcludeTopics "新闻,投资,学术"   # 留空即不
 
 配了它之后，文章标题与正文会同时发给 DeepSeek 和 `api.typesafe.ai` 两处（出网范围见下节）。
 
-日报输出和阅读器均为本地文件/回环服务。阅读器默认地址是 `http://127.0.0.1:8765/`，不要把端口暴露到局域网或公网。
+日报输出和阅读器均为本地文件/回环服务。阅读器默认地址是 `http://127.0.0.1:8765/`，只绑回环，不要通过反向代理或端口转发把它暴露到局域网或公网。阅读器服务端会校验 `Host`（只接受本机回环与真实端口，拒绝 DNS rebinding）和浏览器来源（外来 `Origin`/`Referer`、跨站 `Sec-Fetch-Site` 拒绝）；`/proxy` 只代理公众号图片域（`*.qpic.cn` / `*.qlogo.cn`），固定已校验的公网 IP 再连接，只返回图片（JPEG/PNG/GIF/WebP）。直接运行 `scripts/fav_server.py` 时可加 `--token` 开启可选本机令牌（默认关闭，已有书签和已生成的日报 HTML 可直接打开）。
 
 ## 配置与隐私
 

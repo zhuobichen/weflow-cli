@@ -26,6 +26,16 @@
 
 > **共享边界**：记忆（`bucket` 相同时）、场景跨进程共享（落磁盘）；每日配额计数与串行队列是服务实例的内存字段，不跨进程共享。`agent` 每次是新进程，从 0 起算；把两套 Agent 相互嵌套不会自动合并配额，也不会自动成为同一个记忆桶。**记忆桶隔离不等于数据源隔离**：共享的专题文件、知识库与本地库是否可见，要按现有可见性/授权范围另看。
 
+### 入口边界：离线取证 `ask`、助手 `agent`/`assistant`/`panel`、MCP
+
+| 入口 | 做什么 | 不做什么 |
+| --- | --- | --- |
+| `weflow-cli ask` | **离线取证轻路径**：`plan → route → retrieve → judge → compose → verify → answer`，每条结论挂原话；默认 `--profile balanced` 只对已实现路由（`promises` / `search_chats` / `stats`）取本地证据，`--profile offline` 不出网；按 `verdict`/`verified`/`citations` 读结果 | 不共享助手的记忆、场景、配额与串行队列；不走 `AssistantService` 的工具循环/判断层/守卫；不是"跟助手聊天"的入口 |
+| `weflow-cli agent` / `assistant` / `panel` | 同一个助手：模型 + 工具 + 记忆/场景；`agent` 是一次性/交互终端入口，`assistant` 是常驻守护进程（微信通道 + 本机面板），`panel` 是连接守护进程端点的窗口 | 不是离线取证；会按隐私档位把提问/工具结果发给配置的模型（`ollama`/本地推理不出网） |
+| MCP（`weflow-cli mcp`） | 把同一批 `wechat.*` 工具交给外部客户端；写/出境工具保留 `confirm:true` 门；能读本地数据、可写文件或调用模型（个别工具） | **没有"问助手"入口**：不经过助手编排循环、不消耗助手每日配额、不写助手记忆（`save_memory` 被排除）；工具可用性判据与助手同源，但助手会隐藏本机跑不了的工具，MCP 仍按协议列出工具面 |
+
+助手的编排循环（配额、工具可用性裁剪、判断层开关、强制工具回炉、trace 记录）单点在 `AssistantService`；入口差异收在 `src/services/assistantOrchestration.ts` 的策略表（`cli` / `panel` / `wechat` / `mcp`：是否过白名单、confirm 门、工具面、是否共享记忆/场景）。`agent` 与面板取本轮轨迹都走 `lastTurnTraceFor()`，避免某一边把上一轮旧记录挂到这一轮（D-274）。
+
 ### 终端入口（`weflow-cli agent`）
 
 助手平时可以在微信里跟你说话；想在终端里问同一件事，用 `agent`：
@@ -44,7 +54,7 @@ weflow-cli agent --dry-run --json                 # 同一预检的机器可读�
 
 默认记忆桶按“微信白名单里唯一的那个人”解析；没有唯一身份时使用独立桶（例如 `panel` 桶）。`--user` 可显式指定；`--dry-run` 会给出桶与来源说明——这些内容按身份信息处理，不要贴到公开渠道。
 
-设计上只加了一层壳，**没有第二套路由**：入口是 `AssistantService.ask()`，与面板走同一条路。它也不起微信长轮询、不起面板端点，所以**没登录微信时仍然可用**（只读本地库）。
+设计上只加了一层壳，**没有第二套路由**：入口是 `AssistantService.ask()`，与面板走同一条路（同一套编排策略见 `assistantOrchestration.ts`）。它也不起微信长轮询、不起面板端点，所以**没登录微信时仍然可用**（只读本地库）。需要不带模型、按原话核对证据的一次性问答时用 `ask`（见上表）。
 
 输出契约：`--json` 给 `weflow-agent/v1`。`status` 是 `replied` / `quota-exceeded` / `denied` / `ignored` / `not-running` / `error`，下游按 `status` 分支；**每个失败状态都带 `code`**（`QUOTA_EXCEEDED` / `ACCESS_DENIED` / `IGNORED` / `NOT_RUNNING` / `TURN_FAILED`）。交互模式下 `--json` 是**一行一个对象（NDJSON）**；批量脚本请用带 message 的一次性模式。
 

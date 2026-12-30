@@ -8,6 +8,7 @@ import type { Command } from 'commander'
 import chalk from 'chalk'
 import { API_DEFAULT_PORT, API_ROUTES, startApiServer } from '../../src/services/httpApi.js'
 import { LOOPBACK_HOSTS, MIN_TOKEN_CHARS } from '../../mcp-server/httpConfig.js'
+import { installGracefulShutdown } from '../../src/core/localHttp.js'
 import { configService } from '../../src/services/configService.js'
 import { parseCliInteger } from '../cliHelpers.js'
 
@@ -81,11 +82,9 @@ export function registerServeCommands(program: Command): void {
         console.log(chalk.gray('  令牌只在本机使用；不要把它写进公开日志/截图。Ctrl+C 停止。'))
       }
       await new Promise<void>((resolve) => {
-        const stop = (): void => {
-          void server.close().finally(() => resolve())
-        }
-        process.once('SIGINT', stop)
-        process.once('SIGTERM', stop)
+        installGracefulShutdown(async () => {
+          await server.close().finally(() => resolve())
+        }, { onRepeat: () => process.exit(130) })
       })
     })
 }
