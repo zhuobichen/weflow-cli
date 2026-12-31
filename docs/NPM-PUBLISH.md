@@ -6,7 +6,7 @@
 单个环节按需查，不必通读。
 
 > **平台包（WP3）**：Windows x64 的 WCDB 原生库已拆到独立可选包 `weflow-cli-wcdb-win32-x64`
-> （`packages/wcdb-win32-x64/`，npm workspace）。`release.yml` 会先发它、再发主包；手工发布时
+> （源码在 `packages/wcdb-win32-x64/`，**不是** npm workspace——workspace 链接会让非 Windows 的 `npm ci` 报 EBADPLATFORM）。`release.yml` 会先发它（`npm publish ./packages/wcdb-win32-x64`）、再发主包；手工发布时
 > 顺序相反会导致主包装出来的 Windows 用户暂时缺 WCDB（可选依赖失败会被跳过，4.x 读库不受影响）。
 > 主包 `npm pack` 不再包含 `resources/wcdb`、`src/`、`bin/`、`dist/**/*.d.ts`/`.map`。
 

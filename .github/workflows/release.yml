@@ -107,7 +107,9 @@ jobs:
                 echo "::error::NPM_TOKEN secret is required to publish"
                 exit 1
               fi
-              npm publish --workspace weflow-cli-wcdb-win32-x64 --access public
+              # 平台包不是 npm workspace（workspace 链接会让 Linux/macOS 的 npm ci 直接
+              # EBADPLATFORM 失败，而可选依赖本该"平台不符就跳过"）：按目录单独发布。
+              npm publish ./packages/wcdb-win32-x64 --access public
             else
               echo "::error::registry check failed for weflow-cli-wcdb-win32-x64@$VERSION (http: $CODE); refusing to publish without a definite 404"
               exit 1

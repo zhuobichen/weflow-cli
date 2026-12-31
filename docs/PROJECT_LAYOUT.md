@@ -150,7 +150,7 @@ scripts/
 
 ## layout-v3 — 2026-12-31（变更前快照：WCDB 原生库随主包 resources/）
 
-> **变更摘要**：WP3 npm 发布包瘦身（D-280）。新增顶层 `packages/`（npm workspaces），
+> **变更摘要**：WP3 npm 发布包瘦身（D-280）。新增顶层 `packages/`（平台包目录，**不用** npm workspaces：workspace 链接会让非 Windows 的 `npm ci` 报 EBADPLATFORM），
 > 把 `resources/wcdb/win32/x64/*.dll` 移到 `packages/wcdb-win32-x64/resources/wcdb/win32/x64/`，
 > 作为可选平台包 `weflow-cli-wcdb-win32-x64`（`os: ["win32"]`、`cpu: ["x64"]`，由主包
 > `optionalDependencies` 携带）单独发布；主包不再带 `resources/wcdb`。同时收紧主包 `package.json`

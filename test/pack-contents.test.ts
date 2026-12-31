@@ -162,7 +162,9 @@ test('WCDB 原生库拆到可选平台包：主包不声明宽泛 resources/，�
   assert.ok(sub.files.includes('resources/wcdb/**'), '平台包 files 应包含 resources/wcdb/**')
   assert.equal(root.optionalDependencies?.['weflow-cli-wcdb-win32-x64'], root.version,
     '主包 optionalDependencies 应声明平台包并钉到同版本')
-  assert.deepEqual(root.workspaces, ['packages/*'], 'npm workspaces 应链接本地平台包（本地/CI 安装）')
+  // 不用 npm workspaces：workspace 链接会让 Linux/macOS 的 `npm ci` 直接在可选依赖上报
+  // EBADPLATFORM（可选依赖本该"平台不符就跳过"）。平台包从 registry 装（Windows 才会装）。
+  assert.equal(root.workspaces, undefined, '主包不应声明 workspaces：会让非 Windows 的 npm ci 失败')
   assert.ok(!root.files.some((f: string) => f === 'resources/' || f.startsWith('resources/wcdb')),
     '主包 files 不应再整体包含 resources/ 或 resources/wcdb')
   for (const dll of ['WCDB.dll', 'wcdb_api.dll', 'SDL2.dll', 'msvcp140.dll', 'vcruntime140.dll']) {
