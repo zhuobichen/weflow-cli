@@ -152,7 +152,7 @@ scripts/
 
 > **变更摘要**：WP3 npm 发布包瘦身（D-280）。新增顶层 `packages/`（npm workspaces），
 > 把 `resources/wcdb/win32/x64/*.dll` 移到 `packages/wcdb-win32-x64/resources/wcdb/win32/x64/`，
-> 作为可选平台包 `@weflow-cli/wcdb-win32-x64`（`os: ["win32"]`、`cpu: ["x64"]`，由主包
+> 作为可选平台包 `weflow-cli-wcdb-win32-x64`（`os: ["win32"]`、`cpu: ["x64"]`，由主包
 > `optionalDependencies` 携带）单独发布；主包不再带 `resources/wcdb`。同时收紧主包 `package.json`
 > 的 `files`：去掉 `src/`、`bin/`、`mcp-server/` 源码、宽泛的 `resources/` 与 `docs/*.md`/图片，
 > 以及 `dist/` 的 `.d.ts`/`.map`；开发用长文（DECISIONS/TESTING/RELEASING/ROADMAP/ARCHIVE 等）
@@ -175,15 +175,17 @@ package.json files: cli.cjs, mcp-entry.mjs, dist/, scripts/**(py,c,ps1,cmd,vbs,s
 
 ```
 packages/
-  wcdb-win32-x64/       可选平台包 @weflow-cli/wcdb-win32-x64（与主包同版本、随 release.yml 发布）
+  wcdb-win32-x64/       可选平台包 weflow-cli-wcdb-win32-x64（与主包同版本、随 release.yml 发布）
+                        ※ 首次发布前由 scoped 名 `@weflow-cli/wcdb-win32-x64` 改为当前无 scope 名：
+                          当前 npm 账号（ribiaosu，`weflow-cli` 的 owner）不是 npm org `weflow-cli` 成员，scoped 包发不出去。
     package.json        os: ["win32"], cpu: ["x64"], files: resources/wcdb/**
     LICENSE / README.md
     resources/wcdb/win32/x64/*.dll
 resources/              仅 js/ key/ panel/ wechat-emoji/（主包运行时资源；wcdb/ 已移出）
 package.json: files 去掉 src/ bin/ mcp-server/ 宽泛 resources/ docs/*.md 大图 dist .d.ts/.map logo.png；
-  workspaces: ["packages/*"]；optionalDependencies 增 @weflow-cli/wcdb-win32-x64: 1.40.0
+  workspaces: ["packages/*"]；optionalDependencies 增 weflow-cli-wcdb-win32-x64: 1.40.0
 src/core/wcdbCore.ts getDllPath(): WCDB_DLL_PATH > WCDB_RESOURCES_PATH > 主包 resources >
-  @weflow-cli/wcdb-win32-x64/resources > cwd/resources（旧布局回退保留）
+  weflow-cli-wcdb-win32-x64/resources > cwd/resources（旧布局回退保留）
 ```
 
 ---

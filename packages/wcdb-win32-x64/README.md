@@ -1,4 +1,4 @@
-# @weflow-cli/wcdb-win32-x64
+# weflow-cli-wcdb-win32-x64
 
 `weflow-cli` 的 **Windows x64 可选平台包**，只包含 WCDB 原生运行库（`resources/wcdb/win32/x64/`）：
 `WCDB.dll`、`wcdb_api.dll`、`SDL2.dll` 与 VC++ 运行库。

@@ -140,7 +140,7 @@ test('运行期必需资产在包里；源码、WCDB 原生库与源码映射不
   const missing = required.filter(file => !packed.has(file))
   assert.deepEqual(missing, [], `这些运行期必需资产不在 npm 包里：${missing.join('、')}`)
 
-  // 反向：原始源码（dist 已编译）、WCDB 原生库（拆到 @weflow-cli/wcdb-win32-x64）、
+  // 反向：原始源码（dist 已编译）、WCDB 原生库（拆到 weflow-cli-wcdb-win32-x64）、
   // dist 的 .d.ts/.map 不应再进主包 —— 它们只增重，不被运行时加载。
   const forbiddenPrefixes = ['src/', 'bin/', 'mcp-server/', 'resources/wcdb/']
   const leaked = [...packed].filter(file => forbiddenPrefixes.some(prefix => file.startsWith(prefix)))
@@ -155,12 +155,12 @@ test('运行期必需资产在包里；源码、WCDB 原生库与源码映射不
 test('WCDB 原生库拆到可选平台包：主包不声明宽泛 resources/，子包版本与主包一致', () => {
   const root = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as any
   const sub = JSON.parse(readFileSync(join(ROOT, 'packages', 'wcdb-win32-x64', 'package.json'), 'utf8')) as any
-  assert.equal(sub.name, '@weflow-cli/wcdb-win32-x64')
+  assert.equal(sub.name, 'weflow-cli-wcdb-win32-x64')
   assert.equal(sub.version, root.version, '平台包版本必须与主包同步')
   assert.deepEqual(sub.os, ['win32'])
   assert.deepEqual(sub.cpu, ['x64'])
   assert.ok(sub.files.includes('resources/wcdb/**'), '平台包 files 应包含 resources/wcdb/**')
-  assert.equal(root.optionalDependencies?.['@weflow-cli/wcdb-win32-x64'], root.version,
+  assert.equal(root.optionalDependencies?.['weflow-cli-wcdb-win32-x64'], root.version,
     '主包 optionalDependencies 应声明平台包并钉到同版本')
   assert.deepEqual(root.workspaces, ['packages/*'], 'npm workspaces 应链接本地平台包（本地/CI 安装）')
   assert.ok(!root.files.some((f: string) => f === 'resources/' || f.startsWith('resources/wcdb')),

@@ -93,23 +93,23 @@ jobs:
           if [ "$PUBLISH" = "true" ]; then
             CODE=""
             for attempt in 1 2 3; do
-              CODE=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 30 "https://registry.npmjs.org/@weflow-cli%2fwcdb-win32-x64/$VERSION" || true)
+              CODE=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 30 "https://registry.npmjs.org/weflow-cli-wcdb-win32-x64/$VERSION" || true)
               if [ "$CODE" = "200" ] || [ "$CODE" = "404" ]; then
                 break
               fi
-              echo "registry check attempt $attempt for @weflow-cli/wcdb-win32-x64@$VERSION returned '$CODE'; retrying..."
+              echo "registry check attempt $attempt for weflow-cli-wcdb-win32-x64@$VERSION returned '$CODE'; retrying..."
               sleep 5
             done
             if [ "$CODE" = "200" ]; then
-              echo "@weflow-cli/wcdb-win32-x64@$VERSION already published; skipping platform package publish"
+              echo "weflow-cli-wcdb-win32-x64@$VERSION already published; skipping platform package publish"
             elif [ "$CODE" = "404" ]; then
               if [ -z "$NODE_AUTH_TOKEN" ]; then
                 echo "::error::NPM_TOKEN secret is required to publish"
                 exit 1
               fi
-              npm publish --workspace @weflow-cli/wcdb-win32-x64 --access public
+              npm publish --workspace weflow-cli-wcdb-win32-x64 --access public
             else
-              echo "::error::registry check failed for @weflow-cli/wcdb-win32-x64@$VERSION (http: $CODE); refusing to publish without a definite 404"
+              echo "::error::registry check failed for weflow-cli-wcdb-win32-x64@$VERSION (http: $CODE); refusing to publish without a definite 404"
               exit 1
             fi
           else

@@ -27,7 +27,7 @@
 - **`--json` 覆盖不完整**：部分低频命令仍只有文本输出；部分运行时错误路径未逐一实测（参数校验族已审计）。见 [AI_INTERFACE.md](./AI_INTERFACE.md)。
 - **Issue #7（HTML 表情导出）与 #11（非 HTML 格式文档）**：修复已上线，仍等报告者复核；文档正文匹配只在单账号单机实测过（1,855 条文件消息，88.6% 解析）。
 - **真实模型/多端验证边界**：真实模型行为评测（付费批量对照）未运行；真实微信通道 token 过期与重登已复现；多设备并发未验证。所有真实数据实测不得进入仓库。
-- **发布状态**：npm/GitHub Release/Registry 仍为 **1.39.0**；源码 1.40.0 标签的 Release 运行在 TypeScript tests 失败（Node 22 SQLite 警告）。D-276/D-277 修复及 WP1–WP5 已在本地 `master`（未 push），待决定 1.40.0 重打 tag 或发 1.40.1 后重新发布；以注册表为准。
+- **发布状态**：npm/GitHub Release/Registry 仍为 **1.39.0**。1.40.0 的 tag 虽已存在（`c771d24`），但其 Release 在 TypeScript tests 失败、从未上 npm；D-276/D-277 + WP1–WP5 因此按 **1.40.1** 重新发布（内容同 1.40.0 + 工程质量改进）。以注册表为准。
 
 ## 4. 活跃硬约束
 
@@ -49,7 +49,7 @@
 - **发布阻塞**：v1.40.0 的 Release 运行 52798180085 在 TypeScript tests 失败（Node 22 SQLite 实验性警告）；分支修复已本地/独立审核验证，待决定 1.40.0 重打 tag 或发 1.40.1。
 - **WP1 文档分层归档（D-278）**：DECISIONS 按百位分卷、CHANGELOG/AGENT_EXPERIMENTS 归档、OPERATIONS 场景分卷、PROJECT_STATE 重写为当前态快照、历史路线稿移入 `docs/archive/`，并加行数上限与聚合守卫。
 - **WP2 Windows CI 与三平台依赖锁定（D-279）**：CI 新增 `windows-latest` job（核心 Node/Python 子集，本地 Windows 11 实测通过后写入）；新增 `requirements-lock-linux/win/macos.txt`，`setup`、CI、Release 统一从锁文件安装；`dependency_declared_test.py` 校验三份锁覆盖总表且版本一致，`release-workflow.test.ts` 钉住 workflow 走锁文件与 windows job 存在。
-- **WP3 npm 包瘦身与 WCDB 平台包拆分（D-280）**：主包去掉 `src/`、`bin/`、`mcp-server/`、`dist` 的 `.d.ts`/`.map`、非运行期 docs/大图与 `logo.png`；14 MB WCDB 原生库移到可选平台包 `@weflow-cli/wcdb-win32-x64`（`os: win32`、`cpu: x64`），`getDllPath()` 自动从可选包回退解析；`release.yml` 先发平台包再发主包。`npm pack` 6.37 MB / 571 文件（较当前 16.31 MB 降 60.9%，较指南基线 16.99 MB 降 62.5%）；空 prefix 全局安装后 `--version`/`--help`/`check --json`/`capabilities --json`/MCP 47 工具握手全部通过。
+- **WP3 npm 包瘦身与 WCDB 平台包拆分（D-280）**：主包去掉 `src/`、`bin/`、`mcp-server/`、`dist` 的 `.d.ts`/`.map`、非运行期 docs/大图与 `logo.png`；14 MB WCDB 原生库移到可选平台包 `weflow-cli-wcdb-win32-x64`（`os: win32`、`cpu: x64`），`getDllPath()` 自动从可选包回退解析；`release.yml` 先发平台包再发主包。平台包名为无 scope 的 `weflow-cli-wcdb-win32-x64`（原 `@weflow-cli/...` 因 npm org 不可用而改名）。`npm pack` 最终 6.39 MB / 608 文件（较改造前 16.31 MB 降 60.8%，较指南基线 16.99 MB 降 62.4%）；空 prefix 全局安装后 `--version`/`--help`/`check --json`/`capabilities --json`/MCP 47 工具握手全部通过。
 - **WP4 CLI/巨石结构治理（D-281）**：`bin/weflow-cli.ts` 7,851→218 行（83 个内联命令迁入 24 个新域文件，共 57 个域文件；helper→`cliRuntime.ts`、菜单→`cliMenu.ts`）；`wcdbCore.ts` 按层拆为 binding/query/media/compat，`assistantService.ts` 拆为 context/loop/service，`scripts/_utils.py` 拆出 `scripts/common/{formatting,paths,io_atomic}.py` 并保留 re-export。顶层 `--help` 与拆分前逐字节一致；204 个命令节点的 BFS `--help` 对比 diffs:0；最终全量 Node 1877 项（1865 pass / 1 fail daemon-ipc 既有 Windows 清理 EPERM / 11 skipped）、Python 2165 pass / 4 skipped；重型 Python 脚本暂留原路径。
 - **WP5 Python 桥接与冷启动（D-282）**：`pythonBridge` 无 stdin 用 `ignore`、超时同步 `taskkill /T /F`（POSIX 进程组）收整棵进程树；`semantic_search.py` 向量冷查询改只读 `mmap` 并在 Windows 替换前释放句柄，输出新增可选 `meta: {vectorUsed, reranked, degraded, degradeReason}`；新增 `cliErrorSurface.ts` 机器模式 JSON 兜底（输出不可写等启动/异步异常也整份可解析、不泄露路径）；五类 `--json` 失败场景与 mmap/meta 测试通过；常驻 worker 评估后暂不启用（冷启动 37–117 ms）。
 - **工作树 WIP（用户既有，未提交）**：`src/services/localDaemon.ts`、`test/daemon-ipc.test.ts`（`py.exe → pyw.exe` 防 Windows Terminal 弹窗）。

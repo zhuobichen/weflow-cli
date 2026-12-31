@@ -321,11 +321,11 @@ export class WcdbBinding {
       join('wcdb', platformDir, libName)
     ]
 
-    // WP3：WCDB 原生库拆到可选平台包 @weflow-cli/wcdb-win32-x64（仅在 win32/x64 安装）。
+    // WP3：WCDB 原生库拆到可选平台包 weflow-cli-wcdb-win32-x64（仅在 win32/x64 安装）。
     // 主包不再携带 resources/wcdb；这里从已安装的可选包根目录找，与 env / 旧布局回退并存。
     const optionalPackageRoots: string[] = []
     try {
-      const pkgJson = require.resolve('@weflow-cli/wcdb-win32-x64/package.json')
+      const pkgJson = require.resolve('weflow-cli-wcdb-win32-x64/package.json')
       optionalPackageRoots.push(join(dirname(pkgJson), 'resources'), dirname(pkgJson))
     } catch {
       // 非 Windows 平台不会安装该可选包；找不到时继续走下面的本地回退路径
@@ -687,7 +687,7 @@ export class WcdbBinding {
       this.writeLog(`[bootstrap] initialize platform=${process.platform} dllPath=${dllPath} resourcesPath=${this.resourcesPath || ''} userDataPath=${this.userDataPath || ''}`, true)
 
       if (!existsSync(dllPath)) {
-        // 这条消息要按平台说。可选平台包 `@weflow-cli/wcdb-win32-x64` 只有 Windows x64——macOS/Linux 上
+        // 这条消息要按平台说。可选平台包 `weflow-cli-wcdb-win32-x64` 只有 Windows x64——macOS/Linux 上
         // 本来就没有这个原生服务，读库走的是 Python + sqlcipher3。真机（macOS 2026-12-05）
         // 上它出现在 `init` 的最上面一行红色 `console.error`，读起来像"安装坏了"，
         // 而后面所有步骤其实都正常。Windows 上缺 DLL 才是真问题，那里保持 error。

@@ -1,5 +1,5 @@
 /**
- * WP3：WCDB 原生库拆到可选平台包 `@weflow-cli/wcdb-win32-x64`。
+ * WP3：WCDB 原生库拆到可选平台包 `weflow-cli-wcdb-win32-x64`。
  *
  * 主包不再携带 `resources/wcdb`（14 MB，仅 Windows x64 用）；`getDllPath()` 必须能
  * 从可选包解析到 DLL，同时保留 `WCDB_DLL_PATH` 手工覆盖与旧布局回退。
@@ -36,7 +36,7 @@ test('Windows 上 getDllPath 能从可选平台包解析到真实存在的 DLL',
     const p = w.getDllPath() as string
     assert.ok(existsSync(p), `解析到的 WCDB DLL 不存在：${p}`)
     assert.match(p.replace(/\\/g, '/'),
-      /(?:@weflow-cli\/wcdb-win32-x64|packages\/wcdb-win32-x64)\/resources\/wcdb\/win32\/x64\/wcdb_api\.dll$/,
+      /(?:weflow-cli-wcdb-win32-x64|packages\/wcdb-win32-x64)\/resources\/wcdb\/win32\/x64\/wcdb_api\.dll$/,
       `应解析到可选平台包里的 wcdb_api.dll，实际：${p}`)
   } finally {
     if (oldDll !== undefined) process.env.WCDB_DLL_PATH = oldDll

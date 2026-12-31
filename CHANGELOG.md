@@ -20,6 +20,16 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 
 > 1.29.0 及更早版本见 [docs/archive/CHANGELOG-1.0-1.29.md](docs/archive/CHANGELOG-1.0-1.29.md)。
 
+## 1.40.1
+
+> 验证过的微信：**4.2.1.11**（`WECHAT_VERIFIED`，沿用 1.40.0 基线；本版是工程质量与发布面改进，未新增客户端版本验证）。
+> 本版同时承载 1.40.0 的全部内容——1.40.0 的 tag 虽有但 Release 在 TypeScript tests 失败、从未发布到 npm，registry 上的上一版仍是 1.39.0。
+
+- **工程完善 WP1–WP2（D-278/D-279）** 文档分层：`DECISIONS` 按百位分卷（主文件留核心原则索引 + D-201 起活跃卷）、`CHANGELOG` 根目录只留 1.30.0+、`AGENT_EXPERIMENTS` 只留结论与进行中、`OPERATIONS` 根页缩为导航并按场景分卷到 `docs/ops/`、`PROJECT_STATE` 重写为当前态快照、历史路线稿移入 `docs/archive/`，并加行数上限与聚合守卫；决策/文档/macOS 守卫与命令面扫描跟随新目录。CI 新增 `windows-latest` 核心子集 job 与三份平台依赖锁文件（Win `sqlcipher3-wheels` / Linux `sqlcipher3-binary` / macOS `sqlcipher3` + `cryptography 41.0.7`），`setup`、CI、Release 统一从锁文件安装，`requirements.txt` 保留为总表；依赖声明测试与 workflow 守卫同步。运行时行为零改动。
+- **npm 发布包瘦身与 WCDB 可选平台包（WP3，D-280）** 主包不再打包 `src/`、`bin/`、`mcp-server/` 源码、`dist` 的 `.d.ts`/`.map`、维护者长文与未引用素材；README 引用的图片与运行期资源（`scripts/`、`resources/{js,key,panel,wechat-emoji}`、`skills/`、`docs/llms.txt`）保留。14 MB Windows x64 WCDB 原生库移到可选平台包 `weflow-cli-wcdb-win32-x64`（`os: win32`、`cpu: x64`，由主包 `optionalDependencies` 携带，`release.yml` 先发平台包再发主包）；`getDllPath()` 自动从可选包解析并保留旧布局/`WCDB_DLL_PATH` 回退；非 Windows 安装不再下载该原生库。`npm pack` 实测 6.37 MB / 571 文件（改造前 16.31 MB / 1246 文件，-60.9%）；空目录全局安装后 CLI `--help`、`check --json`、`capabilities --json` 与 MCP 47 工具握手通过。
+- **CLI 与核心模块结构治理（WP4，D-281）** `bin/weflow-cli.ts` 从 7,851 行降至 218 行：83 个内联命令按域迁入 `bin/commands/`（共 57 个域文件），跨域 helper 到 `cliRuntime.ts`，交互菜单到 `cliMenu.ts`；命令树、参数与 `--help` 输出与拆分前逐字节一致。`src/core/wcdbCore.ts` 按层拆为 `wcdbBinding/wcdbQuery/wcdbMedia/wcdbCompat`，`src/services/assistantService.ts` 拆为 `assistantContext/assistantLoop/assistantService`，对外导入路径（`WcdbCore`、`AssistantService`、`toApiMessages` 等）保持不变。`scripts/_utils.py` 的纯格式化/概念路径/frontmatter 公共件拆到 `scripts/common/`，`_utils.py` 保留 re-export 兼容层（未破坏现有脚本与测试的 monkeypatch 语义）。
+- **Python 桥接与语义检索冷启动优化（WP5，D-282）** 统一桥接加固：无 stdin 输入时子进程 stdin 直接忽略、超时同步 `taskkill /T /F`（POSIX 进程组）清理整棵子进程树；语义检索向量冷查询改用只读 `mmap` 并在返回/增量替换前关闭句柄（41 MB / 万级向量合成测试：整份读入 17.3 ms → mmap 6.5 ms，Top-10 排序一致），返回新增可选 `meta: {vectorUsed, reranked, degraded, degradeReason}`（既有字段与排序不变）；机器模式（`--json`）新增进程级错误兜底：输出目录不可写等启动/异步异常也输出整份 `OUTPUT_UNWRITABLE`/`INTERNAL_ERROR` JSON 且不回显绝对路径，人类模式不变；补充未初始化/库不可读/外部服务不可用/输出不可写/交互不可用五类 `--json` 失败回归。
+
 ## 1.40.0
 
 > 验证过的微信：**4.2.1.11**（`WECHAT_VERIFIED`）。本版包含内置日报阅读器 V2/V3 与日报邮件、品牌与 README 重构、旧功能重审、harness V4、Agent Harness/命令输出可靠性修复、本地 HTTP 服务治理与助手编排收拢（WP6，含 issue #35）等改动；主要使用合成数据、独立审核探针与既有真实环境验证记录，未增加新的客户端版本验证，沿用上一版基线。
@@ -35,14 +45,6 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 - **日报阅读器 v2「江上晨读」与日报邮件改版（D-268）** 阅读器改为米纸/暖黑、暖棕字标与内联山水，正文外宽 764px、19/18px 字号、浅底侧线引用、宋体标题、笔记入口固定顶栏；新增「全部 / 未读 / 已读」带计数筛选、打开即已读/标为未读、约 5.5 秒撤销、整期操作确认与空态；批量读态请求（≤24/次、幂等）保留旧单 `id` 切换，单进程锁+原子替换、损坏文件保留报错、断连可重试；状态区显示「本地模式」（单机读态，不承诺跨设备同步）。旧 HTML 不自动更新，自定义 `biz-daily/.template/article.html` 仍优先。日报邮件改暖米色单栏内联样式、无远程图片/字体/脚本/追踪像素，采集量提醒前置，重点主题分组、其他主题紧凑补未列篇数，纯文本补原文地址；不改编排范围/指纹/增量/重试/发件逻辑。README 中英与两张实机截图同步；未发布。
 - **旧功能重审（A–F，D-267，agent-v1.3.1）** 交互菜单 21 项不再空操作：选择转公开 argv 执行（sessions 直接/菜单各 1 次），会话名与正文经 `--` 传递，取消退出 130；单人提取待办无等价范围时明确拒绝且不扫全库；不补 `--yes`，无自身确认门的助手/阅读器/日报/初始化先确认。MCP 写文件清单由注解派生，含 `export_chat` 与 `topic_scan`。`ask` 明确消费判据：`success`/退出码只代表命令执行，`verdict=unimplemented`+`answer:null` 表示未实现（给 `note/suggest`），`answered+verified+citations` 才算有证据，`insufficient` 表示无足够证据；`search_knowledge` 把未配置（没查）/执行失败/0 命中/命中分开说，不再把没查过写成「语义索引里也没找到」（`agent-v1.3.1`）。README 中英改为按任务入口（安装→一次查清→复核承诺→持续跟进→深度功能），`docs/COMMANDS.md` 增加结果判据/隐私分组/全量入口索引，`docs/AGENT.md` 工具表补漏并区分静态/动态/MCP；`--help` 增加选路示例；新增文档/契约守卫与合成演示转录（未上传/未发布）。
 - **读取可见性补漏与名单管理**（issue #31，D-250）补齐富导出、单图/单附件、待办/聊天月报、未映射会话与 `chat_notes` 导入的 `readVisibility` 过滤；`whitelist/blacklist add` 的名称解析与 `readVisibility` 解耦，修复黑白名单冲突、双视图分歧、`rm` 判定、重复/空白条目与 Bot 会话 ID，黑名单双视图取并集（PR #33/#34）。
-
-- **工程完善 WP1–WP2（D-278/D-279）** 文档分层：`DECISIONS` 按百位分卷（主文件留核心原则索引 + D-201 起活跃卷）、`CHANGELOG` 根目录只留 1.30.0+、`AGENT_EXPERIMENTS` 只留结论与进行中、`OPERATIONS` 根页缩为导航并按场景分卷到 `docs/ops/`、`PROJECT_STATE` 重写为当前态快照、历史路线稿移入 `docs/archive/`，并加行数上限与聚合守卫；决策/文档/macOS 守卫与命令面扫描跟随新目录。CI 新增 `windows-latest` 核心子集 job 与三份平台依赖锁文件（Win `sqlcipher3-wheels` / Linux `sqlcipher3-binary` / macOS `sqlcipher3` + `cryptography 41.0.7`），`setup`、CI、Release 统一从锁文件安装，`requirements.txt` 保留为总表；依赖声明测试与 workflow 守卫同步。运行时行为零改动。
-
-- **npm 发布包瘦身与 WCDB 可选平台包（WP3，D-280）** 主包不再打包 `src/`、`bin/`、`mcp-server/` 源码、`dist` 的 `.d.ts`/`.map`、维护者长文与未引用素材；README 引用的图片与运行期资源（`scripts/`、`resources/{js,key,panel,wechat-emoji}`、`skills/`、`docs/llms.txt`）保留。14 MB Windows x64 WCDB 原生库移到可选平台包 `@weflow-cli/wcdb-win32-x64`（`os: win32`、`cpu: x64`，由主包 `optionalDependencies` 携带，`release.yml` 先发平台包再发主包）；`getDllPath()` 自动从可选包解析并保留旧布局/`WCDB_DLL_PATH` 回退；非 Windows 安装不再下载该原生库。`npm pack` 实测 6.37 MB / 571 文件（改造前 16.31 MB / 1246 文件，-60.9%）；空目录全局安装后 CLI `--help`、`check --json`、`capabilities --json` 与 MCP 47 工具握手通过。
-
-- **CLI 与核心模块结构治理（WP4，D-281）** `bin/weflow-cli.ts` 从 7,851 行降至 218 行：83 个内联命令按域迁入 `bin/commands/`（共 57 个域文件），跨域 helper 到 `cliRuntime.ts`，交互菜单到 `cliMenu.ts`；命令树、参数与 `--help` 输出与拆分前逐字节一致。`src/core/wcdbCore.ts` 按层拆为 `wcdbBinding/wcdbQuery/wcdbMedia/wcdbCompat`，`src/services/assistantService.ts` 拆为 `assistantContext/assistantLoop/assistantService`，对外导入路径（`WcdbCore`、`AssistantService`、`toApiMessages` 等）保持不变。`scripts/_utils.py` 的纯格式化/概念路径/frontmatter 公共件拆到 `scripts/common/`，`_utils.py` 保留 re-export 兼容层（未破坏现有脚本与测试的 monkeypatch 语义）。
-
-- **Python 桥接与语义检索冷启动优化（WP5，D-282）** 统一桥接加固：无 stdin 输入时子进程 stdin 直接忽略、超时同步 `taskkill /T /F`（POSIX 进程组）清理整棵子进程树；语义检索向量冷查询改用只读 `mmap` 并在返回/增量替换前关闭句柄（41 MB / 万级向量合成测试：整份读入 17.3 ms → mmap 6.5 ms，Top-10 排序一致），返回新增可选 `meta: {vectorUsed, reranked, degraded, degradeReason}`（既有字段与排序不变）；机器模式（`--json`）新增进程级错误兜底：输出目录不可写等启动/异步异常也输出整份 `OUTPUT_UNWRITABLE`/`INTERNAL_ERROR` JSON 且不回显绝对路径，人类模式不变；补充未初始化/库不可读/外部服务不可用/输出不可写/交互不可用五类 `--json` 失败回归。
 
 ## 1.39.0
 
