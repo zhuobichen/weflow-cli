@@ -1,6 +1,6 @@
 {
   "name": "weflow-cli-wcdb-win32-x64",
-  "version": "1.40.1",
+  "version": "1.40.2",
   "description": "Windows x64 native WCDB runtime for weflow-cli (optional platform package).",
   "license": "MIT",
   "os": [

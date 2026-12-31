@@ -27,7 +27,7 @@
 - **`--json` 覆盖不完整**：部分低频命令仍只有文本输出；部分运行时错误路径未逐一实测（参数校验族已审计）。见 [AI_INTERFACE.md](./AI_INTERFACE.md)。
 - **Issue #7（HTML 表情导出）与 #11（非 HTML 格式文档）**：修复已上线，仍等报告者复核；文档正文匹配只在单账号单机实测过（1,855 条文件消息，88.6% 解析）。
 - **真实模型/多端验证边界**：真实模型行为评测（付费批量对照）未运行；真实微信通道 token 过期与重登已复现；多设备并发未验证。所有真实数据实测不得进入仓库。
-- **发布状态**：npm/GitHub Release/Registry 仍为 **1.39.0**。1.40.0 的 tag 虽已存在（`c771d24`），但其 Release 在 TypeScript tests 失败、从未上 npm；D-276/D-277 + WP1–WP5 因此按 **1.40.1** 重新发布（内容同 1.40.0 + 工程质量改进）。以注册表为准。
+- **发布状态**：**1.40.2 已发布**（npm `weflow-cli@1.40.2` + 平台包 `weflow-cli-wcdb-win32-x64@1.40.2` + GitHub Release `v1.40.2` + Official MCP Registry）。发布链路备注：1.40.0 的 tag 曾因 TypeScript tests 失败、从未上 npm；D-276/D-277 + WP1–WP5 以 1.40.1 重发，1.40.2 补上 `vendoredScripts` 清单与 CI 夹具两处回归。**仓库 secret `NPM_TOKEN` 目前缺失**，tag 触发的 Release 会在 npm publish 步骤失败，需在仓库 Settings 里补该 secret 才能恢复全自动发布。
 
 ## 4. 活跃硬约束
 

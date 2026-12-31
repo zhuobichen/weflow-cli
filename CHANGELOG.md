@@ -20,6 +20,13 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 
 > 1.29.0 及更早版本见 [docs/archive/CHANGELOG-1.0-1.29.md](docs/archive/CHANGELOG-1.0-1.29.md)。
 
+## 1.40.2
+
+> 验证过的微信：**4.2.1.11**（`WECHAT_VERIFIED`，沿用 1.40.0 基线；本版只修发布面与嵌入契约，未新增客户端验证）。
+
+- **修复 `capabilities --json` 的 vendoredScripts 清单（D-281 回归）** 1.40.1 发布的包里该字段仍只列 6 个文件，而 `_utils.py` 的纯函数簇在 1.40.1 已拆到 `scripts/common/`——下游照这份清单拷贝会在 `from common.formatting import …` 处 ImportError。现补齐为 10 个文件（含 `scripts/common/{__init__,formatting,paths,io_atomic}.py`），`vendored_scripts_test.py` 的闭包检查也学会识别子包并要求带上包文件；`docs/EMBEDDING.md` 同步说明"子目录要原样保留"。
+- **CI：只读包目录夹具补拷 `scripts/common/`** `linux-write-path` job 会把 `scripts/_utils.py` 单独拷进只读包目录再跑 `import _utils`，WP4 拆分后缺 `scripts/common/` 会 ModuleNotFoundError；夹具已同步（1.40.1 的 npm 产物本身不受影响，是 CI 侧回归）。
+
 ## 1.40.1
 
 > 验证过的微信：**4.2.1.11**（`WECHAT_VERIFIED`，沿用 1.40.0 基线；本版是工程质量与发布面改进，未新增客户端版本验证）。
