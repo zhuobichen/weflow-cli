@@ -185,3 +185,52 @@ package.json: files 去掉 src/ bin/ mcp-server/ 宽泛 resources/ docs/*.md 大
 src/core/wcdbCore.ts getDllPath(): WCDB_DLL_PATH > WCDB_RESOURCES_PATH > 主包 resources >
   @weflow-cli/wcdb-win32-x64/resources > cwd/resources（旧布局回退保留）
 ```
+
+---
+
+## layout-v4 — 2026-12-31（变更前快照：CLI 巨石入口 + 单类 WCDB/助手 + 单文件 _utils）
+
+> **变更摘要**：WP4 结构治理（D-281）。`bin/weflow-cli.ts` 7,851 行/83 处内联 `.command(` 按原顺序迁入
+> `bin/commands/` 新域文件（共 57 个域文件），入口只留 218 行（实例初始化/注册/全局格式/解析兜底）；
+> 跨域 helper 到 `bin/cliRuntime.ts`、交互菜单到 `bin/cliMenu.ts`。`src/core/wcdbCore.ts` 4,588 行单类按层拆为
+> `wcdbBinding.ts` / `wcdbQuery.ts` / `wcdbMedia.ts` / `wcdbCompat.ts` + 15 行门面 `wcdbCore.ts`。
+> `src/services/assistantService.ts` 2,161 行单类拆为 `assistantContext.ts` / `assistantLoop.ts` / `assistantService.ts`。
+> `scripts/_utils.py` 1,570 行拆出 `scripts/common/{formatting,paths,io_atomic}.py` 并以 re-export 保留兼容。
+> 重型 Python 脚本（export_chat_html / nt_decrypt / biz_daily / semantic_search / generate_html）暂留原路径。
+
+### 变更前
+
+```
+bin/
+  weflow-cli.ts            7,851 行，83 处内联 .command(，命令与 helper/菜单混在一起
+  cliHelpers.ts / cliShared.ts / menuPlan.ts / nextHints.ts / outputReceipts.ts / pipelinePlan.ts
+  commands/                33 个域文件（cache/insights/...）
+src/core/
+  wcdbCore.ts              4,588 行，单类 WcdbCore（字段 + 251 个成员）
+src/services/
+  assistantService.ts      2,161 行，单类 AssistantService（73 个成员）
+scripts/
+  _utils.py                1,570 行单文件（配置/引擎/概念路径/格式化/frontmatter）
+  *.py                     129 个平铺工作流
+```
+
+### 变更后
+
+```
+bin/
+  weflow-cli.ts            218 行：import/installPromptCancelGuard/program 初始化 → 按原顺序注册 57 个域 → 全局处理
+  cliRuntime.ts            跨域 helper（resolveAiKey / 管线临时文件 / runConfirmedPythonMutation / tryReadWeFlowKey /
+                           scanKeysViaMemory / applyScannedKeys / runPythonCmd / runPython / CLI_VERSION）
+  cliMenu.ts               交互菜单（showInteractiveMenu(program) / runMenuArgv / formatMenuDate）
+  commands/                57 个域文件（原 33 + 新 capabilities/init/config/export_batch/evidence/dbkey/blacklist/
+                           sns/report/knowledge/reports/weread/search/annual/decide/wiki_more/notes/todos/daily/
+                           assistant/panel/search_messages/mcp/check）
+src/core/
+  wcdbCore.ts              15 行门面：export class WcdbCore extends WcdbCompat
+  wcdbBinding.ts  (1,481)  wcdbQuery.ts (1,254)  wcdbMedia.ts (1,417)  wcdbCompat.ts (500)
+src/services/
+  assistantContext.ts (772)  assistantLoop.ts (545)  assistantService.ts (979，re-export 公共类型/函数)
+scripts/
+  _utils.py                1,085 行兼容层（re-export scripts/common/*），配置/密钥/引擎等仍在此
+  common/__init__.py · formatting.py (183) · paths.py (273) · io_atomic.py (81)
+```

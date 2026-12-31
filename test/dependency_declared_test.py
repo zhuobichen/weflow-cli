@@ -22,6 +22,8 @@ SCRIPTS = ROOT / 'scripts'
 
 STDLIB = set(sys.stdlib_module_names)
 LOCAL_MODULES = {p.stem for p in SCRIPTS.glob('*.py')}
+# WP4：scripts/common/ 是本地公共子包（scripts 下带 __init__.py 的子目录都算本地模块）
+LOCAL_MODULES |= {p.name for p in SCRIPTS.iterdir() if p.is_dir() and (p / '__init__.py').exists()}
 
 # 导入名 → requirements 里的包名（有的不同名）
 IMPORT_TO_PACKAGE = {

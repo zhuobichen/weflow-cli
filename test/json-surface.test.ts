@@ -20,6 +20,7 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
+import { binSource } from './binSource.js'
 
 const ALLOWED_WITHOUT_JSON: Record<string, string> = {
   whitelist: '不传参数的那个 action 只是给人看的一张表；机器路径是 `whitelist list --json`',
@@ -76,13 +77,7 @@ function leafCommands(src: string): { name: string; line: number; hasJson: boole
 
 test('每个叶子命令都声明了 --json（例外要写进白名单并给理由）', () => {
   // 方向 3：命令按域分文件，叶子命令的 --json 声明也要连 bin/commands/*.ts 一起扫
-  let src = readFileSync(SOURCE, 'utf8')
-  const cmdDir = join(process.cwd(), 'bin', 'commands')
-  if (existsSync(cmdDir)) {
-    for (const f of readdirSync(cmdDir)) {
-      if (f.endsWith('.ts')) src += '\n' + readFileSync(join(cmdDir, f), 'utf8')
-    }
-  }
+  const src = binSource()
   const leaves = leafCommands(src)
 
   // 反空扫：判据看漏了命令（切块规则被改、注册方式变了）不能让这条静默变绿。

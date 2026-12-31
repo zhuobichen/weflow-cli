@@ -4,6 +4,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { binSource } from './binSource.js'
 
 function runCli(home: string, args: string[]) {
   return spawnSync(process.execPath, [
@@ -46,12 +47,7 @@ test('message timestamp bounds are validated and wired to range queries', () => 
 
     // 方向 3 把 messages 域搬进了 bin/commands/messages.ts —— 扫 bin 时**必须连域文件一起扫**，
     // 否则这条守卫会在搬家后变成"永远绿"（或者像这次这样反过来报红）。
-    const source = [
-      readFileSync(join(process.cwd(), 'bin', 'weflow-cli.ts'), 'utf8'),
-      ...readdirSync(join(process.cwd(), 'bin', 'commands'))
-        .filter(name => name.endsWith('.ts'))
-        .map(name => readFileSync(join(process.cwd(), 'bin', 'commands', name), 'utf8')),
-    ].join('\n')
+    const source = binSource()
     assert.match(source, /chatService\.getMessagesInRangeDetailed\(talker, limit \+ offset, start, end\)/)
   } finally {
     rmSync(home, { recursive: true, force: true })

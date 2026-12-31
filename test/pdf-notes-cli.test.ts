@@ -12,12 +12,13 @@ import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { binSource } from './binSource.js'
 
 const SOURCE = join(process.cwd(), 'bin', 'weflow-cli.ts')
 
 /** 取出 `pdf-notes` 那个命令块（从 `.command('pdf-notes')` 到下一个 `// todos`）。 */
 function block(): string {
-  const src = readFileSync(SOURCE, 'utf8')
+  const src = binSource()
   const start = src.indexOf(".command('pdf-notes')")
   assert.ok(start > 0, '没找到 pdf-notes 命令')
   const end = src.indexOf('// todos', start)

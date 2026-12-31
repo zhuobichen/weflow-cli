@@ -12,9 +12,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { binSource } from './binSource.js'
 
 const PIPELINE = readFileSync(join(process.cwd(), 'scripts', 'pipeline.py'), 'utf8')
-const CLI = readFileSync(join(process.cwd(), 'bin', 'weflow-cli.ts'), 'utf8')
+const CLI = binSource()
 const PLAN = readFileSync(join(process.cwd(), 'bin', 'pipelinePlan.ts'), 'utf8')
 
 test('pipeline：写 Vault 的两个开关是 opt-in，默认不做', () => {

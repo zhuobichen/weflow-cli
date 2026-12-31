@@ -29,9 +29,10 @@ import {
   type MenuActionId,
   type MenuAnswers,
 } from '../bin/menuPlan.js'
+import { binSource } from './binSource.js'
 
 const ROOT = process.cwd()
-const SOURCE = readFileSync(join(ROOT, 'bin', 'weflow-cli.ts'), 'utf8')
+const SOURCE = readFileSync(join(ROOT, 'bin', 'cliMenu.ts'), 'utf8')
 const SAMPLE: MenuAnswers = { talker: '-odd name', format: 'html', message: 'hello -world', date: '2026-12-28' }
 
 const MENU_START = SOURCE.indexOf('async function showInteractiveMenu')

@@ -8,11 +8,13 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { binSource } from './binSource.js'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8')
 
 const BIN = read('bin/weflow-cli.ts')
+const ALL = binSource()
 const HELPERS = read('bin/cliHelpers.ts')
 
 /** 抽出共享层之后的行数基线：**只许变小** */
@@ -23,16 +25,18 @@ const NAMES = ['parseCliInteger', 'requireCliChoice', 'requireCliDate',
 test('六个公共 helper 的定义在 cliHelpers，不在 bin 里', () => {
   for (const name of NAMES) {
     assert.match(HELPERS, new RegExp(`function ${name}[<(]`), `${name} 应在 cliHelpers`)
-    assert.ok(!new RegExp(`function ${name}[<(]`).test(BIN),
+    assert.ok(!new RegExp(`function ${name}[<(]`).test(ALL),
       `${name} 又在 bin 里定义了一份（搬出去又抄回来）`)
   }
 })
 
 test('bin 从 cliHelpers import 这六个', () => {
-  const m = BIN.match(/import \{([\s\S]*?)\} from '\.\/cliHelpers\.js'/)
-  assert.ok(m, 'bin 没有 import cliHelpers')
+  // 命令按域拆出后，六个 helper 由各域/共享运行时从 cliHelpers 引入（入口本身不再直接用）
+  const imports = [...ALL.matchAll(/import \{([\s\S]*?)\} from '(?:\.\/|\.\.\/)cliHelpers\.js'/g)]
+    .map(m => m[1]).join('\n')
+  assert.ok(imports, 'bin 没有 import cliHelpers')
   for (const name of NAMES) {
-    assert.ok(new RegExp(`\\b${name}\\b`).test(m![1]), `${name} 没被 import`)
+    assert.ok(new RegExp(`\\b${name}\\b`).test(imports), `${name} 没被 import`)
   }
 })
 
@@ -50,6 +54,8 @@ test('bin 只许变小', () => {
   const lines = BIN.split('\n').length
   assert.ok(lines <= BIN_LINE_BASELINE,
     `bin 又变长了（${lines} > ${BIN_LINE_BASELINE}）：新命令请放到对应的域文件`)
+  // WP4：目标是把入口压到 300 行以内（业务命令全在域文件）
+  assert.ok(lines <= 300, `bin/weflow-cli.ts 应 ≤300 行，当前 ${lines} 行`)
 })
 
 test('cache 域住在 bin/commands/cache.ts，bin 只负责注册', () => {

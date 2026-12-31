@@ -40,6 +40,9 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 
 - **npm 发布包瘦身与 WCDB 可选平台包（WP3，D-280）** 主包不再打包 `src/`、`bin/`、`mcp-server/` 源码、`dist` 的 `.d.ts`/`.map`、维护者长文与未引用素材；README 引用的图片与运行期资源（`scripts/`、`resources/{js,key,panel,wechat-emoji}`、`skills/`、`docs/llms.txt`）保留。14 MB Windows x64 WCDB 原生库移到可选平台包 `@weflow-cli/wcdb-win32-x64`（`os: win32`、`cpu: x64`，由主包 `optionalDependencies` 携带，`release.yml` 先发平台包再发主包）；`getDllPath()` 自动从可选包解析并保留旧布局/`WCDB_DLL_PATH` 回退；非 Windows 安装不再下载该原生库。`npm pack` 实测 6.37 MB / 571 文件（改造前 16.31 MB / 1246 文件，-60.9%）；空目录全局安装后 CLI `--help`、`check --json`、`capabilities --json` 与 MCP 47 工具握手通过。
 
+- **CLI 与核心模块结构治理（WP4，D-281）** `bin/weflow-cli.ts` 从 7,851 行降至 218 行：83 个内联命令按域迁入 `bin/commands/`（共 57 个域文件），跨域 helper 到 `cliRuntime.ts`，交互菜单到 `cliMenu.ts`；命令树、参数与 `--help` 输出与拆分前逐字节一致。`src/core/wcdbCore.ts` 按层拆为 `wcdbBinding/wcdbQuery/wcdbMedia/wcdbCompat`，`src/services/assistantService.ts` 拆为 `assistantContext/assistantLoop/assistantService`，对外导入路径（`WcdbCore`、`AssistantService`、`toApiMessages` 等）保持不变。`scripts/_utils.py` 的纯格式化/概念路径/frontmatter 公共件拆到 `scripts/common/`，`_utils.py` 保留 re-export 兼容层（未破坏现有脚本与测试的 monkeypatch 语义）。
+
+
 ## 1.39.0
 
 > 验证过的微信：**4.2.1.11**（`WECHAT_VERIFIED`）。本版为交互年报与年报统计覆盖修复，主要使用合成数据验证，未增加新的客户端版本验证，沿用上一版基线。

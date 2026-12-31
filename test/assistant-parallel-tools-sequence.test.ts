@@ -20,7 +20,8 @@ import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
-const src = readFileSync(join(ROOT, 'src', 'services', 'assistantService.ts'), 'utf8')
+// WP4：ReAct 循环在 assistantLoop.ts（原 assistantService.ts）
+const src = readFileSync(join(ROOT, 'src', 'services', 'assistantLoop.ts'), 'utf8')
 
 /** 抓 runReactLoop 里 msg.tool_calls 那一块 */
 function reactToolBlock(): string {
@@ -40,7 +41,9 @@ test('ReAct 循环：攒 deferred，一批 tool_calls 全执行完再追加（�
 })
 
 test('runToolCall：失败提醒与取图走 deferred，不直接插进 messages', () => {
-  const at = src.indexOf('private async runToolCall')
+  // WP4：跨层继承后方法不再写 `private`（原 `private async runToolCall`）
+  const at = src.indexOf('async runToolCall')
+  assert.ok(at >= 0, '没找到 runToolCall（改名了？）')
   const fn = src.slice(at, at + 12000)
   const nudge = fn.indexOf('deferred.push({ role: \'system\', content: toolFailureNudge')
   assert.ok(nudge > 0, 'toolFailureNudge 必须写进 deferred')
@@ -50,7 +53,8 @@ test('runToolCall：失败提醒与取图走 deferred，不直接插进 messages
 })
 
 test('runToolCall 签名带 deferred 默认参数；预派发显式传入并同批收尾（D-272）', () => {
-  const dc = src.indexOf('private async dispatchCapability')
+  const dc = src.indexOf('async dispatchCapability')
+  assert.ok(dc >= 0, '没找到 dispatchCapability（改名了？）')
   const dp = src.slice(dc, dc + 1800)
   assert.match(dp, /const deferred: ApiMessage\[\] = \[\]/, '预派发也要显式收集附加消息')
   assert.match(dp, /runToolCall\([^)]*deferred\)/, '预派发必须把 deferred 传给 runToolCall')

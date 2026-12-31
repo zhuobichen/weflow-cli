@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import {
   summarizeExportBatch, evaluateDailyArtifacts, runMailStep, formatDailySourceSummary, hasFailedCleanup,
 } from '../bin/outputReceipts.js'
+import { binSource } from './binSource.js'
 
 test('D1 批量导出汇总：成功 2（其中 1 待核）/ 失败 1，计数不重复、聚合语义不变', () => {
   const items = [
@@ -146,7 +147,7 @@ test('D2 daily/pipeline cleanup：只有 status=failed 才算失败，缺失/ok/
 })
 
 test('A5/D2 接线：daily 用本次 pipeline 步骤判定产物；pipeline run 经私有结果文件读取 steps 并输出失败', () => {
-  const cli = readFileSync(join(process.cwd(), 'bin', 'weflow-cli.ts'), 'utf8')
+  const cli = binSource()
   assert.match(cli, /WEFLOW_PIPELINE_RESULT_FILE: resultFile/)
   assert.match(cli, /evaluateDailyArtifacts\(artifactStatus\(date\), run\.steps \?\? \[\]\)/)
   assert.match(cli, /evaluateDailyArtifacts\(artifactStatus\(previousDate\), previous\.steps \?\? \[\]\)/)
@@ -170,7 +171,7 @@ test('A5/D2 接线：daily 用本次 pipeline 步骤判定产物；pipeline run 
 })
 
 test('A7/D3 接线：SNS 明确失败置非零退出；daily 读取并展示来源状态（不混 empty/failed）', () => {
-  const cli = readFileSync(join(process.cwd(), 'bin', 'weflow-cli.ts'), 'utf8')
+  const cli = binSource()
   // SNS timeline/users：失败分支先置 exitCode=1，再输出保留 error 字段的既有 JSON
   for (const [marker, label] of [
     ['朋友圈动态读取失败，无法判断是否有记录', 'timeline'],

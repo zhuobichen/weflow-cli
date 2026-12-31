@@ -53,9 +53,10 @@ test('反复调用不受正则 lastIndex 影响（共享 g 正则会踩的坑）
 })
 
 test('callLLM 的出口真的用了它（否则这条修复随时会被顺手删掉）', () => {
+  // WP4：callLLM 在 assistantContext.ts（原 assistantService.ts）；private 改成了跨层可访问
   const src = readFileSync(join(fileURLToPath(new URL('..', import.meta.url)),
-    'src/services/assistantService.ts'), 'utf8')
-  const at = src.indexOf('private async callLLM')
+    'src/services/assistantContext.ts'), 'utf8')
+  const at = src.indexOf('async callLLM')
   assert.ok(at >= 0, 'callLLM 改名了？这条守卫要跟着改')
   const body = src.slice(at, at + 4000)
   assert.match(body, /sanitizeForModel\(/, 'callLLM 里必须消毒 content')

@@ -17,6 +17,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { binSource } from './binSource.js'
 
 const ROOT = process.cwd()
 const read = (...parts: string[]) => readFileSync(join(ROOT, ...parts), 'utf8')
@@ -78,7 +79,7 @@ test('六个声明处对「概念页目录」的清单完全一致', () => {
     ['mcp-server/index.ts（MCP 的概念工具）', () => conceptsOnly(quoted(
       block(read('mcp-server', 'index.ts'), 'const VAULT_WIKI_DIRS = [', ']', 'mcp-server/index.ts')))],
     ['bin/weflow-cli.ts（init 预览里建的目录）', () => conceptsOnly(quoted(
-      block(read('bin', 'weflow-cli.ts'), 'const dirs = [', ']', 'bin/weflow-cli.ts')))],
+      block(binSource(), 'const dirs = [', ']', 'bin/weflow-cli.ts')))],
   ]
 
   for (const [who, get] of decls) {

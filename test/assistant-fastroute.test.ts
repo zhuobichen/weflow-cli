@@ -252,7 +252,8 @@ test('没有审计行就不得派发工具：快路径派发的工具同样留�
 })
 
 test('下发工具与审计行是同一份实现（循环不再自己内联一份）', () => {
-  const source = readFileSync(join(process.cwd(), 'src', 'services', 'assistantService.ts'), 'utf8')
+  // WP4：ReAct 循环/工具调度在 assistantLoop.ts（原 assistantService.ts）
+  const source = readFileSync(join(process.cwd(), 'src', 'services', 'assistantLoop.ts'), 'utf8')
   const loop = source.slice(source.indexOf('for (const tc of msg.tool_calls)'),
     source.indexOf('continue', source.indexOf('for (const tc of msg.tool_calls)')))
 

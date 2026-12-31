@@ -3,12 +3,13 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
+import { binSource } from './binSource.js'
 
 // 为什么要有这条守卫：issue #9 / #13 的根因是"等数据库被打开"的事件在 4.x 上永远不来。
 // 修复是让 init 与 sns capture-key 先走内存扫描。如果哪天有人把这两段兜底删掉，
 // 功能会静默退回"取不到密钥"，没有任何别的测试会红——所以在这里钉住。
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
-const BIN = readFileSync(join(ROOT, 'bin/weflow-cli.ts'), 'utf8')
+const BIN = binSource()
 
 test('init 在 hook 与 NT 扫描都失败后，退到内存扫描', () => {
   const start = BIN.indexOf("console.log(chalk.gray('  换一种方式：直接扫描进程内存")

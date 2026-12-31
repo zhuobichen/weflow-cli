@@ -136,7 +136,9 @@ test('messages：读不出来时同样带 failure，而不是「未找到消息�
 test('P1 #4：非 win32 的 WCDB 平台提示走 stderr，不能污染 --json 的 stdout', async () => {
   const { readFileSync } = await import('node:fs')
   const { join } = await import('node:path')
-  const src = readFileSync(join(process.cwd(), 'src', 'core', 'wcdbCore.ts'), 'utf8')
+  // WP4：WCDB 拆分为 wcdbBinding/wcdbQuery/wcdbMedia/wcdbCompat/wcdbCore 五层，按层一起扫。
+  const src = ['wcdbCore.ts', 'wcdbBinding.ts', 'wcdbQuery.ts', 'wcdbMedia.ts', 'wcdbCompat.ts']
+    .map(f => readFileSync(join(process.cwd(), 'src', 'core', f), 'utf8')).join('\n')
   assert.match(src, /console\.error\(`（\$\{process\.platform\} 上没有 WCDB/, '平台提示必须用 console.error')
   assert.ok(!/console\.log\(`（\$\{process\.platform\} 上没有 WCDB/.test(src), '不能用 console.log 写 stdout')
 })

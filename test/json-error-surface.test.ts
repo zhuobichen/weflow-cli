@@ -192,7 +192,7 @@ test('mcp-config --json-result：stdout 只有那份 JSON，没有工具清单',
  */
 function readCliSources(): string {
   const root = join(process.cwd(), 'bin')
-  const files = [join(root, 'weflow-cli.ts'), join(root, 'cliShared.ts')]
+  const files = [join(root, 'weflow-cli.ts'), join(root, 'cliShared.ts'), join(root, 'cliRuntime.ts'), join(root, 'cliMenu.ts')]
   for (const name of readdirSync(join(root, 'commands'))) {
     if (name.endsWith('.ts')) files.push(join(root, 'commands', name))
   }
@@ -250,7 +250,7 @@ test('不再有"一行式、只打散文"的失败分支', () => {
   assert.equal(isProseOnlyFailureBranch('    // 例：{ console.log(chalk.red(x)); process.exit(1) }'), false)
   assert.equal(isProseOnlyFailureBranch("  console.log(chalk.red('只是一条日志'))"), false)
 
-  const src = readFileSync(join(process.cwd(), 'bin', 'weflow-cli.ts'), 'utf8')
+  const src = readCliSources()
   const bad = src.split('\n')
     .map((line, i) => ({ line, no: i + 1 }))
     .filter(x => isProseOnlyFailureBranch(x.line))
@@ -272,7 +272,7 @@ test('不再有"一行式、只打散文"的失败分支', () => {
  * 它们不受这条判据管，新写的应当改用 `requireCliChoice`（见 docs/EXTENDING.md）。
  */
 test('声明了 --json 的命令里，校验 helper 一律带上 opts.json', () => {
-  const src = readFileSync(join(process.cwd(), 'bin', 'weflow-cli.ts'), 'utf8')
+  const src = readCliSources()
   const marks = [...src.matchAll(/\.command\('([^']+)'\)|new Command\('([^']+)'\)/g)]
     .map(m => ({ at: m.index!, name: m[1] ?? m[2] }))
   marks.push({ at: src.length, name: '' })

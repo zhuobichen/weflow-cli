@@ -9,6 +9,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { canSuggest, pageHint, windowHint, bookId, bookHint } from '../bin/nextHints.js'
+import { binSource } from './binSource.js'
 
 const ROOT = process.cwd()
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8')
@@ -115,8 +116,8 @@ test('接线：messages/weflow-cli 使用这些 helper；管道/JSON 分支不�
   assert.match(messages, /pageHint\(\{ tty: !!process\.stdout\.isTTY, json: !!opts\.json, existingHint: !!meta\.next \}, meta\)/)
   assert.match(messages, /windowHint\(view, cov, sessionsLimit, limit\)/)
   assert.match(messages, /streaming: !!opts\.watch/)
-  const cli = read('bin/weflow-cli.ts')
-  assert.match(cli, /import \{ bookId, bookHint \} from '\.\/nextHints\.js'/)
+  const cli = binSource()
+  assert.match(cli, /import \{ bookId, bookHint \} from '\.\.\/nextHints\.js'/)
   assert.match(cli, /process\.stdout\.isTTY \? bookId\(b\.bookId\) : undefined/)
   assert.match(cli, /bookHint\(\{ tty: !!process\.stdout\.isTTY, json: !!opts\.json \}, d\.books \|\| \[\]\)/)
 })

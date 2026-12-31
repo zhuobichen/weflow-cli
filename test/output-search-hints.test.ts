@@ -15,6 +15,7 @@ import { join } from 'node:path'
 import { createPythonProcessEnv } from '../src/utils/pythonProcessEnv.js'
 import { normalizeOutputFormatArgs, runPythonCli } from '../bin/cliHelpers.js'
 import { setScriptRunner } from '../src/services/pythonBridge.js'
+import { binSource } from './binSource.js'
 
 const ROOT = process.cwd()
 
@@ -66,7 +67,7 @@ test('runPythonCli 把 WEFLOW_INTERNAL_HINT_TTY / WEFLOW_TALKER 原样传给桥'
 })
 
 test('search-messages 动作按 交互文本 传 1，JSON/管道 传 0（源码守卫）', () => {
-  const source = readFileSync(join(ROOT, 'bin', 'weflow-cli.ts'), 'utf8')
+  const source = binSource()
   const start = source.indexOf(".command('search-messages')")
   assert.ok(start > 0, 'search-messages 命令必须存在')
   const next = source.indexOf('\nprogram\n', start)

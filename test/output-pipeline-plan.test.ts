@@ -9,6 +9,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { buildPipelineRunPlan, type PipelineRunPlanInput } from '../bin/pipelinePlan.js'
+import { binSource } from './binSource.js'
 
 const base: PipelineRunPlanInput = {
   engine: 'deepseek', wikiLimit: 20, aiReportRange: 1, interest: 'AI', sources: [],
@@ -116,7 +117,7 @@ test('A4 skip-classify / skip-html / skip-ai-report / deep / source：预览与 
 })
 
 test('A4 接线：CLI 预览、确认文案与执行 argv 都来自 buildPipelineRunPlan', () => {
-  const cli = readFileSync(join(process.cwd(), 'bin', 'weflow-cli.ts'), 'utf8')
+  const cli = binSource()
   const at = cli.indexOf("const plan = buildPipelineRunPlan({")
   assert.ok(at > 0)
   const around = cli.slice(at, at + 4500)

@@ -15,14 +15,23 @@ import { join } from 'node:path'
 
 export const BIN_ENTRY = join(process.cwd(), 'bin', 'weflow-cli.ts')
 export const BIN_COMMANDS_DIR = join(process.cwd(), 'bin', 'commands')
+/** WP4：入口旁新增的共享运行时/菜单文件（原入口内容按原顺序迁出）。 */
+export const BIN_EXTRA_FILES = [
+  join(process.cwd(), 'bin', 'cliRuntime.ts'),
+  join(process.cwd(), 'bin', 'cliMenu.ts'),
+]
 
 /** `bin/weflow-cli.ts` 与 `bin/commands/*.ts` 按文件名顺序拼起来（域文件缺目录时只回主文件）。 */
 export function binSource(): string {
   let src = readFileSync(BIN_ENTRY, 'utf8')
-  if (!existsSync(BIN_COMMANDS_DIR)) return src
-  for (const file of readdirSync(BIN_COMMANDS_DIR).sort()) {
-    if (!file.endsWith('.ts')) continue
-    src += `\n// ---- bin/commands/${file} ----\n` + readFileSync(join(BIN_COMMANDS_DIR, file), 'utf8')
+  if (existsSync(BIN_COMMANDS_DIR)) {
+    for (const file of readdirSync(BIN_COMMANDS_DIR).sort()) {
+      if (!file.endsWith('.ts')) continue
+      src += `\n// ---- bin/commands/${file} ----\n` + readFileSync(join(BIN_COMMANDS_DIR, file), 'utf8')
+    }
+  }
+  for (const extra of BIN_EXTRA_FILES) {
+    if (existsSync(extra)) src += `\n// ---- ${extra} ----\n` + readFileSync(extra, 'utf8')
   }
   return src
 }
@@ -30,6 +39,7 @@ export function binSource(): string {
 /** 每个 `.ts` 源码文件（含 `bin/commands/` 下的）：给"全仓不许出现 X"这类扫描用。 */
 export function binFiles(): string[] {
   const files = [BIN_ENTRY]
+  for (const extra of BIN_EXTRA_FILES) if (existsSync(extra)) files.push(extra)
   if (existsSync(BIN_COMMANDS_DIR)) {
     for (const file of readdirSync(BIN_COMMANDS_DIR).sort()) {
       if (file.endsWith('.ts')) files.push(join(BIN_COMMANDS_DIR, file))
