@@ -32,7 +32,7 @@ def export_messages(talker: str, out: str):
 | 事实 | 后果 |
 | --- | --- |
 | 脚本参数是内部实现，重构会改（1.28.0 就把 `sns` 的媒体逻辑拆成了 `scripts/sns_media.py`） | 你的调用点会随版本失效 |
-| 脚本依赖本机 Python ≥ 3.10 与 `requirements.txt` | 你得自己管这份依赖 |
+| 脚本依赖本机 Python ≥ 3.11（3.12 为推荐；3.13 已测 Windows 原生依赖；3.10 不再支持）与 `requirements.txt` | 你得自己管这份依赖 |
 | 输出格式没有逐版本的契约 | 解析器要跟着改 |
 
 **建议的迁移路径**（按成本从低到高）：
@@ -72,7 +72,7 @@ scripts/common/io_atomic.py  # frontmatter 原子写与解析
 
 除这 10 个文件外还需要（**不在仓库里，随机器**）：
 
-- Python ≥ 3.10
+- Python ≥ 3.11（3.12 为推荐；3.13 已测 Windows 原生依赖；3.10 不再支持）
 - `pip install -r requirements-lock-win.txt`（Windows；Linux/macOS 换 `requirements-lock-linux.txt` / `requirements-lock-macos.txt`；`requirements.txt` 是未钉版本的总表。`sqlcipher3` 必须；`zstandard` 用于压缩消息、`pymem` 只给内存扫描用）
 
 **代价说明（诚实版）**：拷快照意味着你**不会**自动拿到后续修复（例如 4.2.x 的密钥派生、

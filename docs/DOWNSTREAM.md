@@ -16,8 +16,8 @@ GitHub 上有个同名 GUI 项目 **WeFlow（`hicccc77/WeFlow`，16k★）**，�
 
 | 项 | 要求 | 说明 |
 | --- | --- | --- |
-| Node.js | `>=22.13.0`（`package.json` 的 `engines` 写死；老 Node 会起不来） | — |
-| Python | **>= 3.10** | 只有 NT 读取 / 解密类命令需要；脚本**不会**替你装 |
+| Node.js | `>=22.13.0`（`package.json` 的 `engines` 写死；老 Node 会起不来） | CI 阻塞基线 22.13 + 24；Node 26 为非阻塞前瞻子集 |
+| Python | **>= 3.11**（3.12 为主；3.13 已测 Windows 原生依赖，Linux/macOS 待 CI 验证；3.11 为旧环境，2027-10 上游结束后退出；3.10 不再支持） | 只有 NT 读取 / 解密类命令需要；脚本**不会**替你装；CI 主用 3.12 + 3.11 旧环境 + 3.13 预览 |
 | 微信客户端 | Windows 4.2.1.11（也读 4.1.15.56） | macOS 4.2.1 已实读；Linux 见 `docs/LINUX.md` |
 
 机器上是否就绪，一条命令就能问：
@@ -107,6 +107,37 @@ exit 1 / 其它 → 失败；读信封的 code 决定重试、换参数、还是
 - 要改/删字段，先在 CHANGELOG 标 `deprecated` 并保留**至少一个 minor**，major 才移除。
 - 想稳：在 `package.json` 里按 `^1.28.0` 或用 `--contract` 契约模式；契约模式下的字段只增不改。
 - 升级前看 [`UPGRADING.md`](./UPGRADING.md)，里面有"跨版本要不要改代码"的表。
+
+### 离线读取、旧版本兼容与覆盖缺口（2027-10，WF27-24）
+
+**两份离线样本**（合成数据，提交在 [`examples/downstream/samples/`](../examples/downstream/samples)，可在仓库外独立回放）：
+
+| 样本 | 文件 | 验证什么 |
+| --- | --- | --- |
+| 格式读取 `format-read/` | `legacy-raw.json`（旧版 raw 数组）、`contract-v1.json`（当前 `weflow-message/v1` 信封 + `coverage`/`meta`）、`messages.jsonl` | 旧格式与新产物都能读；新消费者容忍旧 raw 与「对象包 `messages`」形态 |
+| 覆盖缺口 `coverage-gap/` | `partial-v1.json`（`meta.coverage=partial`、`shards.failed=1`、warnings、failure、`mayHaveMore=true`、缺字段/未知类型）、`missing-fields.jsonl` | 覆盖缺口与字段缺口被如实报告，缺字段时保留不确定性 |
+
+**两个独立消费示例**：`examples/downstream/consume_export.py`（Python 标准库）与
+`examples/downstream/consume_export.mjs`（Node 内置模块），零仓库依赖、可复制到仓库外运行，输出语义一致；
+仓库自带 `scripts/export/readback.py` 只做回读摘要，同样补充了 `completeness`/`gaps`/`fieldGaps`（与消费者同口径）。
+
+**缺字段时保留不确定性**（消费者与 `readback.py` 的共同规则）：
+
+| 情况 | 输出 | 不允许的做法 |
+| --- | --- | --- |
+| 缺 `createTime`（或非数字） | `time: null, timeKnown: false`，`missingFields` 含 `createTime`；整体加 `TIME_BOUNDS_PARTIAL` 缺口 | 当 0 / 当前时间 / 用相邻消息补齐 |
+| 缺 `senderUsername`（仅有 `senderDisplay`） | `sender: "unknown", senderKnown: false`；`senderDisplay` 仅展示 | 从显示名/昵称推断身份 |
+| `parsedContent` 与 `rawContent` 都缺 | `content: null, contentKnown: false, contentSource: "missing"` | 编造空串或把"无内容"当消息不存在 |
+| 缺 `parsedContent` 但有 `rawContent` | `contentSource: "rawContent"`（不冒充 parsed） | 静默当 parsedContent 用 |
+| 缺 `localType`/`messageType` 或未知 `localType` | `type: "other", typeKnown: false`；保留原 `localType` 数值 | 丢弃消息或猜成 text |
+| 旧 raw / JSONL 没有 envelope/coverage | `completeness: "unverified"`，缺口 `OLD_FORMAT_NO_ENVELOPE` / `NO_COVERAGE_METADATA` | 因为读到了就声称完整 |
+| `meta.coverage=partial` / warnings / `failure` / `shards.failed>0` / `mayHaveMore=true` | `completeness: "partial"`，逐项列入 `gaps`（如 `COVERAGE_PARTIAL`、`SHARD_UNREADABLE`、`FAILURE_REPORTED`、`MAY_HAVE_MORE`） | 只看 `coverage.returned` 就宣称没漏 |
+| 只有 v1 `coverage` 没有 `meta` | `completeness: "unverified"`（`coverage` 只是查询元数据，不是数据库完整性证明） | 把 `mayHaveMore:false` 当作"数据库完整" |
+
+**已验证范围（只写实测过的组合）**：旧 raw / 新 v1 / JSONL 两份样本在仓库外清洁目录由 Python 标准库与 Node 消费者一致回读；
+`coverage-gap` 样本的完整度/缺口/字段缺口与 `readback.py` 一致；损坏或形状错误的文件明确报错，不破坏旧导出。
+验证环境与日期见 [`ops/2027-24-downstream-compat.md`](./ops/2027-24-downstream-compat.md)；
+未在 macOS 上运行消费者、未用历史 npm 版本生成真机旧导出（样本按旧 raw 契约构造）——这些组合**不写成已支持/已验证**。
 
 ## 6. 关于直接调 `scripts/*.py`
 

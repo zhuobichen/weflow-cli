@@ -203,7 +203,7 @@ class DailyWiringTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.src = (SCRIPTS / 'biz_daily.py').read_text(encoding='utf-8')
+        cls.src = (SCRIPTS / 'daily' / 'biz_daily.py').read_text(encoding='utf-8')
         cls.tree = ast.parse(cls.src)
 
     def _main_calls(self, name):

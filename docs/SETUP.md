@@ -4,7 +4,7 @@
 
 ## 前置条件
 
-- Windows 10/11 x64 是当前重点验证平台；Node.js 22.13+、Python 3.10+。
+- Windows 10/11 x64 是当前重点验证平台；Node.js 22.13+（推荐 24）、Python 3.11+（推荐 3.12；3.13 已测 Windows 原生依赖；3.10 已结束上游维护且锁文件要求 ≥3.11，不再支持）。
 - 已安装并登录兼容的微信版本。微信数据库格式和平台行为可能随版本变化。
 - 足够的磁盘空间保存本地日报或导出副本。
 
@@ -78,6 +78,26 @@ python3 -m pip install -r requirements-lock-macos.txt    # macOS
 ```powershell
 python -m pip install -r requirements-3x.txt
 ```
+
+### Python 支持范围（2027-09 复核，WF27-22）
+
+| 版本 | 状态 | 证据与范围 |
+| --- | --- | --- |
+| **3.13** | 原生依赖已测（Windows）/ CI 预览 | 2026-12-31 Windows 11 x64 干净 venv：安装 `requirements-lock-win.txt`，`sqlcipher3-wheels` / `pymem` / `cryptography` / `html2text` / `zstandard` / `scrapling` / `numpy` / `pycryptodome` / `pillow` / `requests` / `pyzipper` 全部导入成功，sqlcipher 加密库建表/读写往返通过；全量 pytest **2186 passed / 11 skipped / 0 failed**（129 subtests；干净锁环境未装 PyMuPDF、python-docx 等可选依赖）。Linux：`python313-preview` 非阻塞 CI，首次运行待 push 后验证；macOS：只核对锁文件 wheel 可下载，**运行时未验证** |
+| **3.12** | 主力 / 推荐 | Windows 干净 venv 全量 **2186 passed / 11 skipped / 0 failed**（113s）；CI 的 `python` / `windows` / `linux-write-path` / `macos` 与 Release 主用 3.12。Linux/macOS 的 3.12 真实运行待 CI 首次验证 |
+| **3.11** | 旧环境，仍支持至 2027-10 | Windows 3.11.9 全量 2200 passed / 4 skipped；CI 保留 `python311-legacy` 全量回归；上游 2027-10 结束维护后按下方步骤退出 |
+| **3.10** | 不支持 | 2026-10-01 结束上游维护；锁文件 `numpy==2.3.5` 的 `Requires-Python` 为 `>=3.11`，无法安装完整依赖。安装脚本与 `setup` 的最低门槛已从 3.10 抬到 3.11 |
+
+**3.11 退出步骤**（2027-10-31 上游维护结束后执行；当前先完成 3.10→3.11 的退出，3.11 仍保留）：
+
+1. 把 `src/utils/python.ts` 的 `MIN_PYTHON.minor` 从 `11` 改为 `12`；`setup` 的 `findCreator` 会自动拒绝 3.11 及更低版本。
+2. 把 `scripts/install.sh` / `scripts/install.ps1` 的版本判断 `(3, 11)` 改为 `(3, 12)`，提示文案同步为 `Python 3.12+`，并先把 Windows 提示的 winget 包改为 `Python.Python.3.12`。
+3. 更新 `src/services/cliContract.ts` 的 `REQUIRES.python`（`>=3.12...`）、`src/core/ntCore.ts`、`src/services/diagnosticReport.ts`、`src/services/setupVenv.ts` 与 `bin/commands/{init,setup}.ts` 的版本文案；同步 README / README.en / SETUP / DOWNSTREAM / EMBEDDING / KEY_AND_INIT / llms.txt 与 `test/downstream-contract.test.ts`、`test/nt-scan-errors.test.ts`、`test/python-support-policy.test.ts`。
+4. 从 `.github/workflows/ci.yml` 删除 `python311-legacy` job（保留 `python` 3.12 主 job 与 `python313-preview`）；`test/release-workflow.test.ts` 与 `test/python-support-policy.test.ts` 同步改为断言 3.12/3.13。
+5. 更新三份 `requirements-lock-*.txt` 头注释与本表；跑 3.12 + 3.13 全量（Node 与 Python）与文档守卫。
+6. 回滚：若退出后 3.12 在某个平台出现阻塞，恢复上一版 npm 包（`npm i -g weflow-cli@<上一版本>`）即可；3.11 的兼容代码路径在 3.12 上仍可运行，不涉及数据格式迁移。
+
+完整证据（安装/回滚演练、wheel 与平台边界、未验证项）见 [2027-22-python-support-review.md](./ops/2027-22-python-support-review.md)。
 
 ## 日报与阅读器
 

@@ -1065,7 +1065,8 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
         if (args.since) argv.push('--since', String(args.since))
         if (args.until) argv.push('--until', String(args.until))
         if (args.scope) argv.push('--scope', String(args.scope))
-        argv.push('--limit', String(boundedToolInteger(args.limit, 20, 50, 'limit')))
+        const searchLimit = boundedToolInteger(args.limit, 20, 50, 'limit')
+        argv.push('--limit', String(searchLimit))
         if (args.with_text === true) argv.push('--with-text')
         if (args.with_media === true) argv.push('--with-media')
         if (args.expand_forward === true) argv.push('--expand-forward')
@@ -1094,7 +1095,13 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
         })
         const head = `命中 ${hits.length} 条 · 扫描 ${result.data.scannedTables} 表 / `
           + `${result.data.scannedRows} 行 / ${result.data.elapsedMs} ms`
-        return [head, ...lines, coverageNote].join('\n')
+        // WF27-14：脚本已经算出 truncated（命中数达到 limit），以前这里把它丢了——
+        // "命中 20 条"会被读成"总共只有 20 条"。达到上限时必须说清只返回了前 N 条。
+        const pageNote = result.data.truncated === true
+          ? `（本次只返回前 ${hits.length} 条（limit=${searchLimit}）；可能还有更多命中——`
+            + '缩小关键词/时间窗，或把 limit 调大（助手/MCP 上限 50，CLI 可到 100））'
+          : ''
+        return [head, ...lines, pageNote, coverageNote].filter(Boolean).join('\n')
       }
       case 'search_chats': {
         HANDLED_TOOL_NAMES.add('search_chats')
@@ -1456,6 +1463,17 @@ export async function executeTool(name: string, args: Record<string, any>, ctx: 
               readReceipt(ctx, 'search_knowledge', kwScope, 'miss', 'unverified', { fullText: false, subject: kw })
               return missBase + '；**未配置语义服务，没有检索语义索引**'
                 + '（这只是概念页没命中，不等于知识库里没有；可配置 dashscopeApiKey 后再试，或改用 `search`）' + missTail
+            }
+            // 未获准传输（WF27-14 / D-291）：本地概念页没命中时，语义兜底会把**查询词**发给
+            // dashscope（不发送本地片段）。MCP 是外部进程发起的调用——没有显式 confirm:true
+            // 就不发，只回本地结果并说明会发什么、怎么才执行（零出境）。面板/微信那条路
+            // （requiresConfirm 不置位）不受影响，保持原来的兜底。
+            if (ctx.requiresConfirm && args.confirm !== true) {
+              readReceipt(ctx, 'search_knowledge', kwScope, 'denied', 'unverified', { fullText: false, subject: kw })
+              return missBase + '；**语义索引未查询（需要确认）**：本地概念页没命中时，'
+                + `会把查询词「${kw.slice(0, 60)}」发给阿里云百炼（dashscope）做语义检索（只发查询词，不发本地正文）。`
+                + '当前调用来自外部进程且没有传 `confirm: true`，所以没有发起——未查询不等于“也没有”。'
+                + '用户明确同意后再带 `confirm: true` 调一次，或改用本机 `weflow-cli search`。' + missTail
             }
             const sem = await runPythonJson<SemanticSearchResult>('semantic_search.py', // 密钥走 env 不进 argv（privacy-paths 守卫）
               ['search', kw, '--line', line, '--top-k', '5', '--no-rerank'], { env: { DASHSCOPE_API_KEY: semKey } })

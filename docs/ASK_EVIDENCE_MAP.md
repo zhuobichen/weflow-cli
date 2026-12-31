@@ -64,7 +64,7 @@ bin/commands/insights.ts: ask <question>
 | `search_messages` | `scripts/search_messages.py`（微信 FTS + 可选补充索引；`coverage` 带 `index` 与 B3 新增 `shards`） | `searchCoverageNote` **分开说**索引覆盖率与分片覆盖率；索引 100% 不替失败分片背书；零命中必须带覆盖说明 |
 | `search_chats` | `scripts/route_cards.py` 在 `message_fts` 上做字面匹配（问题+候选词发给判断模型，排序本地） | 结果尾附边界说明：不是全库/全分片覆盖；零命中或只列这些会话不能证明没聊过；核对覆盖用 `search_messages` / `check --deep` |
 | `get_daily_report` | 读 `output/biz-daily/<date>/.articles.json`（含 `sourceStatus`）与 `README.md` | 有缺口时追加「来源缺口：成功/未更新/失败分别计数 + 已保留 N 篇」；`full` 的 README 已自带「来源状态」时不重复；条目文件缺失但 README 在时仍可交人读版并标明 |
-| `search_knowledge` | 本地概念页精确/正文匹配；**本地未命中且配置 `dashscopeApiKey`** 时把查询词发给 dashscope 做语义检索（外部调用，D-206）；未配置时不发请求 | 四种状态分开：未配置（`未配置语义服务，没有检索语义索引`）、执行失败（`语义检索执行失败…不能据此说知识库里没有`）、已执行 0 命中（`语义检索已执行，0 命中`）、命中（文章标题/日期）；本地命中时不发外部查询。测试见 `test/assistant-tools-branches.test.ts` |
+| `search_knowledge` | 本地概念页精确/正文匹配；**本地未命中且配置 `dashscopeApiKey`** 时把查询词发给 dashscope 做语义检索（外部调用，D-206）；未配置时不发请求；**MCP 外部调用**未传 `confirm:true` 时不发起（D-291） | 状态分开：未配置（`未配置语义服务，没有检索语义索引`）、MCP 未确认（`语义索引未查询（需要确认）`，零出境）、执行失败（`语义检索执行失败…不能据此说知识库里没有`）、已执行 0 命中（`语义检索已执行，0 命中`）、命中（文章标题/日期）；本地命中时不发外部查询。测试见 `test/assistant-tools-branches.test.ts`、`test/read-range-access-audit.test.ts` |
 | `get_stats` / `get_review` 等 | 不变 | 不涉及本轮边界 |
 
 ## 3. MCP（`mcp-server/index.ts`）

@@ -72,6 +72,8 @@ export interface SearchMessagesResult {
   allWords: boolean
   sort: string
   talkers: string[]
+  /** 命中数达到 limit（可能还有更多；脚本按 len(hits) >= limit 计算，旧脚本可能没有） */
+  truncated?: boolean
 }
 
 /** `scripts/nt_decrypt.py sessions --json` */

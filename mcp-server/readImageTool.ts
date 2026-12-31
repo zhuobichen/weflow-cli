@@ -10,7 +10,7 @@
  */
 import type { ReadImageResult } from '../src/types/pythonOutputs.js'
 import { runPythonJson } from '../src/services/pythonBridge.js'
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
+import type { CallToolResult } from "@modelcontextprotocol/server";
 
 /** 直接沿用 MCP SDK 的返回值类型（text / image content block 都在里面）。 */
 export type ReadImageToolResult = CallToolResult

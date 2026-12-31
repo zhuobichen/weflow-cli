@@ -25,12 +25,17 @@ class BizMessageKeyTest(unittest.TestCase):
 
     def test_只有_utils_里那一处读_bizKey(self):
         offenders = []
-        for name in sorted(os.listdir(SCRIPTS)):
-            if not name.endswith('.py') or name == '_utils.py':
-                continue
-            src = read(name)
-            if "config.get('bizKey'" in src or 'config.get("bizKey"' in src:
-                offenders.append(name)
+        # WP4（D-285）：重型脚本迁入 scripts/<domain>/ 后仍要扫到实现，不能只看顶层
+        for dirpath, dirnames, filenames in os.walk(SCRIPTS):
+            dirnames[:] = sorted(d for d in dirnames if d != '__pycache__')
+            for name in sorted(filenames):
+                if not name.endswith('.py') or name == '_utils.py':
+                    continue
+                rel = os.path.relpath(os.path.join(dirpath, name), SCRIPTS).replace('\\', '/')
+                with open(os.path.join(dirpath, name), encoding='utf-8') as fh:
+                    src = fh.read()
+                if "config.get('bizKey'" in src or 'config.get("bizKey"' in src:
+                    offenders.append(rel)
         self.assertEqual(
             offenders, [],
             '这些脚本又自己读 bizKey 了 —— 钥匙派生只该在 _utils.biz_message_db() 里: %s' % offenders)

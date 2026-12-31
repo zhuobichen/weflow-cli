@@ -13,7 +13,7 @@ import unittest
 from unittest.mock import patch
 
 
-SCRIPT = Path(__file__).resolve().parents[1] / 'scripts' / 'export_chat_html.py'
+SCRIPT = Path(__file__).resolve().parents[1] / 'scripts' / 'export' / 'export_chat_html.py'
 spec = importlib.util.spec_from_file_location('export_chat_html_report', SCRIPT)
 export = importlib.util.module_from_spec(spec)
 with patch.dict(sys.modules, {'sqlcipher3': types.SimpleNamespace(dbapi2=sqlite3)}):

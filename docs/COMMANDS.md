@@ -49,8 +49,8 @@
 **几条容易写错的边界**：
 
 - **`daily` 生成 ≠ `get_daily` 读取**：`daily` 抓取、按需调 AI 并写盘；`daily --no-ai` 只关 AI，仍可能联网/写盘；`daily --dry-run` 只预览、不调用 AI 或写入日报；`daily-server` 与 MCP `wechat.get_daily` 读取已有日报，不会自动生成缺失那天。
-- **`search_knowledge`**（内置工具 / MCP）：先查本地概念页；本地无命中且配置 `dashscopeApiKey` 时，会把查询词发给 dashscope 做语义兜底（**没有 confirm 门**）；未配置时明确说“未检索语义索引”，不把未查/失败/0 命中压成同一句阴性结论。MCP 里它的 `readOnlyHint` 仍为 `true`，同时 `openWorldHint` 为 `true`。
-- **MCP `readOnlyHint` 不代表不联网**：`search_knowledge`（条件式）、`read_favorite`、`fetch_article`、`search_public`、`get_weread` 会访问外部；`who_owes_reply`、`search_chats`、`search_semantic`、`draft_reply` 会发给云端模型且要求 `confirm:true`（不传只返回预览）；`export_chat`、`topic_scan` 标为 `readOnlyHint:false`，会写本地文件。
+- **`search_knowledge`**（内置工具 / MCP）：先查本地概念页；本地无命中且配置 `dashscopeApiKey` 时，会把查询词发给 dashscope 做语义兜底——**MCP 下需显式 `confirm:true`**（不传只查本地并说明会发什么；本机助手路径不需要）；未配置时明确说“未检索语义索引”，不把未查/失败/0 命中压成同一句阴性结论。MCP 里它的 `readOnlyHint` 仍为 `true`，同时 `openWorldHint` 为 `true`。
+- **MCP `readOnlyHint` 不代表不联网**：`search_knowledge`（条件式兜底，需 `confirm:true`）、`read_favorite`、`fetch_article`、`search_public`、`get_weread` 会访问外部；`who_owes_reply`、`search_chats`、`search_semantic`、`draft_reply`、`search_knowledge`（仅兜底一步）要求 `confirm:true`（不传时前四个只返回预览、`search_knowledge` 只查本地）；`export_chat`、`topic_scan` 标为 `readOnlyHint:false`，会写本地文件。
 - **专题读态**：MCP `wechat.get_topic` 只读预览，不消费未读；CLI `topic show` 默认也不消费；只有 `topic show … --new` 明确标已读。
 - **`awaiting` / `draft` / `decide` 不在“只读本地”组**：三者都可能调用已配置的模型；`draft` 默认只出候选文本，`--pick N --send --yes` 才发送。
 - **`pdf-notes` 的 OCR**：`--ocr auto` 在本机引擎可用时本地、不可用时可能上云端；`--ocr local` 强制本机；`--ocr-only` 只做识别不调生成模型。
@@ -69,16 +69,6 @@
 | `weflow-cli config` | 查看或修改行为配置；哪些值不能公开？ | `config show` 只读查看；改动与密钥管理按 [SECURITY.md](../SECURITY.md) 的边界；不要把配置详情贴到公开渠道。 |
 | `weflow-cli check` | 安装后能不能用、读到了什么、下一步做什么？ | `check --json` 看 `configuration.initialized`、`dependencies`、`coverage`、`nextSteps`；`check --deep --json` 额外只读扫描消息分片（每分片状态/条数/时间范围/解码异常/`shard_errors`）；`check --report` 给脱敏结论。**检查成功 ≠ 数据可读。** |
 
-### 导入与维护
-
-| 入口 | 适用问题 | 下一步 / 边界 |
-| --- | --- | --- |
-| `weflow-cli import` | 已有 qchat-cli 等外部聊天导出，如何纳入本地知识管道？ | `import qchat` 先 `--dry-run` 看文件/会话/条数，再 `--yes` 写入 `output/imports/qq/`（按 messageId 去重）；`import list` / `import show` 读回验证。 |
-| `weflow-cli cache` | 重复查询慢，如何判断/清理数据库缓存？ | `cache status` / `cache list` 先看；`cache enable` 需环境变量 `WEFLOW_CACHE_ENABLED=1`；清理属本地写操作，边界见 [SECURITY.md](../SECURITY.md) 与 [OPERATIONS.md](../OPERATIONS.md)。 |
-| `weflow-cli daemon` | 连续读取慢时是否值得常驻加速？ | `daemon status` / `daemon start` / `daemon stop`；只执行白名单只读脚本，与 `assistant` 不是一回事；`WEFLOW_DAEMON=0` 关闭；详见 [OPERATIONS.md](../OPERATIONS.md)。 |
-| `weflow-cli project-graph` | 改代码前想查依赖影响面？ | `project-graph --impact <模块>` 看传递影响面；`--deps <模块>` / `--summary` 给直接依赖与全局结构；只读源码。 |
-| `weflow-cli serve` | 已有本机应用要只读查询数据？ | 只读 HTTP API + SSE：必须 Bearer 令牌、只绑回环；路由与鉴权见 [HTTP_API.md](./HTTP_API.md)，权限边界见 [SECURITY.md](../SECURITY.md)。 |
-
 ### 一次查清（聊天检索与定位）
 
 | 入口 | 适用问题 | 下一步 / 边界 |
@@ -88,11 +78,7 @@
 | `weflow-cli search-messages` | 记得关键词、不记得会话，想按时间找候选？ | `search-messages -q "最终版" --since 30d --json`；支持 `--scope`、`--talker`、`--with-text`、`--sort`；纯本地；零命中看 `coverage`；交互终端零命中按覆盖/索引/过滤条件给一条下一步（管道与 JSON 不追加）；`--index-status` 看补充索引，`--build-index` 覆盖纯媒体/文件。 |
 | `weflow-cli new-messages` | 上次看完以后有什么新消息？ | `new-messages --since 1h --json`；按时间窗跨会话，带可续传 `cursor`；不是微信未读；读取失败整轮报错且不推进游标；`--watch` 持续轮询（JSONL 不掺文案）；窗口/上限/游标边界见 `--help`。 |
 | `weflow-cli contacts` | 同名联系人/群/公众号怎么选对人？ | `contacts` 查显示名；区分群、公众号与联系人；条目数不是好友数；可 `--export csv|md|json`（产物不含 wxid）。 |
-| `weflow-cli contact-schema` | 维护者排查联系人字段？ | 只解已验证的 `ext_buffer` 字段，未识别原样标注；本地只读；不进新手路径。 |
-| `weflow-cli index` | 图片/文件消息搜不到，或想管理补充索引？ | `index status` 看增量/过期/跳过分片；`index build` 建立或增量更新；`--force` 全量重建；索引是本地明文缓存，路径与权限见 [OPERATIONS.md](../OPERATIONS.md)。 |
 | `weflow-cli extras` | 群里主要分享什么文件、小程序、红包转账？ | `extras files` / `extras money` / `extras mini`；只读本地；`--days`；不做内容语义判断。 |
-| `weflow-cli media` | 已知媒体标识，想定位本地缓存？ | `media --md5 <前缀>` / `--type image|file|video`；读 `hardlink.db` 直接对路径；未缓存直说；不扫目录。 |
-| `weflow-cli storage` | 微信占了多少空间、哪些缓存可清？ | 默认只读盘点；`--top` 列图片缓存大户；`--clean-plan` 只预览、`--clean-execute --yes` 可逆移入隔离区；`--list` / `--restore` 管理隔离区；`--db-status` 看消息分片深度状态；不碰 `db_storage` 与 `*.db`。 |
 
 ### 复核承诺与持续跟进
 
@@ -124,7 +110,6 @@
 | `weflow-cli bonds` | 一段时间里谁和我联系变少了？ | 只讲互动频率与渠道单一性，避免情感推断；只读本地、不联网、不调模型。 |
 | `weflow-cli today` | 往年今天在聊什么？ | `today --years 1,3,5`；历史缺失不代表当天没有聊天；只读本地。 |
 | `weflow-cli network` | 我和某人有哪些共同群、谁能引荐？ | `network --groups` / `--with "联系人A"` / `--intro "联系人A"`；只用可见关系线索，不替人背书、不代替同意。 |
-| `weflow-cli replay` | 关系网络随时间怎么变化？ | 按月生成单文件 HTML（默认 `output/replay.html`）；本地离线、不调模型；独立 HTML 可能携带个人信息，分享前检查。 |
 | `weflow-cli ledger` | 红包与转账流水复盘？ | 读 `general.db`；红包表无时间/金额列，只给先后与原始状态，不做财务结论。 |
 | `weflow-cli annual-report` | 一年里聊天与阅读如何变化？ | 本地统计 + HTML；默认 HTML 在配置了 AI 时可能把统计摘要发给服务（`--skip-ai` 关闭）；`--report-format json` 纯本地、不写文件、不调 AI；`--hide-names` 只控制显示，HTML 仍可能含真实数据。 |
 
@@ -148,7 +133,6 @@
 | `weflow-cli wiki` | 概念页聚合、离线图谱与知识库体检？ | `wiki compile` 聚合概念页；`wiki graph --open` 生成离线图谱；`wiki lint` 查断链/孤儿/空页/同名；本地处理。 |
 | `weflow-cli vault` | 阅读与聊天材料放进 Obsidian Vault？ | `vault init` / `sync` / `enrich` / `notes` / `tag` / `search` / `rag` / `sync-weread` / `promote`；`sync` 推远端、`tag`/`rag` 调模型、`sync-weread` 请求微信读书；写/同步/AI 均先 `--dry-run`、再 `--yes`。 |
 | `weflow-cli search` | 只记得意思，如何找到旧材料？ | 先 `search-index` 建索引；`--line wiki|chat|all`；嵌入与默认重排可能访问云端；`--phrase` 纯本地精确短语；`--dry-run` 预览、`--yes` 确认；`--fetch-missing` 才会抓远端正文。 |
-| `weflow-cli search-index` | 语义索引是否就绪、要不要重建？ | `--dry-run` 预览；`--full` 全量重建；`--phrase` 只建本地精确短语索引（不调用向量服务）；嵌入会访问云端向量服务，`--yes` 确认。 |
 | `weflow-cli chat` | 基于已建知识库问答？ | `chat "问题" --line all`；筛选后的上下文会交给模型；先 `--dry-run`，确认 `--yes`；交互模式不可由机器启动；与 `ask`、`agent` 分工见 [AGENT.md](./AGENT.md)。 |
 | `weflow-cli chat-notes` | 把最近一段会话整理成知识卡？ | 会发给生成模型（先 `--dry-run`，确认 `--yes`）；`--transcribe-voice` 用本机识别；只写本地文件、不替你发消息。 |
 | `weflow-cli user-notes` | 自己写的笔记如何长成知识卡？ | 原笔记只读；会发给生成模型（`--dry-run` / `--yes`）；原稿与派生卡片分开，`wiki compile` 再聚合。 |
@@ -182,7 +166,26 @@
 | `weflow-cli blacklist` | 黑名单：拒绝优先，优先级高于白名单；仅授权场景；边界见 [SECURITY.md](../SECURITY.md)。 |
 | `weflow-cli audit` | 发送审计：记录所有 `send` 尝试；日志查询与清除分开；仅本人审计。 |
 | `weflow-cli send` | 真实对外发送文本/图片/文件；必须明确授权、显式确认，带速率限制；**不进入演示、内置助手或 MCP 工具面**；边界见 [SECURITY.md](../SECURITY.md)。 |
+
+### 维护与进阶（低频 / 内部评测 / 探针 / 迁移）
+
+> 这些入口低频、面向维护/排障/探针/内部评测或数据迁移；首次使用与日常任务不需要它们。路径、参数与兼容性与以前完全一致，下方命令表照常列出。
+
+| 入口 | 适用问题 | 下一步 / 边界 |
+| --- | --- | --- |
+| `weflow-cli project-graph` | 改代码前想查依赖影响面？ | `project-graph --impact <模块>` 看传递影响面；`--deps <模块>` / `--summary` 给直接依赖与全局结构；只读源码。 |
+| `weflow-cli contact-schema` | 维护者排查联系人字段？ | 只解已验证的 `ext_buffer` 字段，未识别原样标注；本地只读；不进新手路径。 |
+| `weflow-cli media` | 已知媒体标识，想定位本地缓存？ | `media --md5 <前缀>` / `--type image|file|video`；读 `hardlink.db` 直接对路径；未缓存直说；不扫目录。 |
+| `weflow-cli storage` | 微信占了多少空间、哪些缓存可清？ | 默认只读盘点；`--top` 列图片缓存大户；`--clean-plan` 只预览、`--clean-execute --yes` 可逆移入隔离区；`--list` / `--restore` 管理隔离区；`--db-status` 看消息分片深度状态；不碰 `db_storage` 与 `*.db`。 |
+| `weflow-cli cache` | 重复查询慢，如何判断/清理数据库缓存？ | `cache status` / `cache list` 先看；`cache enable` 需环境变量 `WEFLOW_CACHE_ENABLED=1`；清理属本地写操作，边界见 [SECURITY.md](../SECURITY.md) 与 [OPERATIONS.md](../OPERATIONS.md)。 |
+| `weflow-cli index` | 图片/文件消息搜不到，或想管理补充索引？ | `index status` 看增量/过期/跳过分片；`index build` 建立或增量更新；`--force` 全量重建；索引是本地明文缓存，路径与权限见 [OPERATIONS.md](../OPERATIONS.md)。 |
+| `weflow-cli search-index` | 语义索引是否就绪、要不要重建？ | `--dry-run` 预览；`--full` 全量重建；`--phrase` 只建本地精确短语索引（不调用向量服务）；嵌入会访问云端向量服务，`--yes` 确认。 |
+| `weflow-cli import` | 已有 qchat-cli 等外部聊天导出，如何纳入本地知识管道？ | `import qchat` 先 `--dry-run` 看文件/会话/条数，再 `--yes` 写入 `output/imports/qq/`（按 messageId 去重）；`import list` / `import show` 读回验证。 |
+| `weflow-cli replay` | 关系网络随时间怎么变化？ | 按月生成单文件 HTML（默认 `output/replay.html`）；本地离线、不调模型；独立 HTML 可能携带个人信息，分享前检查。 |
+| `weflow-cli serve` | 已有本机应用要只读查询数据？ | 只读 HTTP API + SSE：必须 Bearer 令牌、只绑回环；路由与鉴权见 [HTTP_API.md](./HTTP_API.md)，权限边界见 [SECURITY.md](../SECURITY.md)。 |
+| `weflow-cli daemon` | 连续读取慢时是否值得常驻加速？ | `daemon status` / `daemon start` / `daemon stop`；只执行白名单只读脚本，与 `assistant` 不是一回事；`WEFLOW_DAEMON=0` 关闭；详见 [OPERATIONS.md](../OPERATIONS.md)。 |
 | `weflow-cli key-provider` | 取钥 provider 插件层，默认关闭；仅本地、显式调用；配置与边界见 [SECURITY.md](../SECURITY.md) 与 [OPERATIONS.md](../OPERATIONS.md)。 |
+| `weflow-cli assistant eval` · `weflow-cli assistant rsi` | 维护者要跑内置助手评测，或找下一个该修的 harness 机制？ | 真模型、假数据，会调用已配置模型并消耗配额；`eval` 分维度打分 + 稳定性 + 基线对比，`rsi` 评测 → 失败分桶 → 指出下一个该修的机制（D-170）；不进普通用户路径，详见 [AGENT.md](./AGENT.md)。 |
 
 ## 注册路径查漏表
 
@@ -333,7 +336,6 @@
 | `weflow-cli review` | AI 学习日报 | `--dry-run` / `--yes` |
 | `weflow-cli daily` | 抓取文章/图片（联网）、按需 AI、写日报；`--no-ai` 仍可能联网/写盘 | `--dry-run` 只预览；生成会写盘 |
 | `weflow-cli search` | 嵌入与默认重排访问云端；`--fetch-missing` 抓正文 | `--dry-run` 预览；`--yes` 确认；`--phrase` 本地 |
-| `weflow-cli search-index` | 嵌入访问云端向量服务 | `--dry-run`；`--yes`；`--phrase` 本地 |
 | `weflow-cli chat` | 筛选后的上下文交给模型 | `--dry-run` / `--yes`；交互模式不可由机器启动 |
 | `weflow-cli chat-notes` / `user-notes` / `fav-notes` / `article-notes` / `pdf-notes` | 选取的正文/笔记发给生成模型；`fav-notes` 可能抓正文；`pdf-notes --ocr auto` 可能云端 OCR | `--dry-run` 零出境；`--yes` 确认；本地步骤见各自 `--help` |
 | `weflow-cli evidence-review` | 敏感聊天材料交给 AI；`--allow-cloud` 才允许云端 | `--dry-run` / `--yes`；仅授权场景 |

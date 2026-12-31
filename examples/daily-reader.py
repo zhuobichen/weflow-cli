@@ -1,4 +1,4 @@
-"""Run the daily reader with fictional articles, using only Python 3.10+."""
+"""Run the daily reader with fictional articles, using only Python 3.11+."""
 import argparse
 import os
 from pathlib import Path

@@ -297,7 +297,7 @@ program
         } catch {
           pythonUsable = false
           console.log(chalk.red('  ✗ 没有可用的 Python —— 读微信库这一步跑不起来'))
-          console.log(chalk.gray('    NT 数据库扫描与密钥派生都靠它（需要 Python 3.10+ 且能 import sqlcipher3）。'))
+          console.log(chalk.gray('    NT 数据库扫描与密钥派生都靠它（需要 Python 3.11+ 且能 import sqlcipher3）。'))
           console.log(chalk.gray('    Windows 上最常见的原因是只装了应用商店的 python 占位程序：'))
           console.log(chalk.gray('    在终端里运行 `python --version`，能打出版本号才算装对。'))
           console.log(chalk.gray('    跑 `weflow-cli check --report` 可以看到完整判定（那段话可直接贴给 AI）。'))
@@ -401,7 +401,7 @@ program
         } else {
           console.log(chalk.red('\n✗ 这台机器现在无法读取微信数据库（缺 Python），因此没有可用密钥'))
           console.log(chalk.gray('\n按顺序做：'))
-          console.log(chalk.gray('  1) 装一个真正的 Python 3.10+，确认 `python --version` 能打出版本号'))
+          console.log(chalk.gray('  1) 装一个真正的 Python 3.11+（推荐 3.12），确认 `python --version` 能打出版本号'))
           console.log(chalk.gray('  2) `pip install sqlcipher3`'))
           console.log(chalk.gray('  3) 重新 `weflow-cli init`'))
           console.log(chalk.gray('  卡住时跑 `weflow-cli check --report`，那段文字可直接贴给 AI 或贴到 issue'))

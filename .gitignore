@@ -47,6 +47,8 @@ scripts/regen_wsl_keys.mjs
 !docs/PROJECT_LAYOUT.md
 !docs/NT_DATABASES.md
 !docs/RUST_CORE.md
+!docs/SKILL_FORMAT.md
+!examples/skill-external/weflow-cli/SKILL.md
 !docs/DECISIONS.md
 !docs/TESTING.md
 !docs/AGENT.md

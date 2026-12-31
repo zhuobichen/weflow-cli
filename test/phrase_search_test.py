@@ -19,7 +19,7 @@ import unittest
 SCRIPTS = Path(__file__).resolve().parents[1] / 'scripts'
 sys.path.insert(0, str(SCRIPTS))
 
-spec = importlib.util.spec_from_file_location('ss_phrase', SCRIPTS / 'semantic_search.py')
+spec = importlib.util.spec_from_file_location('ss_phrase', SCRIPTS / 'search' / 'semantic_search.py')
 ss = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ss)
 

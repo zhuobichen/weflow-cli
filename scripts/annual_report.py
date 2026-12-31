@@ -926,6 +926,12 @@ def generate_html(year: int, stats: dict, ai_summary: str, share_mode: bool = Fa
         integrity_html += f'<div class="notice warn">⚠ 数据完整性校验未通过：{esc("、".join(failed) or "未知项")}；报告中的合计可能不可靠。</div>'
     if skipped:
         integrity_html += f'<div class="notice warn">⚠ 有 {len(skipped)} 个消息分片未读取，本报告只覆盖可读消息。</div>'
+    unreadable = int(stats.get('unreadable_tables') or 0)
+    if unreadable:
+        integrity_html += f'<div class="notice warn">⚠ 有 {unreadable} 个会话表查询失败，未计入统计。</div>'
+    empty_content = int(stats.get('empty_content_messages') or 0)
+    if empty_content:
+        integrity_html += f'<div class="notice warn">⚠ 有 {empty_content} 条消息内容为空或无法解码，未计入统计。</div>'
     excluded = stats.get('excluded_chats') or []
     if excluded:
         excluded_msgs = sum(int(x.get('messages') or 0) for x in excluded)
@@ -1356,7 +1362,7 @@ def parse_day(value, tz, end=False):
     return int(day.timestamp())
 
 
-def _collect_favorites_extension(config, start_ts, end_ts):
+def _collect_favorites_extension(config, start_ts, end_ts, tz=TZ):
     """收藏摘要：只统计更新时间为本报告范围内的条目（不称为当年新增）。"""
     fav_db = config.get('favDbPath') or ''
     if not fav_db:
@@ -1380,7 +1386,7 @@ def _collect_favorites_extension(config, start_ts, end_ts):
             if not (start_ts <= stamp < end_ts):
                 continue
             count += 1
-            dt = datetime.fromtimestamp(stamp, tz=TZ)
+            dt = datetime.fromtimestamp(stamp, tz=tz)
             months[dt.month - 1] += 1
             days.add(dt.date().isoformat())
             types[str(item.get('type_name') or item.get('type') or 'other')] += 1
@@ -1718,7 +1724,7 @@ def main():
             ext['favorites'] = {'status': 'not_requested', 'reason': 'scope_chat'}
             ext['sns'] = {'status': 'not_requested', 'reason': 'scope_chat'}
         else:
-            ext['favorites'] = _collect_favorites_extension(config, start_ts, end_ts)
+            ext['favorites'] = _collect_favorites_extension(config, start_ts, end_ts, tz)
             ext['sns'] = _collect_sns_extension(config, start_ts, end_ts, tz)
         stats['integrity'] = compute_integrity(stats)
 

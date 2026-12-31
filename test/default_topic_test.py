@@ -35,7 +35,7 @@ from _utils import TOPICS, DEFAULT_TOPIC  # noqa: E402
 # 下面这些用例守的是"每篇必须落在合法类目、只有一处定义"，具体取值随之更新。
 LAST_RESORT = biz.FALLBACK_LAST_RESORT if 'biz' in globals() else '新闻'
 
-spec = importlib.util.spec_from_file_location('biz_daily_defaulttopic', SCRIPTS / 'biz_daily.py')
+spec = importlib.util.spec_from_file_location('biz_daily_defaulttopic', SCRIPTS / 'daily' / 'biz_daily.py')
 biz = importlib.util.module_from_spec(spec)
 with patch.dict(sys.modules, {'sqlcipher3': types.SimpleNamespace(dbapi2=sqlite3)}):
     spec.loader.exec_module(biz)
@@ -217,7 +217,7 @@ class TagsAgreeTests(unittest.TestCase):
 
     def test_the_divergent_default_is_gone_from_the_source(self):
         """`article.get('tags', [])` 这个出格的默认不许再出现（json 那份）。"""
-        source = (SCRIPTS / 'biz_daily.py').read_text(encoding='utf-8')
+        source = (SCRIPTS / 'daily' / 'biz_daily.py').read_text(encoding='utf-8')
         self.assertEqual(self.find_tags_defaults(source), [])
 
     def test_the_check_would_notice_it_coming_back(self):
@@ -312,8 +312,8 @@ class SingleDefinitionTests(unittest.TestCase):
 
     def test_no_fallback_literal_outside_the_one_definition(self):
         offenders = []
-        for path in sorted(SCRIPTS.glob('*.py')):
-            if path.name == '_utils.py':
+        for path in sorted(SCRIPTS.rglob('*.py')):
+            if '__pycache__' in path.parts or path.name == '_utils.py':
                 continue  # 定义就在这儿，它当然要写这个字面量
             for line, shape in self.find_fallbacks(path.read_text(encoding='utf-8')):
                 offenders.append('%s 行 %s [%s]' % (path.name, line, shape))
@@ -356,7 +356,7 @@ class TaxonomyCopiesAgreeTests(unittest.TestCase):
     """
 
     COPIES = ('auto_tag.py', 'create_reading_notes.py',
-              'enrich_backlinks.py', 'generate_html.py')
+              'enrich_backlinks.py', 'daily/generate_html.py')
 
     def literal_of(self, path):
         """把文件里 `TOPIC_ORDER = [...]` 的字面量取出来。"""

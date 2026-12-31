@@ -49,7 +49,7 @@ class SilentFailureBaselineTests(unittest.TestCase):
     def test_裸except不许增长(self):
         total = 0
         offenders = []
-        for path in sorted(SCRIPTS.glob('*.py')):
+        for path in sorted(p for p in SCRIPTS.rglob('*.py') if '__pycache__' not in p.parts):
             n = count_bare_silent_except(path)
             if n:
                 offenders.append((path.name, n))

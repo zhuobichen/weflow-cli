@@ -5,7 +5,7 @@
  * 涉及会发到云端的工具（`who_owes_reply` 等）时，模板里明确提醒需要用户确认。
  */
 import { safeDate } from '../src/utils/mcpSecurity.js'
-import type { GetPromptResult } from '@modelcontextprotocol/sdk/types.js'
+import type { GetPromptResult } from "@modelcontextprotocol/server";
 
 export interface PromptArgument {
   name: string

@@ -237,3 +237,58 @@ scripts/
   _utils.py                1,085 行兼容层（re-export scripts/common/*），配置/密钥/引擎等仍在此
   common/__init__.py · formatting.py (183) · paths.py (273) · io_atomic.py (81)
 ```
+
+---
+
+## layout-v5 — 2026-12-31（变更前快照：重型 Python 脚本平铺在 scripts/ 顶层）
+
+> **变更摘要**：WP4 收尾（D-285）。按领域建立 `scripts/daily/`、`scripts/search/`、`scripts/export/`，
+> 把 4 个 >2,000 行的重型脚本移入：`generate_html.py`、`biz_daily.py` → `daily/`；`semantic_search.py` → `search/`；
+> `export_chat_html.py` → `export/`。原路径（`scripts/*.py`）保留**薄转发壳**：`python scripts/X.py …` 直接执行实现，
+> `import X` / `from X import …` 返回实现模块本身（`sys.modules[__name__]` 别名），monkeypatch 与外部脚本不破。
+> `nt_decrypt.py` **留在顶层**：它是 `VENDORED_SCRIPTS` 钉住的下游拷贝入口，迁走会让 vendored 拷贝集超过 10 个文件
+> （`test/vendored_scripts_test.py` 的上限），不符合「超过 10 个就该改推荐子进程」的约定。
+> `scripts/db/`、`scripts/wiki/`、`scripts/eval/` 本轮未创建；后续有 >2,000 行脚本迁入时再建。
+
+### 变更前（本快照要记住的样子）
+
+```
+scripts/
+  _utils.py                1,085 行兼容层（re-export scripts/common/*）
+  common/                  __init__.py · formatting.py · paths.py · io_atomic.py
+  export_chat_html.py      3,291 行
+  nt_decrypt.py            2,911 行（同时是 vendored 下游入口）
+  biz_daily.py             2,578 行
+  semantic_search.py       2,253 行
+  generate_html.py         2,163 行
+  bench-startup.py         同机启动基准（D-284）
+  *.py                     其余平铺工作流（顶层共 130 个 .py）
+```
+
+### 变更后
+
+```
+scripts/
+  _utils.py                1,085 行兼容层（re-export scripts/common/*）
+  common/                  __init__.py · formatting.py · paths.py · io_atomic.py
+  export/
+    export_chat_html.py    实现（原 scripts/export_chat_html.py 内容；SCRIPTS_DIR/emoji 路径按新层级修正）
+  daily/
+    biz_daily.py           实现（原 scripts/biz_daily.py；SCRIPT_DIR 改为向上三级 = 仓库根）
+    generate_html.py       实现（原 scripts/generate_html.py；SCRIPTS_DIR 改为 scripts/，PROJECT_ROOT 仍为仓库根）
+  search/
+    semantic_search.py     实现（原 scripts/semantic_search.py；sys.path 插入 scripts/）
+  export_chat_html.py      薄转发壳 → export/export_chat_html.py
+  biz_daily.py             薄转发壳 → daily/biz_daily.py
+  generate_html.py         薄转发壳 → daily/generate_html.py
+  semantic_search.py       薄转发壳 → search/semantic_search.py
+  nt_decrypt.py            仍在顶层（vendored 契约：拷贝集 ≤10 文件）
+  bench-startup.py         同机启动基准（D-284）
+  *.py                     其余平铺工作流（顶层 .py 数不变：移动脚本在原路径都有壳）
+```
+
+跨文件约定：CLI/文档/外部脚本继续引用原路径（壳）；测试的 `spec_from_file_location` 改指实现路径
+（`scripts/<domain>/<name>.py`）；`import <name>` 仍可用（返回实现模块）。扫描 `scripts/` 源码的守卫
+（依赖声明、缺 import、`from __future__`、stdout 编码、静默 except、config 键、`_cli` 信封、bizKey、
+只读连接、默认主题兜底、TOPIC_ORDER 副本）全部改为递归 `scripts/**/*.py`，`scripts/project_graph.py`
+的 Python 扫描也纳入领域子包（同名实现取代顶层壳成为节点）。

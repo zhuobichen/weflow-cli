@@ -23,7 +23,7 @@ from unittest.mock import patch
 SCRIPTS = Path(__file__).resolve().parents[1] / 'scripts'
 sys.path.insert(0, str(SCRIPTS))
 
-spec = importlib.util.spec_from_file_location('biz_daily_prefetch', SCRIPTS / 'biz_daily.py')
+spec = importlib.util.spec_from_file_location('biz_daily_prefetch', SCRIPTS / 'daily' / 'biz_daily.py')
 biz = importlib.util.module_from_spec(spec)
 with patch.dict(sys.modules, {'sqlcipher3': types.SimpleNamespace(dbapi2=sqlite3)}):
     spec.loader.exec_module(biz)

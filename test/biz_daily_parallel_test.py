@@ -23,7 +23,7 @@ from unittest.mock import patch
 SCRIPTS = Path(__file__).resolve().parents[1] / 'scripts'
 sys.path.insert(0, str(SCRIPTS))
 
-spec = importlib.util.spec_from_file_location('biz_daily_parallel', SCRIPTS / 'biz_daily.py')
+spec = importlib.util.spec_from_file_location('biz_daily_parallel', SCRIPTS / 'daily' / 'biz_daily.py')
 biz = importlib.util.module_from_spec(spec)
 with patch.dict(sys.modules, {'sqlcipher3': types.SimpleNamespace(dbapi2=sqlite3)}):
     spec.loader.exec_module(biz)
@@ -778,7 +778,7 @@ class FetchCacheDoesNotNeedTheConverterTests(unittest.TestCase):
 
     def test_the_cache_tests_install_a_stub_converter(self):
         import importlib
-        spec = importlib.util.spec_from_file_location('biz_for_stub_check', SCRIPTS / 'biz_daily.py')
+        spec = importlib.util.spec_from_file_location('biz_for_stub_check', SCRIPTS / 'daily' / 'biz_daily.py')
         module = importlib.util.module_from_spec(spec)
         with patch.dict(sys.modules, {'sqlcipher3': types.SimpleNamespace(dbapi2=None)}):
             try:

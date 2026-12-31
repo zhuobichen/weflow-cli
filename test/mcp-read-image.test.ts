@@ -5,8 +5,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { Client } from "@modelcontextprotocol/client";
 import { buildReadImageContent, normalizeFileId, readImageFailureContent, readImageForMcp } from '../mcp-server/readImageTool.js'
 
 test('buildReadImageContent：拿到图 → image block + 尺寸说明', () => {

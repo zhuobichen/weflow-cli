@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { Client } from "@modelcontextprotocol/client";
 import {
   boundedToolInteger,
   MCP_TOOL_DEFS,
@@ -76,7 +76,8 @@ test('capability discovery tells the truth about the MCP surface', () => {
   // 出境的逐个核实过（脚本里确实调云端模型的那些）。`look_at_image` 不在这张单子上：
   // 它靠侧信道把图交给助手自己的模型，而 MCP 只取工具返回的文本——所以它已经被排除出 MCP 表。
   assert.deepEqual(capabilities.safety.mcpSurface.callsCloudModels,
-    ['who_owes_reply', 'search_chats', 'search_semantic', 'draft_reply'])
+    ['who_owes_reply', 'search_chats', 'search_semantic', 'draft_reply', 'search_knowledge'],
+    'search_knowledge 的语义兜底会把查询词发给 dashscope（WF27-14 起也上确认闸门）')
   // 机器清单必须与同一份注解一致：不能只列 export_chat 而漏掉同样写盘的 topic_scan。
   const expectedWriters = writersFromAnnotations()
   assert.deepEqual([...capabilities.safety.mcpSurface.writesFiles].sort(), expectedWriters,

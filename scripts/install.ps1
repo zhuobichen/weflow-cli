@@ -1,5 +1,5 @@
 # weflow-cli 一键安装脚本（P2-1，Windows PowerShell）
-# 检查 Node >=22.13 与 Python >=3.10，从官方 npm 源安装，再运行 setup/check 并打印 MCP 配置与 Skill 入口。
+# 检查 Node >=22.13 与 Python >=3.11（推荐 3.12），从官方 npm 源安装，再运行 setup/check 并打印 MCP 配置与 Skill 入口。
 # 只从 registry.npmjs.org 安装；不下载/执行任何额外脚本。用法：powershell -ExecutionPolicy Bypass -File scripts/install.ps1 [-DryRun]
 param(
   [switch]$DryRun
@@ -9,7 +9,7 @@ $ErrorActionPreference = 'Continue'
 
 function Print-Hints {
   Write-Host '  排查建议：' -ForegroundColor Yellow
-  Write-Host '  - Windows: winget install OpenJS.NodeJS.LTS Python.Python.3.11（或从 nodejs.org / python.org 安装）'
+  Write-Host '  - Windows: winget install OpenJS.NodeJS.LTS Python.Python.3.12（或从 nodejs.org / python.org 安装）'
   Write-Host '  - 详细说明：docs/SETUP.md；环境诊断：weflow-cli check --report'
 }
 
@@ -28,11 +28,11 @@ $python = $null
 foreach ($candidate in @('python', 'python3', 'py')) {
   $cmd = Get-Command $candidate -ErrorAction SilentlyContinue
   if ($cmd) {
-    & $candidate -c "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)" 2>$null
+    & $candidate -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" 2>$null
     if ($LASTEXITCODE -eq 0) { $python = $candidate; break }
   }
 }
-if (-not $python) { Fail '未找到 Python 3.10+' }
+if (-not $python) { Fail '未找到 Python 3.11+（推荐 3.12；3.10 已结束维护且锁依赖要求 ≥3.11）' }
 
 $npm = Get-Command npm -ErrorAction SilentlyContinue
 if (-not $npm) { Fail '未找到 npm（随 Node.js 安装）' }

@@ -21,14 +21,18 @@ BARE_CONNECT = re.compile(r'sqlcipher3?\.connect\(')
 class ReadonlyConnectGuard(unittest.TestCase):
     def test_no_bare_sqlcipher_connect_outside_helpers(self):
         offenders = []
-        for name in sorted(os.listdir(SCRIPTS)):
-            if not name.endswith('.py') or name in ALLOWED:
-                continue
-            path = os.path.join(SCRIPTS, name)
-            with open(path, encoding='utf-8') as fh:
-                for i, line in enumerate(fh, 1):
-                    if BARE_CONNECT.search(line):
-                        offenders.append(f'{name}:{i}: {line.strip()}')
+        # WP4（D-285）：递归扫 scripts/<domain>/ 里的实现，不能只看顶层（否则迁移即静默漏检）
+        for dirpath, dirnames, filenames in os.walk(SCRIPTS):
+            dirnames[:] = sorted(d for d in dirnames if d != '__pycache__')
+            for name in sorted(filenames):
+                if not name.endswith('.py') or name in ALLOWED:
+                    continue
+                path = os.path.join(dirpath, name)
+                rel = os.path.relpath(path, SCRIPTS).replace('\\', '/')
+                with open(path, encoding='utf-8') as fh:
+                    for i, line in enumerate(fh, 1):
+                        if BARE_CONNECT.search(line):
+                            offenders.append(f'{rel}:{i}: {line.strip()}')
         self.assertEqual(
             offenders, [],
             '这些脚本裸用 sqlcipher.connect（读写，会在微信库旁留 -wal/-shm）；'

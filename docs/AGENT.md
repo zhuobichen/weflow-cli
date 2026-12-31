@@ -137,7 +137,7 @@ npx tsx scripts/agent_cli_probe.ts --json             # 每行一个对象，便
 | 承诺 / 待办 / 跟进 | `get_todos`、`set_todo_status`、`search_messages`、`get_messages` | 内置**没有** `promises` / `leads` 同名专用工具；盘点承诺用 CLI `promises` 或已实现的 `ask "我答应过谁什么"`；外部宿主可用 MCP `wechat.promises` / `wechat.leads` |
 | 收藏 / 日报 / 文章 | `search_favorites`、`read_favorite`、`get_daily_report`、`read_article`、`get_review`、`get_concepts` | `read_favorite` 可能抓远端正文；日报工具读已有日报，不会生成缺失那天 |
 | 专题 | `list_topics`、`get_topic`、`topic_scan` | `get_topic` 预览不消费未读；`topic_scan` 写本地专题文件；`topic show --new` 才消费未读（CLI） |
-| 知识库 | `search_knowledge`、`trace_concepts`、`concept_bridges`、`lint_wiki` | `search_knowledge` 本地无命中且配 key 时发查询词给 dashscope；`trace_concepts`/`concept_bridges` 无路径时保留未知 |
+| 知识库 | `search_knowledge`、`trace_concepts`、`concept_bridges`、`lint_wiki` | `search_knowledge` 本地无命中且配 key 时发查询词给 dashscope（MCP 下需 `confirm:true`）；`trace_concepts`/`concept_bridges` 无路径时保留未知 |
 | 记忆 / 偏好 | `save_memory`、`search_memory` | 只在用户明确要求时保存；写成功后才能说保存成功；记忆桶隔离 ≠ 数据源隔离 |
 | 文件 / 联网 | `read_file`、`read_document`、`web_search`、`look_at_image` | L1 只读/需要授权；`web_search` 出网；`look_at_image` 在 strict 下不可用；MCP 均不提供 |
 | 回复 / 漏回 | `draft_reply`、`who_owes_reply` | 都可能调用模型；`draft_reply` 只产出候选文本、不发送；MCP 下需 `confirm:true` |
@@ -166,12 +166,12 @@ npx tsx scripts/agent_cli_probe.ts --json             # 每行一个对象，便
 | `who_owes_reply` | 共用 | 谁可能漏回；需逐会话调用判断模型；候选须核实；MCP 需 `confirm:true` |
 | `search_semantic` | 共用 | 只记得意思时用；需要 `dashscopeApiKey`；查询词嵌入、候选重排；MCP 需 `confirm:true` |
 | `export_chat` | 共用 | 生成本地导出文件；**写盘**（`output/exports/` 新目录）；MCP 标 `readOnlyHint:false` |
-| `search_knowledge` | 共用 | 查概念页；本地无命中且配 `dashscopeApiKey` 时向 dashscope 发查询词（无 confirm 门）；MCP 标 `openWorldHint:true` |
+| `search_knowledge` | 共用 | 查概念页；本地无命中且配 `dashscopeApiKey` 时向 dashscope 发查询词（MCP 需 `confirm:true`，不传只查本地并说明；本机助手不需要）；MCP 标 `openWorldHint:true` |
 | `answer_directly` | 内置独有 | harness 内部控制（强制调工具时的“不用查”出口）；不进 MCP；**不作用户卖点** |
 | `get_stats` | 共用 | 本地数据总览；来源分开报 |
 | `get_reading_stats` | 共用 | 公众号推送与日报处理统计；**不含读书数据**，不是阅读时长 |
 | `search_memory` | 共用 | 查助手长期记忆；MCP 使用单独的 `mcp` 记忆上下文，不能当作读取微信身份记忆 |
-| `save_memory` | 内置独有 | 按用户明确意愿保存长期偏好；MCP 不提供（MCP 没有微信用户身份） |
+| `save_memory` | 内置独有 | 按用户明确意愿保存长期偏好；用户明确拒绝记忆时拒绝不落盘；MCP 不提供（MCP 没有微信用户身份） |
 | `list_skills` | 共用 | 查本机技能包清单 |
 | `read_skill` | 共用 | 读技能正文；只限已配置技能目录，不读任意路径 |
 | `list_contacts` | 共用 | 联系人显示名；不含 wxid 等本机标识；条目数不是好友数 |
@@ -218,8 +218,8 @@ npx tsx scripts/agent_cli_probe.ts --json             # 每行一个对象，便
 ### MCP 的写盘、外发与确认（`capabilities --json` 的 `safety.mcpSurface`）
 
 - **写本地文件**：`export_chat`（新建 `output/exports/` 子目录）与 `topic_scan`（本地专题文件）。这是 `writesFiles` 的当前完整清单。
-- **发给云端模型并要求 `confirm:true`**：`who_owes_reply`、`search_chats`、`search_semantic`、`draft_reply`；不传 `confirm` 只返回预览（发什么、发给谁、多少字符），零出境。
-- **会访问网络**：`fetch_article`、`search_public`、`read_favorite`、`get_weread`、`search_knowledge`（条件式兜底），以及上列四个云端工具。
+- **发给云端模型并要求 `confirm:true`**：`who_owes_reply`、`search_chats`、`search_semantic`、`draft_reply`，以及 `search_knowledge`（仅其 dashscope 语义兜底那一步）；不传 `confirm` 时前四个只返回预览（发什么、发给谁、多少字符），`search_knowledge` 只查本地并说明，零出境。
+- **会访问网络**：`fetch_article`、`search_public`、`read_favorite`、`get_weread`、`search_knowledge`（条件式兜底，MCP 需确认），以及上列云端工具。
 - **`readOnlyHint` 不等于不联网**：`search_knowledge` 标 `readOnlyHint:true` 且 `openWorldHint:true`；`export_chat`、`topic_scan` 标 `readOnlyHint:false`；`destructiveHint` / `idempotentHint` 也只是协议提示。
 - **MCP 不是“只读只发”**：工具结果传回宿主后可能继续送到模型；宿主本身的数据保留、模型提供方、工作目录权限要单独确认。只发工具名称的接入演示与真实数据问答分开测试。
 - **专题读态**：`get_topic` 只读预览不消费未读；CLI `topic show` 默认也不消费；只有 `topic show "…" --new` 明确标已读。扫描 `topic_scan` 会写盘，不能被“只读预览”代替。
@@ -237,7 +237,7 @@ npx tsx scripts/agent_cli_probe.ts --json             # 每行一个对象，便
 
 **两层配合**：`search_knowledge` 一次调用里会依次用到这两层——先做 wiki 精确匹配，命中就直接给概念页定义；没命中再查 RAG 语义索引，把文章原文的结果补上（D-206）。所以一趟检索里**两层都在同一条工具调用链上**，模型拿到的是这条链最终找到的内容：概念页的精确定义，或语义兜底召回的文章。两者是**精确 + 召回**的组合，互为补充——不是两套各自独立的检索让用户去选，而是同一个工具内部两层接力。
 
-**当前边界（C 卡后）**：语义兜底只在本地概念页无命中且配置了 `dashscopeApiKey` 时发起，查询词交给 dashscope；未配置时明确说“未检索语义索引”，不把未查/失败/0 命中压成同一句“语义索引里也没找到”。`search_knowledge` 的 `line` 默认只搜文章线，问聊天线要显式给 `chat` 或 `all`。它可以解释查到的链接，但不能把概念相邻当成“某人说过的话”。
+**当前边界（C 卡后）**：语义兜底只在本地概念页无命中且配置了 `dashscopeApiKey` 时发起，查询词交给 dashscope（MCP 外部调用需 `confirm:true`，不传不发起）；未配置时明确说“未检索语义索引”，不把未查/失败/0 命中压成同一句“语义索引里也没找到”。`search_knowledge` 的 `line` 默认只搜文章线，问聊天线要显式给 `chat` 或 `all`。它可以解释查到的链接，但不能把概念相邻当成“某人说过的话”。
 
 ## 三级文件权限
 
@@ -275,7 +275,7 @@ npx tsx scripts/agent_cli_probe.ts --json             # 每行一个对象，便
 
 ## 记忆
 
-三层：工作窗口（最近若干轮原话）、滚动摘要、长期事实。事实带来源原话与写入时间，面板「记忆」按钮可查（只读）。模型每轮看到的记忆由 `selectFactsForInjection` 筛选——**测试时注意：反复用同一个问句会把“问句→答复”绑进记忆，污染后续测试**。记忆按桶隔离：同桶才共享，换干净身份不应继承上一个用户的偏好；但**记忆桶隔离不等于数据源隔离**，专题文件、知识库与本地库的可见范围要按实际授权另看。写入成功后才能说“已保存”；不要把“收到/理解”当成已落盘。
+三层：工作窗口（最近若干轮原话）、滚动摘要、长期事实。事实带来源原话与写入时间，面板「记忆」按钮可查（只读）。模型每轮看到的记忆由 `selectFactsForInjection` 筛选——**测试时注意：反复用同一个问句会把“问句→答复”绑进记忆，污染后续测试**。记忆按桶隔离：同桶才共享，换干净身份不应继承上一个用户的偏好；但**记忆桶隔离不等于数据源隔离**，专题文件、知识库与本地库的可见范围要按实际授权另看。写入成功后才能说“已保存”；不要把“收到/理解”当成已落盘。用户明确拒绝记忆（不要记/别记下来/别写进记忆/我不想让你记住）时，`save_memory` 拒绝且不落盘，自动事实抽取跳过被拒轮次（WF27-21 / D-295）。
 
 ## 架构图
 

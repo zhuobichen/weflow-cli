@@ -41,6 +41,33 @@ weflow-cli check --json        # 体检：配置/密钥/数据通道是否还就
 2. **我用的是 CLI 还是 MCP**：两者都只读同一份本地数据，升级后跑一次 `check --json` 即可
 3. **我读过哪个字段**：对着上表的"新增字段"一节看，只**加**的字段不会让你出错
 
+## 旧版导出、升级与回滚回放（2027-10，WF27-24）
+
+**升级前先验旧文件**：用两份离线样本和两个独立消费者/回读脚本确认你的代码能同时处理旧导出与新产物
+（样本与命令见 [`examples/downstream/README.md`](../examples/downstream/README.md)）：
+
+- 旧版 raw 数组（无 envelope/coverage）与旧 JSONL：新消费者仍能读，但会标 `completeness: "unverified"`，
+  缺字段（如旧导出没有 `messageType`/`rawContent`）会列入 `missingFields`，不猜类型/发送者/内容/时间。
+- 当前 `weflow-message/v1` 信封：字段只增不改；消费时按 `schema` 分支（有 envelope 用 `messages`/`coverage`/`meta`，
+  顶层数组按旧 raw 读），不要假设顶层永远是数组。
+- `docs/DATA_CONTRACT.md` 的兼容规则仍是底线：保留未知字段、缺发送者身份记 `unknown`、`coverage` 只是查询元数据
+  （不等于数据库完整），完整度看 `meta.coverage`/warnings/failure/`mayHaveMore`。
+
+**回滚回放（升级失败时的明确恢复路径）**：
+
+1. **导出文件不会被失败写入破坏**：导出采用原子替换（失败保留上一次成功文件，见 D-293）；升级/写坏的新文件不会覆盖旧导出。
+2. 若新版本本身有问题：装回上一版 npm 包（`npm i -g weflow-cli@<上一版本>`），旧导出文件继续留在本地，用
+   `python scripts/export/readback.py <旧文件> --json` 确认旧 raw/JSONL 仍可读（`ok:true`），或直接用独立消费者读旧文件。
+3. 若旧消费者只认 raw 数组、读不了新版 v1 信封：先保留/补一份 raw 导出（`export <会话> json`，不带 `--contract`），
+   再升级消费者按 `schema` 分支；**不要**把 v1 信封直接喂给只认数组的旧代码。
+4. 升级失败时损坏/截断/形状错误的文件会被明确拒绝（消费者退 1 并给出 `INVALID_JSON` / `INVALID_ENVELOPE` /
+   `UNSUPPORTED_SHAPE`；`readback.py` 给出 `INVALID_JSON` 等错误码），不会"读成功"后带着半份数据继续。
+5. 失败的新导出改名或删除后再重试；在旧导出可读之前不要删掉它。
+
+已验证：两份离线样本在 Windows + Linux 的清洁目录由两个独立消费者与 `readback.py` 回读通过（仅合成数据；
+未安装历史 npm 版本生成真机旧导出，未在 macOS 运行消费者——这些组合不写成已验证）。完整证据见
+[`ops/2027-24-downstream-compat.md`](./ops/2027-24-downstream-compat.md)。
+
 ## 遇到问题
 
 ```bash

@@ -45,7 +45,7 @@ class DeclaredConfigKeyTests(unittest.TestCase):
     def test_every_key_a_script_reads_is_declared(self):
         declared = declared_keys()
         offenders = {}
-        for path in sorted(SCRIPTS.glob('*.py')):
+        for path in sorted(p for p in SCRIPTS.rglob('*.py') if '__pycache__' not in p.parts):
             text = path.read_text(encoding='utf-8', errors='replace')
             for name in set(READ_PATTERN.findall(text)):
                 if name in declared or name in NOT_FROM_WEFLOW_CONFIG:

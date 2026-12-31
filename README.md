@@ -9,6 +9,11 @@
   <p><b>不接微信，先看效果</b>　<a href="#年度报告">年报封面</a>　·　<a href="./docs/images/daily-reader.png">日报实机截图</a>　·　<a href="https://github.com/zhuobichen/weflow-cli/raw/refs/heads/master/docs/showcase/annual-report-sample.html">交互年报 · 6 套版式</a><br><sub>均为虚构数据。体验交互年报，请将链接另存为 .html 文件，再用浏览器打开。</sub></p>
 </div>
 
+**两条入口（互不依赖）**
+
+- **已有微信、要接入助手**：`npm install -g weflow-cli` → `weflow-cli setup` → `weflow-cli check --json` → `weflow-cli mcp-config`；细节见下方 [接入 Agent](#接入-agent)。
+- **没有微信、先试样例**：只需 Python 3.11+（推荐 3.12）与源码，按「不接微信，试读内置阅读器」跑 `python examples/daily-reader.py`（8 篇虚构文章 + 演示日报）。
+
 ## 接入 Agent
 
 能运行本机命令的助手可以直接用 **CLI + JSON**。支持 MCP 的客户端可用 `weflow-cli mcp-config` 查看配置，核对启动命令为 `weflow-cli mcp`。加载 [Skill](./skills/weflow-cli/SKILL.md) 后，助手可以参考其中的命令选择和权限说明。
@@ -34,7 +39,7 @@
 
 ## 安装与检查
 
-使用本人已登录微信的电脑，准备 **Node.js 22.13+ 和 Python 3.10+**。先看 [Windows、macOS、Linux 的实测范围](./docs/COMPATIBILITY.md)。
+使用本人已登录微信的电脑，准备 **Node.js 22.13+（推荐 24）和 Python 3.11+（推荐 3.12；3.13 已测 Windows 原生依赖）**（3.10 自 2026-10-01 已结束上游维护，且锁文件依赖 `numpy==2.3.5` 要求 Python ≥3.11，不再支持；3.11 是旧环境，上游 2027-10 结束维护后退出）。先看 [Windows、macOS、Linux 的实测范围](./docs/COMPATIBILITY.md)。
 
 ```bash
 npm install -g weflow-cli
@@ -108,7 +113,7 @@ weflow-cli daily-server --date YYYY-MM-DD --open
 
 ![公众号日报文章页实机截图（1640px 宽屏三栏）：左侧文章目录与阅读进度，中间正文与按【核心观点】分段的 AI 摘要，右侧出处、时间、原文与标签。](./docs/images/daily-article.png)
 
-**不接微信，试读内置阅读器**：演示使用 8 篇虚构文章，只需 Python 3.10+ 和源码。
+**不接微信，试读内置阅读器**：演示使用 8 篇虚构文章，只需 Python 3.11+（推荐 3.12；旧环境 3.10 已不支持）和源码。
 
 ```bash
 git clone --depth 1 https://github.com/zhuobichen/weflow-cli.git
@@ -144,7 +149,7 @@ weflow-cli chat "上次聊到的方案" --line all --dry-run
 - `search` 默认只搜文章线，支持 `--line wiki|chat|all`；语义检索需先建索引，向量嵌入与（默认）重排可能访问云端。`--phrase` 做纯本地精确短语检索；`--dry-run` 只预览；`--yes` 是执行确认。
 - `chat` / `vault rag` 会把筛选后的上下文交给模型，先 `--dry-run` 看范围，确认后才 `--yes`；`ask --profile offline` 只覆盖已实现路由，不是全产品离线承诺。
 - 笔记与知识卡：`chat-notes`、`article-notes`、`fav-notes`、`user-notes`、`pdf-notes` 不替你发送消息，但会把选取的正文或笔记发给生成模型（先 `--dry-run`，确认后才 `--yes`）。`pdf-notes` 的本机 OCR 与生成分开：`--ocr auto` 在本机引擎不可用时可能走云端，`--ocr local` 强制本机，`--ocr-only` 只做识别不调生成模型；`article-notes --refresh-summaries` 是本地步骤。`vault` 可同步/检索 Obsidian Vault：`vault sync` 推送远端、`vault tag` / `vault rag` 调模型、`vault sync-weread` 请求微信读书，均以 `--dry-run` 预览、`--yes` 显式确认。
-- 内置助手与 MCP 的 `search_knowledge` 先查本地概念页；本地无命中且配置了 `dashscopeApiKey` 时，会把查询词发给 dashscope 做语义兜底（没有 `confirm` 门），未配置时明确说“未检索语义索引”，不把未查说成没有。
+- 内置助手与 MCP 的 `search_knowledge` 先查本地概念页；本地无命中且配置了 `dashscopeApiKey` 时，会把查询词发给 dashscope 做语义兜底——**MCP 调用需显式 `confirm:true`**（不传只查本地并说明会发什么），本机助手路径不需要；未配置时明确说“未检索语义索引”，不把未查说成没有。
 - 证据与评测口径见 [ASK_EVIDENCE_MAP.md](./docs/ASK_EVIDENCE_MAP.md) 和 [提示词示例](./docs/prompts.md)。
 
 ## 年度报告
@@ -239,7 +244,7 @@ weflow-cli mcp-config
 
 要常驻（微信消息通道、本机面板/本机入口）时再评估 `assistant start`；它先 `--dry-run` 预览，真正启动需显式 `--yes`。`panel` 打开本机窗口同样以显式 `--yes` 确认。`--yes` 只表示对当前动作的确认，不是跳过所有确认的开关。
 
-**MCP 的权限与联网边界**：47 个工具里，会写本地文件的是 `wechat.export_chat` 与 `wechat.topic_scan`；会把内容发给云端模型并要求 `confirm:true` 的是 `who_owes_reply`、`search_chats`、`search_semantic`、`draft_reply`（不传 `confirm` 只返回预览）；`search_knowledge` 在本地无命中且配置 `dashscopeApiKey` 时会向 dashscope 发查询词；`fetch_article`、`search_public`、`read_favorite`、`get_weread` 会访问网络。`readOnlyHint` 只是 MCP 协议提示，不代表不联网。`wechat.get_topic` 预览不消费未读，CLI `topic show --new` 才消费；`wechat.promises` / `wechat.leads` 是 MCP 手写工具，内置助手没有同名专用工具，查承诺可用 CLI `promises` 或已实现的 `ask`。
+**MCP 的权限与联网边界**：47 个工具里，会写本地文件的是 `wechat.export_chat` 与 `wechat.topic_scan`；会把内容发给云端模型并要求 `confirm:true` 的是 `who_owes_reply`、`search_chats`、`search_semantic`、`draft_reply`（不传 `confirm` 只返回预览）；`search_knowledge` 在本地无命中且配置 `dashscopeApiKey` 时会向 dashscope 发查询词，**MCP 下同样需 `confirm:true`**（不传只查本地）；`fetch_article`、`search_public`、`read_favorite`、`get_weread` 会访问网络。`readOnlyHint` 只是 MCP 协议提示，不代表不联网。`wechat.get_topic` 预览不消费未读，CLI `topic show --new` 才消费；`wechat.promises` / `wechat.leads` 是 MCP 手写工具，内置助手没有同名专用工具，查承诺可用 CLI `promises` 或已实现的 `ask`。
 
 [Agent 指南](./docs/AGENT.md) · [SKILL.md](./skills/weflow-cli/SKILL.md) · [LLM 索引](./docs/llms.txt) · [Registry 清单](./server.json)。内置助手与 MCP 不提供发送工具；`send` 只作为显式 CLI 命令存在，`draft` 也只有显式 `--pick N --send --yes` 才会发送。
 
@@ -268,7 +273,7 @@ python -m pytest test/
 ## 隐私与安全
 
 - 只在自己控制的设备上，处理本人账号中自己拥有或明确获授权的数据。请遵守当地法律和平台条款，留意第三方工具带来的账号风险。
-- 本地优先，默认无内置遥测。**可能联网的不止模型**：公众号抓取与正文/图片下载、微信读书、公开文章搜索、`search`/`search-index` 的嵌入与重排、`chat`/`vault rag`/`ask`（非 offline）/`report`/`review`/`awaiting`/`draft`/`decide`/`timeline --ai`/笔记生成等的模型调用，以及配置了 `dashscopeApiKey` 时 `search_knowledge` 的语义兜底，都可能把请求、问题或相关内容发出本机。`daily --no-ai` 仍可能抓网与写盘；`ask --profile offline` 只覆盖已实现路由；`--dry-run`、`--skip-ai`、`--no-ai` 等开关只影响对应命令。导出文件也请妥善保管。
+- 本地优先，默认无内置遥测。**可能联网的不止模型**：公众号抓取与正文/图片下载、微信读书、公开文章搜索、`search`/`search-index` 的嵌入与重排、`chat`/`vault rag`/`ask`（非 offline）/`report`/`review`/`awaiting`/`draft`/`decide`/`timeline --ai`/笔记生成等的模型调用，以及配置了 `dashscopeApiKey` 时 `search_knowledge` 的语义兜底（MCP 下需 `confirm:true`），都可能把请求、问题或相关内容发出本机。`daily --no-ai` 仍可能抓网与写盘；`ask --profile offline` 只覆盖已实现路由；`--dry-run`、`--skip-ai`、`--no-ai` 等开关只影响对应命令。导出文件也请妥善保管。
 - **可见性过滤**：`weflow-cli config set readVisibility blacklist --yes`（或 `whitelist`，默认 `off`）按会话限制 MCP 与只读链路；它保护的是读取视图，不是磁盘加密，也不覆盖群成员级与账户级统计。详见 [SECURITY.md](./SECURITY.md)。
 - **隐私显示**：`--hide-names` 只影响交互年报的显示（也可在页面切换）；原始 HTML 仍可能含真实数据，未知模板/历史文件也请先检查再分享。
 - **确认边界**：模型、抓取、远端推送、写盘与发送各有自己的确认：CLI 的模型/外部动作通常先 `--dry-run`、再 `--yes`；MCP 的四个云端工具要求 `confirm:true`（默认只返回预览）；`draft` 默认只出候选文本，只有 `--pick N --send --yes` 才真的发送。MCP 与内置助手不提供发送工具；`send` / `draft --send` 等发送动作必须显式调用。

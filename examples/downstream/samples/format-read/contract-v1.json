@@ -1,0 +1,61 @@
+{
+  "schema": "weflow-message/v1",
+  "source": "weflow-cli",
+  "generatedAt": "2026-01-01T00:00:00.000Z",
+  "coverage": {
+    "requestedFrom": 1704067200,
+    "requestedTo": 1704067320,
+    "requestedLimit": 0,
+    "returned": 3,
+    "mayHaveMore": false,
+    "oldestCreateTime": 1704067200,
+    "newestCreateTime": 1704067320
+  },
+  "meta": {
+    "coverage": "complete",
+    "shards": {
+      "scanned": 2,
+      "opened": 2,
+      "failed": 0
+    },
+    "warnings": [],
+    "pagination": {
+      "limit": 0,
+      "offset": 0,
+      "returned": 3,
+      "mayHaveMore": false
+    }
+  },
+  "messages": [
+    {
+      "localId": 101,
+      "isSend": false,
+      "createTime": 1704067200,
+      "localType": 1,
+      "messageType": "text",
+      "senderUsername": "wxid_example_a",
+      "parsedContent": "新格式消息：明早九点开会",
+      "rawContent": "新格式消息：明早九点开会"
+    },
+    {
+      "localId": 102,
+      "isSend": true,
+      "createTime": 1704067260,
+      "localType": 1,
+      "messageType": "text",
+      "senderUsername": "wxid_example_me",
+      "parsedContent": "新格式消息：收到",
+      "rawContent": "新格式消息：收到"
+    },
+    {
+      "localId": 103,
+      "isSend": false,
+      "createTime": 1704067320,
+      "localType": 49,
+      "messageType": "link",
+      "senderUsername": "wxid_example_a",
+      "parsedContent": "新格式消息：分享链接",
+      "rawContent": "<msg><appmsg><title>分享链接</title></appmsg></msg>"
+    }
+  ]
+}

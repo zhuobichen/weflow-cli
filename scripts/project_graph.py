@@ -24,9 +24,11 @@ from _cli import emit, fail  # noqa: E402  （脚本同在 scripts/，运行时�
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-# 扫描范围：TS（src/bin/mcp-server）+ Python（scripts）
+# 扫描范围：TS（src/bin/mcp-server）+ Python（scripts 顶层与领域子包）
 TS_DIRS = ['src', 'bin', 'mcp-server']
 PY_DIRS = ['scripts']
+# WP4（D-285）：重型脚本的领域子包（见 docs/PROJECT_LAYOUT.md layout-v5）
+PY_DOMAIN_DIRS = ('db', 'export', 'daily', 'wiki', 'search', 'eval')
 
 TS_IMPORT = re.compile(r"""(?:from\s+|import\s*\(\s*|import\s+)['"](\.[^'"]+)['"]""")
 PY_IMPORT = re.compile(r"""^\s*(?:from\s+([a-zA-Z_][\w]*)\s+import|import\s+([a-zA-Z_][\w]*))""", re.M)
@@ -100,15 +102,29 @@ def collect(root: str = ROOT):
                     if tgt and tgt != rel:
                         edges.add((rel, tgt))
 
-    # Python（只认 scripts 内的本地模块）
+    # Python（只认 scripts 内的本地模块；领域子包里的同名实现接管顶层模块名，
+    # 顶层薄转发壳不单独成节点 —— 否则依赖边全指向壳，实现看起来"没人依赖"）
     py_modules = {}
     for d in PY_DIRS:
         scripts_dir = os.path.join(root, d)
         if not os.path.isdir(scripts_dir):
             continue
+        top = {}
         for name in os.listdir(scripts_dir):
             if name.endswith('.py'):
-                py_modules[name[:-3]] = f'{d}/{name}'
+                top[name[:-3]] = f'{d}/{name}'
+        nested = {}
+        for sub in PY_DOMAIN_DIRS:
+            subdir = os.path.join(scripts_dir, sub)
+            if not os.path.isdir(subdir):
+                continue
+            for name in sorted(os.listdir(subdir)):
+                if name.endswith('.py'):
+                    nested[name[:-3]] = f'{d}/{sub}/{name}'
+        for mod, rel in top.items():
+            if mod not in nested:
+                py_modules[mod] = rel
+        py_modules.update(nested)
     for mod, rel in py_modules.items():
         full = os.path.join(root, rel)
         nodes[rel] = {'group': group_of(rel), 'lines': count_lines(full)}

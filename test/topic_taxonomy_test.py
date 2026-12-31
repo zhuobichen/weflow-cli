@@ -25,7 +25,9 @@ from _utils import RELEVANCE_NAMES, DEFAULT_RELEVANCE  # noqa: E402
 
 def load(name):
     """按脚本方式加载，sqlcipher3 用桩（CI 的 python job 不装它）。"""
-    spec = importlib.util.spec_from_file_location('tax_%s' % name, SCRIPTS / ('%s.py' % name))
+    path = next((SCRIPTS / d / ('%s.py' % name) for d in ('db', 'export', 'daily', 'wiki', 'search', 'eval')
+                 if (SCRIPTS / d / ('%s.py' % name)).is_file()), SCRIPTS / ('%s.py' % name))
+    spec = importlib.util.spec_from_file_location('tax_%s' % name, path)
     module = importlib.util.module_from_spec(spec)
     with patch.dict(sys.modules, {'sqlcipher3': types.SimpleNamespace(dbapi2=sqlite3)}):
         spec.loader.exec_module(module)
@@ -102,7 +104,7 @@ class RelevanceVocabularyTests(unittest.TestCase):
         allowed = {'extract_todos.py'}
         vocabulary = frozenset(RELEVANCE_NAMES)
         offenders = []
-        for path in sorted(SCRIPTS.glob('*.py')):
+        for path in sorted(p for p in SCRIPTS.rglob('*.py') if '__pycache__' not in p.parts):
             if path.name in allowed or path.name == '_utils.py':
                 continue
             for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
@@ -129,7 +131,7 @@ class RelevanceVocabularyTests(unittest.TestCase):
         不能一起禁掉——禁掉会逼出一段更绕的代码。
         """
         import ast
-        source = (SCRIPTS / 'biz_daily.py').read_text(encoding='utf-8')
+        source = (SCRIPTS / 'daily' / 'biz_daily.py').read_text(encoding='utf-8')
         offenders = []
         for node in ast.walk(ast.parse(source)):
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):

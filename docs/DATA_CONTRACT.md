@@ -126,6 +126,9 @@ Rules downstream can rely on (the same rules are stated for integrators in
 - Preserve unknown fields so new media and message metadata can be adopted without breaking consumers.
 - Treat `coverage` as query metadata, not proof that the underlying database is complete; database shards and concurrent writes can affect observed bounds.
 - Treat missing sender identity as `unknown`; never infer identity from a display name alone.
+- **Missing fields are unknown, not defaults (WF27-24 / D-297)**: missing/non-numeric `createTime` must stay unknown (`null`, never 0/now/neighbor guess); missing `parsedContent` and `rawContent` means content unknown (not empty string, and not "no message"); if only `rawContent` exists, record that it came from `rawContent` rather than pretending it is `parsedContent`; missing `localType`/`messageType` or an unknown `localType` maps the type to `other` while keeping the original value and marking the type unknown (do not discard the message or guess `text`).
+- **Read completeness is evidence, not a vibe**: consumers should distinguish `complete` / `partial` / `unverified`. `partial` when `meta.coverage` is `partial`, a severe warning (`READ_FAILED`, `RANGE_TRUNCATED_EARLY`, `SHARD_READ_FAILED`, `SHARD_UNREADABLE`), `meta.shards.failed > 0`, a `failure` receipt, or `mayHaveMore` is true; `unverified` when there is no `meta` (including legacy raw arrays and JSONL, which have no envelope/coverage); `complete` only when `meta.coverage` is `complete` and none of those gaps exist. `coverage.mayHaveMore: false` alone never proves database completeness.
+- **Offline samples and independent consumers** live in `examples/downstream/samples/{format-read,coverage-gap}/` and `examples/downstream/consume_export.{py,mjs}`; `scripts/export/readback.py` reports the same `completeness`/`gaps`/`fieldGaps` summary for offline files. Samples are synthetic (`wxid_example_*` placeholders); never commit real exports.
 - Keep conversion to a downstream application's internal schema in that application. `weflow-cli` remains a general data foundation.
 
 ## Privacy Boundary
@@ -137,7 +140,7 @@ Rules downstream can rely on (the same rules are stated for integrators in
 
 ## Future Direction
 
-The existing CLI export is the compatibility layer for the first integration. The same contract is available through the versioned, read-only MCP tool `wechat.export_messages`. It accepts `contact` and optional `limit`, `from`, and `to` values, returns JSON directly, and never returns database paths or keys. It preserves the same authorization, local-only default, field semantics, and privacy rules rather than bypassing the CLI boundary.
+The existing CLI export is the compatibility layer for the first integration. The same contract is available through the versioned, read-only MCP tool `wechat.export_messages` (the tool itself is read-only; the MCP surface as a whole is not — see [MCP.md](./MCP.md) for the permission matrix). It accepts `contact` and optional `limit`, `from`, and `to` values, returns JSON directly, and never returns database paths or keys. It preserves the same authorization, local-only default, field semantics, and privacy rules rather than bypassing the CLI boundary.
 
 ## QQ Imports (qchat-cli)
 

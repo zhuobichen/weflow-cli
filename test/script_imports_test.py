@@ -66,7 +66,7 @@ def loaded_names(tree: ast.AST) -> set[str]:
 class UndefinedModuleNameTest(unittest.TestCase):
     def test_no_script_uses_an_unimported_stdlib_module(self):
         broken = []
-        for path in sorted(SCRIPTS.glob('*.py')):
+        for path in sorted(p for p in SCRIPTS.rglob('*.py') if '__pycache__' not in p.parts):
             try:
                 tree = ast.parse(path.read_text(encoding='utf-8'))
             except SyntaxError:      # 语法错误由别的检查负责，这里不重复报

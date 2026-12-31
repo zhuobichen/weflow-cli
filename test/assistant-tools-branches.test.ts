@@ -683,6 +683,23 @@ test('search_knowledge：语义兜底四态分开（未配置/执行失败/0 命
     assert.doesNotMatch(found, /没收录/)
     assert.equal(hitCalls[0].env?.DASHSCOPE_API_KEY, 'synthetic', '密钥应走 env')
     assert.equal(hitCalls[0].args.includes('synthetic'), false, '密钥不得进 argv')
+
+    // WF27-14：MCP 外部调用，本地概念页没命中 + 配了密钥 → 不传 confirm:true 时**不发起**语义兜底
+    const mcpGate = { ...ctx('mcp'), requiresConfirm: true }
+    const gatedCalls = stubScript(JSON.stringify({ success: true, results: [] }))
+    const gated = await run('search_knowledge', { keyword: '绝不存在的概念xyzzy' }, mcpGate)
+    assert.equal(gatedCalls.length, 0, 'MCP 未确认时不得发起语义兜底（零出境）')
+    assert.match(gated, /语义索引未查询（需要确认）/)
+    assert.match(gated, /confirm: true/)
+    assert.match(gated, /dashscope/)
+    assert.match(gated, /未查询不等于“也没有”/)
+    assert.doesNotMatch(gated, /语义检索已执行|0 命中|执行失败/)
+
+    // 显式 confirm:true 才发起（与其它云端工具同一套纪律）
+    const confirmedCalls = stubScript(JSON.stringify({ success: true, results: [] }))
+    const confirmed = await run('search_knowledge', { keyword: '绝不存在的概念xyzzy', confirm: true }, mcpGate)
+    assert.equal(confirmedCalls.length, 1)
+    assert.match(confirmed, /语义检索已执行，0 命中/)
   } finally {
     ;(configService as any).get = realGet
     setScriptRunner(null)
@@ -1976,6 +1993,27 @@ test('search_messages 缺 query 报错；命中渲染、空命中如实说', asy
     coverage: { indexed: 0, total: null, percent: 100, note: 'x' },
   }))
   assert.match(await run('search_messages', { query: '不存在词' }), /覆盖未知/)
+
+  // 分页（WF27-14）：脚本算好的 truncated 以前被丢掉了——"命中 N 条"会被读成"总共只有 N 条"。
+  stubScript(JSON.stringify({
+    success: true, truncated: true, scannedTables: 3, scannedRows: 12, elapsedMs: 5,
+    coverage: { indexed: 740, total: 1000, percent: 74, note: '纯媒体不在索引里' },
+    hits: [
+      { time: 1700000000, displayName: '甲', kind: 'private', text: '部署方案定了' },
+      { time: 1700000001, displayName: '乙', kind: 'private', text: '部署完成' },
+    ],
+  }))
+  const paged = await run('search_messages', { query: '部署', limit: 2 })
+  assert.match(paged, /命中 2 条/)
+  assert.match(paged, /只返回前 2 条（limit=2）/)
+  assert.match(paged, /可能还有更多命中/)
+  // 未达到上限（截断标记为 false 或旧脚本没给）不制造噪声
+  stubScript(JSON.stringify({
+    success: true, truncated: false, scannedTables: 3, scannedRows: 12, elapsedMs: 5,
+    coverage: { indexed: 740, total: 1000, percent: 74 },
+    hits: [{ time: 1700000000, displayName: '甲', kind: 'private', text: '部署方案定了' }],
+  }))
+  assert.doesNotMatch(await run('search_messages', { query: '部署', limit: 10 }), /只返回前/)
 })
 
 test('web_search 缺 query 报错；HTTP 非 200 如实说限流；200 渲染结果', async () => {

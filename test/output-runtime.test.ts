@@ -19,8 +19,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { buildPipelineRunPlan } from '../bin/pipelinePlan.js'
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { Client } from "@modelcontextprotocol/client";
 
 const CLI = join(process.cwd(), 'bin', 'weflow-cli.ts')
 const ANSI = /\u001b\[[0-9;]*m/
@@ -328,7 +328,9 @@ test('A5 实测：本次步骤成功且文件齐 → 完整、来源四项分开
     const ctx2 = setup()
     try {
       const now = new Date()
-      const yesterday = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate() - 1).padStart(2, '0')}`
+      // 与实现同一算法：用 Date 构造器把「日 - 1」进位（月初/年初不能拼出 2027-01-00 这种非法日期）
+      const y = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
+      const yesterday = `${y.getFullYear()}-${String(y.getMonth() + 1).padStart(2, '0')}-${String(y.getDate()).padStart(2, '0')}`
       r = runCli(ctx2, ['daily', '--yesterday', '--json', '--yes', '--no-ai'], { FAKE_PIPELINE_SCENARIO: 'daily_ok' })
       assert.equal(r.status, 0, r.stderr || r.stdout)
       const ybody = JSON.parse(r.stdout)

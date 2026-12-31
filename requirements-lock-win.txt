@@ -1,6 +1,8 @@
-# 平台锁定（Windows）：2026-12-31 在 Windows 11 + Python 3.11 x64 实测通过的组合。
-# 由 `weflow-cli setup` 与 CI（.github/workflows/ci.yml 的 windows job、release.yml）共用；
-# 改版本前先实测，不要只改这里。
+# 平台锁定（Windows）：2026-12-31 在 Windows 11 x64 实测通过的组合（WF27-22 / D-296）。
+# 主用 Python 3.12.13；3.11.9 为旧环境；3.13.14 干净 venv 原生依赖与全量 pytest 已验证
+# （证据 docs/ops/2027-22-python-support-review.md）。
+# 由 `weflow-cli setup` 与 CI（.github/workflows/ci.yml 的 windows/python 等 job、release.yml）共用；
+# 改版本前先实测，不要只改这里。注意：numpy==2.3.5 要求 Python >=3.11，3.10 已无法安装本锁。
 # sqlcipher3-wheels：Windows 没有 sqlcipher3-binary 轮子；import 名仍是 sqlcipher3。
 sqlcipher3-wheels==0.5.7
 pymem==1.14.0

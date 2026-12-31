@@ -321,7 +321,7 @@ export class NtCore {
         // 上面刚用中文解释完"商店占位程序"，下面又冒出一句英文（2026-10-19 实测）。
         return {
           success: false,
-          error: '没有可用的 Python：NT 扫描需要 Python 3.10+ 且能 `import sqlcipher3`。'
+          error: '没有可用的 Python：NT 扫描需要 Python 3.11+ 且能 `import sqlcipher3`。'
             + '在终端里运行 `python --version`，能打出版本号才算装对',
         }
       }
@@ -333,7 +333,7 @@ export class NtCore {
         // （2026-10-18 一位用户就是这么卡住的）。
         return {
           success: false,
-          error: '没有可用的 Python：NT 扫描需要 Python 3.10+ 且能 `import sqlcipher3`。'
+          error: '没有可用的 Python：NT 扫描需要 Python 3.11+ 且能 `import sqlcipher3`。'
             + 'exit 9009 在 Windows 上通常意味着只装了商店的 python 占位程序，装一个真正的 Python 后重试',
         }
       }

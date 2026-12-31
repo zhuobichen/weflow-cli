@@ -39,7 +39,7 @@ with patch.dict(sys.modules, {'sqlcipher3': types.SimpleNamespace(dbapi2=sqlite3
 nt.sqlcipher = sqlite3
 
 export_spec = importlib.util.spec_from_file_location(
-    'export_chat_html_shards', SCRIPTS / 'export_chat_html.py')
+    'export_chat_html_shards', SCRIPTS / 'export' / 'export_chat_html.py')
 export = importlib.util.module_from_spec(export_spec)
 with patch.dict(sys.modules, {'sqlcipher3': types.SimpleNamespace(dbapi2=sqlite3)}):
     export_spec.loader.exec_module(export)
@@ -152,8 +152,8 @@ class AnchorColumnOrderTests(unittest.TestCase):
         """两个读取入口都不许再自带一份字面量，只能用这个常量。"""
         scripts = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         literal = "'create_time', 'local_id', 'server_id'"
-        for name in ('nt_decrypt.py', 'export_chat_html.py'):
-            with open(os.path.join(scripts, 'scripts', name), encoding='utf-8') as fh:
+        for name, rel in (('nt_decrypt.py', 'nt_decrypt.py'), ('export_chat_html.py', 'export/export_chat_html.py')):
+            with open(os.path.join(scripts, 'scripts', rel), encoding='utf-8') as fh:
                 source = fh.read()
             self.assertNotIn(literal, source, name)
             self.assertIn('MESSAGE_ANCHOR_COLUMNS', source, name)

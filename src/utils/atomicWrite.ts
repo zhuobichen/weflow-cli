@@ -46,15 +46,49 @@ function removeTmp(path: string): void {
 /** 这些是"文件正忙"的形态，值得重试；别的错误（权限、路径不存在）立刻抛 */
 const BUSY_CODES = new Set(['EPERM', 'EACCES', 'EBUSY'])
 
-export function writeFileAtomic(target: string, data: string, options: { mode?: number } = {}): void {
+/**
+ * 把已经写好的临时文件换到目标位置；目标正忙就重试几次，仍忙则收掉临时文件并抛错。
+ *
+ * 与 `writeFileAtomic` 的区别：**没有"直接覆盖目标"的兜底**——调用方（导出产物、检查点）
+ * 要的是"失败时旧文件原样保留"，而不是"尽量把这批数据写进去"。返回/抛错时临时文件都已清理。
+ */
+export function replaceFileAtomic(tmpPath: string, target: string): void {
+  let lastError: any
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      renameSync(tmpPath, target)
+      return
+    } catch (error: any) {
+      lastError = error
+      if (!BUSY_CODES.has(error?.code)) {
+        removeTmp(tmpPath)
+        throw error
+      }
+      sleepSync(10 * (attempt + 1))
+    }
+  }
+  removeTmp(tmpPath)
+  throw lastError
+}
+
+/**
+ * @param options.fallbackOnBusy 目标被别的句柄占住、重试耗尽后，是否退回"直接覆盖写目标"
+ *   （默认 true，保持记忆/配置这类"保住数据优先"的调用方行为）。导出产物用 false：
+ *   写不进就失败并保留上一次成功的文件，不拿半成品/覆盖写去赌。
+ */
+export function writeFileAtomic(
+  target: string, data: string, options: { mode?: number; fallbackOnBusy?: boolean } = {},
+): void {
   const tmp = `${target}.tmp`
   writeFileSync(tmp, data, { encoding: 'utf8', mode: options.mode })
 
+  let lastError: any
   for (let attempt = 0; attempt < 5; attempt++) {
     try {
       renameSync(tmp, target)
       return
     } catch (error: any) {
+      lastError = error
       if (!BUSY_CODES.has(error?.code)) {
         removeTmp(tmp)
         throw error
@@ -63,6 +97,10 @@ export function writeFileAtomic(target: string, data: string, options: { mode?: 
     }
   }
 
+  if (options.fallbackOnBusy === false) {
+    removeTmp(tmp)
+    throw lastError
+  }
   // 还在忙：直接覆盖。数据不丢，只是不再"原子"
   writeFileSync(target, data, { encoding: 'utf8', mode: options.mode })
   removeTmp(tmp)

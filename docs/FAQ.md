@@ -56,8 +56,8 @@ weflow-cli daily --no-ai              # 只要抓取与本地索引，不调模�
 - 模型调用：`chat`、`vault rag`、`report`（`--no-ai` 除外）、`review`、`awaiting`、`draft`、`decide`、`timeline --ai`、`ask`（`balanced` 路由可能发问题、`cloud` 档还可能发证据块）；`ollama`/`local` 本地推理不出网；
 - 笔记与知识卡（`chat-notes`、`user-notes`、`fav-notes`、`article-notes`、`pdf-notes`）**不替你发消息，但会把选取的内容发给生成模型**；`pdf-notes --ocr auto` 在本机 OCR 不可用时可能走云端 OCR；`evidence-review` 需 `--allow-cloud`；`fav-notes` 可能先抓文章正文；
 - `vault tag` / `vault rag` 调模型、`vault sync` 推送远端、`vault sync-weread` 请求微信读书；
-- 内置助手/MCP 的工具 `search_knowledge`：本地无命中且配置了 `dashscopeApiKey` 时，会把**查询词**发给 dashscope（没有 confirm 门）；未配置时明确说“未检索语义索引”；
-- MCP 的 `who_owes_reply`、`search_chats`、`search_semantic`、`draft_reply` 会发给云端模型，默认只返回预览，需 `confirm:true`；`fetch_article`、`search_public`、`read_favorite`、`get_weread` 会访问网络。
+- 内置助手/MCP 的工具 `search_knowledge`：本地无命中且配置了 `dashscopeApiKey` 时，会把**查询词**发给 dashscope（MCP 下需 `confirm:true`，不传只查本地并说明；本机助手路径不需要）；未配置时明确说“未检索语义索引”；
+- MCP 的 `who_owes_reply`、`search_chats`、`search_semantic`、`draft_reply` 会发给云端模型，默认只返回预览，需 `confirm:true`；`search_knowledge` 的语义兜底在 MCP 下同样需 `confirm:true`（不传只查本地）；`fetch_article`、`search_public`、`read_favorite`、`get_weread` 会访问网络。
 
 `daily --no-ai` 仍可能抓网/写盘；`ask --profile offline` 只覆盖已实现路由（`promises` / `search_chats` / `stats`）；`--dry-run`、`--skip-ai`、`--no-ai` 只影响各自命令。MCP 的 `readOnlyHint` 只是协议提示，不代表不联网。数据库本身从不作为整体上传。
 
@@ -87,7 +87,7 @@ weflow-cli check --report  # 脱敏结论，可直接贴给别人看
 | --- | --- | --- |
 | 记得关键词，找原话/上下文 | `search-messages` → `messages` | 纯本地；零命中看覆盖范围与索引 |
 | 我答应过谁什么、办了吗 | `promises`；或 `ask "我答应过谁什么" --profile offline` | `ask` 只实现 `promises` / `search_chats` / `stats`；`success` 只表示命令执行 |
-| 知识库/概念/文章 | `search`（先 `search-index`）；概念查询在助手/MCP 的 `search_knowledge` | 嵌入/重排/生成可能出网；`search_knowledge` 无命中且配 key 时发查询词给 dashscope |
+| 知识库/概念/文章 | `search`（先 `search-index`）；概念查询在助手/MCP 的 `search_knowledge` | 嵌入/重排/生成可能出网；`search_knowledge` 无命中且配 key 时发查询词给 dashscope（MCP 需 `confirm:true`） |
 | 基于知识库多轮问答 | `chat`（或 `vault rag`） | 筛选后的上下文会发给模型；先 `--dry-run`，`--yes` 确认 |
 | 多轮调工具、偏好记忆 | `agent` / `panel` / `assistant` | 需模型与记忆；同桶共享记忆/场景，配额与队列按进程独立 |
 

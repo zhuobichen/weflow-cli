@@ -1,5 +1,6 @@
 # 平台锁定（macOS）：沿用 2026-12-05 真机（Intel / Ventura 13.7.8 / Python 3.9-3.11）验证的组合。
-# 由 `weflow-cli setup` 与 CI（ci.yml 的 macos job）共用。
+# WF27-22（2027-09）：锁内全部包在 PyPI 有 cp312/cp313 macOS 轮（已核对可下载），但运行时未在 macOS 真机验证。
+# 由 `weflow-cli setup` 与 CI（ci.yml 的 macos job，主用 3.12）共用。
 # sqlcipher3==0.6.5：macOS 有 darwin 轮子，不需要 brew 的 C 库；
 # cryptography==41.0.7：<42 在旧 Python 3.9 上有 abi3 轮子，新版会去编 Rust 而失败（真机实测）。
 sqlcipher3==0.6.5

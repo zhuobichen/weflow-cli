@@ -52,6 +52,7 @@ node -p "require('./package-lock.json').version"
   勾选 `publish=true` 才会 npm publish 并创建 GitHub Release。
 - 安装脚本 `scripts/install.sh`（macOS/Linux）/ `scripts/install.ps1`（Windows）只从 `https://registry.npmjs.org`
   安装，并运行 `weflow-cli setup --json` 与 `check --json`；`--dry-run` 只检查环境并打印命令。
+- **发布身份与可信发布条件**：当前 npm 发布走 `NPM_TOKEN` secret（`gh secret list` 现为空，发布前需配置），MCP Registry 走 GitHub OIDC；迁移到 npm Trusted Publishing（OIDC）所需条件与差距见 [2027-16 恢复演练与发布身份评估](./ops/2027-16-recovery-and-release-identity.md)（未改 workflow/npm 配置前只评估）。
 
 ## 2. 整理 CHANGELOG
 
@@ -426,3 +427,43 @@ py scripts/health_check.py
 ```
 
 退出码 `0` 才算干净。检查项与各自的由来见 [HEALTH-CHECK.md](HEALTH-CHECK.md)。
+
+## 年度发布演练（2027-12，WF27-28）
+
+> 完整证据：[ops/2027-28-annual-release-drill.md](ops/2027-28-annual-release-drill.md)。演练**不 push、不打 tag、不 publish**；候选版本号只在临时副本里使用。
+
+### 发布前三处版本核对（2027-01-01 快照：当前公开均为 1.40.2）
+
+| 渠道 | 怎么查 | 本次结果 |
+| --- | --- | --- |
+| npm 主包 | `registry.npmjs.org/-/package/weflow-cli/dist-tags` 与 `registry.npmjs.org/weflow-cli/<ver>` | `latest=1.40.2`，`1.40.2` HTTP 200 |
+| npm 平台包 | `registry.npmjs.org/-/package/weflow-cli-wcdb-win32-x64/dist-tags` | `latest=1.40.2` |
+| GitHub Release | `gh release list --limit 3`；tag 用 `git rev-parse v<ver>^{commit}` | `v1.40.2`（Latest）；其 commit = `ac90220` = `origin/master` |
+| Official MCP Registry | `registry.modelcontextprotocol.io/v0.1/servers?search=io.github.zhuobichen/weflow-cli` | 返回 5 个 active 版本（1.38.0/1.38.1/1.39.0/1.40.1/1.40.2）；**最新的是 `_meta["io.modelcontextprotocol.registry/official"].isLatest === true` 那一条（1.40.2）**，不能取列表第一条（首条可能仍是旧版 1.38.0） |
+
+本地仓库在发布后若又累积了提交（WF27-28 演练时曾到 `v1.40.2-34-g055e49f`，领先 `origin/master` 34 个提交；2027-01-01 已将这些提交连同 WF27-28 共 36 个 squash 并推送到 `master`，仍未发版），**不能拿同版本号 1.40.2 再发**；必须先定下一个版本号并更新下列版本位。
+
+### 本地版本位（必须同一版本）
+
+- `package.json` 的 `version` 与 `optionalDependencies["weflow-cli-wcdb-win32-x64"]`
+- `package-lock.json` 顶层 `version`、`packages[""].version` 与 `packages[""].optionalDependencies["weflow-cli-wcdb-win32-x64"]`
+- `server.json` 的 `version` 与 `packages[0].version`（以及 `mcpName === server.name`、`identifier === package.name`）
+- `packages/wcdb-win32-x64/package.json` 的 `version`
+- `release.yml` 的「Resolve tag/version and verify consistency」现同时核对上述 8 项（WF27-28 补上 `mainOpt` / `lockRootOpt`），任一不等于 tag 版本即失败。
+
+### 候选演练步骤（临时副本，仓库版本不动）
+
+1. 从已提交树取干净候选：`git archive HEAD` 用 **Python `tarfile`** 解包（Windows MSYS `tar.exe` 会把中文文件名解成空路径；解完核对 `resources/wechat-emoji/*.png` 共 118 个）。不要把未提交 WIP 带进发布候选。
+2. 在候选副本 `npm ci && npm run build`；临时把版本位改成演练候选号（如 `1.41.0-rc.1`，**不代表版本建议**）；跑与 `release.yml` 相同字段的一致性检查，以及 `test/distribution-manifest.test.ts`、`test/pack-contents.test.ts`、`test/release-workflow.test.ts`、`test/wcdb-package.test.ts`、`test/agent-version.test.ts`（解出的归档没有 `.git` 时 `pack-contents` 会因 `git ls-files` 失败，可在候选目录 `git init && git add -A` 后重跑）。
+3. `npm pack` 主包与 `npm pack ./packages/wcdb-win32-x64`，检查文件数/体积/sha256、敏感文件名命中为 0、118 个表情图与新增文档/示例都在包内。
+4. 空 prefix 安装主包 tarball（`npm install -g --prefix <临时 prefix> <tgz> --registry=https://registry.npmjs.org --prefer-online`）；验证 `--version`、`--help` 的「维护与进阶」、`capabilities --json` 的 version/agentVersion、`check --json`、已安装 MCP 入口（`mcp-entry.mjs` 起 stdio，47 工具，`wechat.list_topics` 可调）、用已安装包的合成样例离线生成一份年报。候选版没在 npm 上时，可选平台包不会被拉取——单独安装平台 tarball 并验证主包能解析到 DLL（`wcdbBinding.js` 的 `createRequire(...).resolve('weflow-cli-wcdb-win32-x64/package.json')`）。
+5. **回滚**：同一 prefix 安装已发布版本（`npm install -g --prefix <临时 prefix> weflow-cli@1.40.2 --registry=https://registry.npmjs.org --prefer-online`），验证 `--version` 与 `capabilities`（1.40.2 / agentVersion 1.4.0）、`check --json`；确认主包解析到的 WCDB 平台包是它自己嵌套的 1.40.2（DLL 存在）。
+   - **平台包残留**：若之前单独 `npm i -g --prefix <prefix> <平台候选 tgz>`，回滚主包后**顶层** `node_modules/weflow-cli-wcdb-win32-x64` 可能仍是候选版；主包解析自己嵌套的 1.40.2 平台包不受影响，但应清理残留（`npm uninstall -g --prefix <prefix> weflow-cli-wcdb-win32-x64`）或装回匹配版本，避免后续排查误读顶层版本。
+6. 可选：保留候选 tarball，回滚后再装回候选验证可逆（本次 1.41.0-rc.1 → 1.40.2 → 1.41.0-rc.1 → 1.40.2 均通过）。
+
+### 发布前门槛（未全部满足时不建议推 tag）
+
+- **版本号与 CHANGELOG 定稿**：本次 squash 的 36 个提交含 MCP SDK v2/结构化结果/HTTP 双代等新能力与 Python 3.10 退出；建议按 minor 拟 `1.41.0`（Python 3.10 不再支持须在 release notes 明示；是否按 major 由负责人定），`CHANGELOG.md` 补 `## 1.41.0` 段并写 `验证过的微信` 行（`WECHAT_VERIFIED` 仍为 4.2.1.11，本轮未验证新微信版本）。
+- **发布身份**：`gh secret list` 当前为空 → `secrets.NPM_TOKEN` 未配置，release job 的 npm 发布步骤会报「NPM_TOKEN secret is required to publish」。要么由负责人配置该 secret，要么先迁 npm Trusted Publishing（OIDC）：要求 Node ≥22.14 + npm ≥11.5.1、`id-token: write`、npmjs Trusted Publisher 配置、不再用 `NODE_AUTH_TOKEN`（差距见 D-293 / `docs/ops/2027-16-recovery-and-release-identity.md`；Node 22 退出仍待 WF27-11）。MCP Registry job 已是 OIDC。
+- **本地提交与负责人项**：2027-01-01 已按负责人明确指示把 D-283–D-299（原 36 个本地提交）squash 为单个提交并推送 `master`（**未打 tag、未发版**，发布仍 1.40.2）；WF27-27（年报素材/手机检查）、WF27-23（三平台真机复查）等负责人项仍未完成前，不应对外宣称年度候选已验收。
+- **回滚**：发布后若失败，重装上一版 npm 包（`npm i -g weflow-cli@<上一版>`；必要时同时装回匹配平台包），保留本地旧导出/数据（导出原子写 D-293 不破坏旧文件）；npm 侧优先修正 dist-tag/重发修正版，不轻易 unpublish。

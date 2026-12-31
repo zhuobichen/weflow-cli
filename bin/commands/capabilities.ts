@@ -434,16 +434,18 @@ program
           // export_chat 写导出文件、topic_scan 写本地专题文件；不再手写单项清单。
           writesFiles: fileWriteToolNames(),
           // 逐个核实过（脚本里确实调云端模型的那些）：
-          // who_owes_reply/search_chats → Jev；search_semantic → 阿里云百炼嵌入 + Jev 重排；draft_reply → Jev + DeepSeek。
+          // who_owes_reply/search_chats → Jev；search_semantic → 阿里云百炼嵌入 + Jev 重排；draft_reply → Jev + DeepSeek；
+          // search_knowledge → 本地概念页没命中且配了 dashscopeApiKey 时，语义兜底把**查询词**发给阿里云百炼
+          // （WF27-14 / D-291 起 MCP 路径加 confirm 门；本机助手路径不变）。
           // `look_at_image` **不在这里**：它靠侧信道把图交给助手自己的模型，而 MCP 只取工具返回的文本，
           // 图没人接、回话却写着"你能看到它了"——所以它已经从 MCP 那张表里排除了（见 MCP_TOOL_DEFS）。
-          callsCloudModels: ['who_owes_reply', 'search_chats', 'search_semantic', 'draft_reply'],
-          // 机器调用**默认只给预览**、必须显式 confirm 才出境的那些（MCP 独有的边界）。
-          // **这里是四个，不是"只有 draft_reply"**：逐个读 handler 才发现那四个工具里
-          // 写的是同一句 `if (ctx.requiresConfirm && args.confirm !== true)`（1010/1041/1094/1170）。
-          // 原先只列了 draft_reply，而测试是照着这个字段的值抄的，于是两处一起错、谁都没红。
-          // 现在测试改成**从源码里数**（见 test/assistant-tools.test.ts），改一处不同步就会红。
-          requiresConfirm: ['search_chats', 'who_owes_reply', 'draft_reply', 'search_semantic'],
+          callsCloudModels: ['who_owes_reply', 'search_chats', 'search_semantic', 'draft_reply', 'search_knowledge'],
+          // 机器调用**默认只给预览/不发**、必须显式 confirm 才出境的那些（MCP 独有的边界）。
+          // **这里是五个**：前四个在任何调用里都不出境；search_knowledge 只在「本地概念页未命中
+          // 且配置了 dashscopeApiKey」的语义兜底那一步上闸（本地命中或未配置密钥时不涉及出境）。
+          // 原先只列了 draft_reply；现在测试**从源码里数**（见 test/assistant-tools.test.ts），
+          // 改一处不同步就会红。
+          requiresConfirm: ['search_chats', 'who_owes_reply', 'draft_reply', 'search_semantic', 'search_knowledge'],
         },
         mcpMessageLimit: { default: 100, max: 1000 },
       },

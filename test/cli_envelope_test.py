@@ -66,7 +66,7 @@ class EnvelopeTest(unittest.TestCase):
 def adopters() -> list[str]:
     """哪些脚本已经改用共享信封（只许变多）。"""
     out = []
-    for path in sorted((ROOT / 'scripts').glob('*.py')):
+    for path in sorted(p for p in (ROOT / 'scripts').rglob('*.py') if '__pycache__' not in p.parts):
         if path.name == '_cli.py':
             continue
         src = path.read_text(encoding='utf-8', errors='replace')
@@ -134,7 +134,7 @@ class RemainingEnvelopeTest(unittest.TestCase):
 
     def count(self):
         total = 0
-        for path in pathlib.Path(ROOT / 'scripts').glob('*.py'):
+        for path in (p for p in pathlib.Path(ROOT / 'scripts').rglob('*.py') if '__pycache__' not in p.parts):
             src = path.read_text(encoding='utf-8', errors='replace')
             total += len(re.findall(r'print\(json\.dumps\(', src))
         return total
@@ -161,7 +161,7 @@ class FailureEnvelopeCodeTest(unittest.TestCase):
 
     def test_every_failure_literal_has_code(self):
         missing = []
-        for path in pathlib.Path(ROOT / 'scripts').glob('*.py'):
+        for path in (p for p in pathlib.Path(ROOT / 'scripts').rglob('*.py') if '__pycache__' not in p.parts):
             src = path.read_text(encoding='utf-8', errors='replace')
             for m in re.finditer(r"\{\s*['\"]success['\"]\s*:\s*False", src):
                 i = src.rfind('{', 0, m.end())

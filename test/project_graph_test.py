@@ -77,6 +77,18 @@ class CollectTest(unittest.TestCase):
             # 自环不计
             self.assertFalse(any(a == b for a, b in edges))
 
+    def test_domain_subpackage_impl_takes_over_the_shim(self):
+        """WP4（D-285）：scripts/<domain>/ 的实现接管同名顶层模块；薄转发壳不进依赖图。"""
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            _put(root, 'scripts/daily/biz_daily.py', "from _utils import x\n")
+            _put(root, 'scripts/biz_daily.py', "# 薄转发壳（不参与依赖图）\n")
+            _put(root, 'scripts/other.py', "import biz_daily\n")
+            nodes, edges = pg.collect(str(root))
+            self.assertIn('scripts/daily/biz_daily.py', nodes)
+            self.assertNotIn('scripts/biz_daily.py', nodes, '薄转发壳不该作为独立节点')
+            self.assertIn(('scripts/other.py', 'scripts/daily/biz_daily.py'), edges)
+
     def test_stats_indegree(self):
         with tempfile.TemporaryDirectory() as d:
             root = pathlib.Path(d)

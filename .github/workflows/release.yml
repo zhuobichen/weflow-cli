@@ -35,7 +35,7 @@ jobs:
           registry-url: 'https://registry.npmjs.org'
       - uses: actions/setup-python@v7
         with:
-          python-version: '3.11'
+          python-version: '3.12'
       - name: Install dependencies
         run: |
           npm ci
@@ -67,6 +67,10 @@ jobs:
           const want = process.argv[1];
           const got = { pkg: p.version, lock: l.version, lockRoot: l.packages && l.packages[''] && l.packages[''].version,
                         server: s.version, serverPkg: s.packages && s.packages[0] && s.packages[0].version,
+                        // WF27-28：主包 optionalDependencies 的平台版本与 lock root 的同一字段也要同版本，
+                        // 否则发布会装上不匹配的 WCDB 平台包（不能只信平台包 package.json 自己）。
+                        mainOpt: p.optionalDependencies && p.optionalDependencies['weflow-cli-wcdb-win32-x64'],
+                        lockRootOpt: l.packages && l.packages[''] && l.packages[''].optionalDependencies && l.packages[''].optionalDependencies['weflow-cli-wcdb-win32-x64'],
                         wcdb: w.version };
           if (Object.values(got).some(v => v !== want)) {
             console.error('version mismatch (want ' + want + ')', got);

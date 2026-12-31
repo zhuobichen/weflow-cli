@@ -18,4 +18,13 @@ if (args.length === 1 && (args[0] === '-V' || args[0] === '--version') && envFor
   process.stdout.write(version + '\n')
   process.exit(0)
 }
+// 编译缓存（WP4 收尾 / D-284）：把 CLI 自身模块的 V8 字节码缓存到系统临时目录，抵消 WP4
+// 拆分后多出的 31 个 ESM 模块的解析开销（同机实测 --help 136→124ms，与拆分前 125ms 持平）。
+// 尽力而为：只读/受限临时目录、旧版 Node、或 NODE_COMPILE_CACHE 指向不可写路径都静默忽略，
+// 不影响启动、输出与退出码；`NODE_DISABLE_COMPILE_CACHE=1` 是 Node 原生的关闭开关。
+// 只对完整入口启用：`--version` 快路径不碰磁盘。
+try {
+  const { enableCompileCache } = require('node:module')
+  if (typeof enableCompileCache === 'function') enableCompileCache()
+} catch {}
 require('./dist/bin/weflow-cli.js')

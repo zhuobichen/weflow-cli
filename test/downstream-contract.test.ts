@@ -41,7 +41,8 @@ test('CONTRACTS 的每个 schema 都在 DOWNSTREAM.md 里出现过', () => {
 
 test('DOWNSTREAM.md 的要求与 REQUIRES 一致', () => {
   assert.ok(DOC.includes(REQUIRES.node), `文档没写 Node 要求 ${REQUIRES.node}`)
-  assert.ok(DOC.includes('3.10'), '文档没写 Python 要求（>=3.10）')
+  assert.ok(DOC.includes('>= 3.11'), '文档没写 Python 要求（>= 3.11）')
+  assert.ok(REQUIRES.python.startsWith('>=3.11'), `REQUIRES.python 最低版本应为 >=3.11，实际：${REQUIRES.python}`)
   assert.ok(DOC.includes(REQUIRES.wechat.windowsVerified), '文档没写验证过的微信版本')
 })
 

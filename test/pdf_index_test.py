@@ -16,7 +16,9 @@ sys.path.insert(0, str(SCRIPTS))
 
 
 def load(name):
-    spec = importlib.util.spec_from_file_location(name, SCRIPTS / f'{name}.py')
+    path = next((SCRIPTS / d / f'{name}.py' for d in ('db', 'export', 'daily', 'wiki', 'search', 'eval')
+                 if (SCRIPTS / d / f'{name}.py').is_file()), SCRIPTS / f'{name}.py')
+    spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

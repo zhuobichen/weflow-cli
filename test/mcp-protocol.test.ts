@@ -10,8 +10,8 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { Client } from "@modelcontextprotocol/client";
 import { MCP_TOOL_DEFS } from '../src/services/assistantTools.js'
 import { annotationsForTool, annotatedToolNames } from '../mcp-server/toolAnnotations.js'
 import { MCP_SERVER_INSTRUCTIONS } from '../mcp-server/instructions.js'

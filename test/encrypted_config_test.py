@@ -62,7 +62,7 @@ def offending_lines(path: Path):
 class EncryptedConfigReadTests(unittest.TestCase):
     def test_no_script_reads_an_encrypted_key_without_decrypting(self):
         offenders = []
-        for path in sorted(SCRIPTS.glob('*.py')):
+        for path in sorted(p for p in SCRIPTS.rglob('*.py') if '__pycache__' not in p.parts):
             if path.name in SANCTIONED:
                 continue
             for number, line in offending_lines(path):

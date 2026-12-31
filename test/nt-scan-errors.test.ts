@@ -30,7 +30,7 @@ function stdout(text: string): NtExecRunner {
 test('9009 要说清是 Python 缺失/不可用，而不是把退出码原样丢给用户', async () => {
   const r = await NtCore.scan(undefined, throwing(9009))
   assert.equal(r.success, false)
-  assert.match(r.error || '', /Python 3\.10\+/)
+  assert.match(r.error || '', /Python 3\.11\+/)
   assert.match(r.error || '', /sqlcipher3/)
   assert.match(r.error || '', /9009/)
   assert.match(r.error || '', /商店/, '要点出 Windows 上最常见的那个原因')

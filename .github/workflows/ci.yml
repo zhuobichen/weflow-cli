@@ -20,7 +20,7 @@ jobs:
           node-version: '22.13'
       - uses: actions/setup-python@v7
         with:
-          python-version: '3.11'
+          python-version: '3.12'
       # 依赖与 `weflow-cli setup` 共用同一份平台锁文件（WP2）：Linux 用
       # sqlcipher3-binary 预编译轮（端到端验收要建合成加密库，`check --json` 也要
       # zstandard / pillow），不再各 job 手写包名。锁文件装不上就是锁文件/网络出了问题，
@@ -56,6 +56,64 @@ jobs:
           grep -E '^ℹ skipped [1-9]|^# skip ' /tmp/weflow-test.log | head -20 | while IFS= read -r line; do
             echo "::warning::有测试没跑：$line"
           done || true
+  # Node 24 基线（2027-01，WF27-02）：Node 22 维护到 2027-04-30，24 是下一个 LTS 推荐候选。
+  # 与 node job（22.13）同提交、同锁文件、同全量 npm test，只换运行时；任何一边红都说明
+  # "只在旧版能过"或"新版有回归"。2026-12-31 本机 Windows 11 + Node v24.24.0 全量 1878 项：
+  # 1866 pass / 1 fail（daemon-ipc 既有 Windows 临时目录 EPERM）/ 11 skipped。
+  node24:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet -r requirements-lock-linux.txt
+      - run: npm ci
+      - run: npm run build
+      - name: npm test（Node 24 基线）
+        run: |
+          set -o pipefail
+          npm test 2>&1 | tee /tmp/weflow-test-node24.log || {
+            echo "::error::Node 24 基线 npm test 失败——失败用例名如下"
+            grep -E '^not ok [0-9]+ - |^# fail |^ℹ fail ' /tmp/weflow-test-node24.log | head -40 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+            exit 1
+          }
+
+  # Node 26 前瞻（2027-01，WF27-02）：非阻塞（continue-on-error），只跑与启动/警告/MCP/产物
+  # 强相关的 8 个文件（= 2027 执行包 evidence/runtime-test.csv 的同一组）。2026-12-31 在
+  # Node v26.15.1（tsx 4.23.18）实测 8 文件 76/76 通过、stderr 无 DEP0205 / SQLite 警告。
+  # 通过后再考虑升为阻塞 job 或提高推荐版本；失败只作前瞻信号，不拦主线。
+  node26-preview:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet -r requirements-lock-linux.txt
+      - run: npm ci
+      - run: npm run build
+      - name: Node 26 前瞻子集（8 文件，非阻塞）
+        run: >-
+          node --import tsx --test --test-concurrency=2
+          test/mcp-protocol.test.ts
+          test/mcp-tool-naming.test.ts
+          test/help-startup.test.ts
+          test/output-fav-failure.test.ts
+          test/read-coverage-cli.test.ts
+          test/assistant-eval.test.ts
+          test/assistant-eval-egress.test.ts
+          test/agent-cli-probe-scoring.test.ts
+
 
   # Windows 是主战场（微信 4.x 读取、密钥捕获、npm 全局安装都在 Windows 上），但以前 CI
   # 只有 ubuntu + macos：盘符/反斜杠、`npm.cmd` 子进程、`py.exe` 启动器、文件原子替换、
@@ -64,7 +122,8 @@ jobs:
   # 这里跑**核心子集**（非全量，全量在 node/python job）：路径处理、CLI --json 与错误面、
   # 本地 HTTP/MCP/面板、子进程超时/退出码、文件原子替换、打包内容、setup 计划，
   # 以及不依赖真实微信进程的 Python 逻辑/合成夹具测试。子集 2026-12-31 在本机 Windows 11 +
-  # Python 3.11 用同一命令实测通过；依赖来自与 `setup` 共用的 `requirements-lock-win.txt`。
+  # Python 3.11 用同一命令实测通过；2027-09（WF27-22）起主用 Python 3.12（Windows 锁文件
+  # 全量已验证），3.11 旧环境与 3.13 预览另见下方 job；依赖来自 `requirements-lock-win.txt`。
   windows:
     runs-on: windows-latest
     defaults:
@@ -77,7 +136,7 @@ jobs:
           node-version: '22.13'
       - uses: actions/setup-python@v7
         with:
-          python-version: '3.11'
+          python-version: '3.12'
       # Windows 锁文件用 sqlcipher3-wheels（Windows 没有 sqlcipher3-binary 的轮子）。
       - run: python -m pip install --quiet -r requirements-lock-win.txt pytest
       - run: npm ci
@@ -118,13 +177,16 @@ jobs:
           test/script_stdout_encoding_test.py
           test/export_markdown_test.py
 
+  # Python 3.12 为主（2027-09，WF27-22）：3.12 是推荐与 CI 主用版本（3.11 计划 2027-10 结束
+  # 维护，作为旧环境保留 python311-legacy；3.13 由 python313-preview 前瞻）。本 job 跑全量
+  # unittest 并把失败/跳过发成 annotation；下一 job 是 python311-legacy。
   python:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: '3.11'
+          python-version: '3.12'
       # `check_readme_commands_test.py` 会跑 `node cli.cjs --help`，需要构建好的 dist/
       # （cli.cjs 要 require('./dist/bin/weflow-cli.js')）。这个 job 以前没装 Node 依赖也没 build，
       # 所以它在任何提交上都红；和 Release workflow 一样在 Python 测试前先 `npm ci && npm run build`。
@@ -155,6 +217,45 @@ jobs:
           grep -E "skipped '" /tmp/weflow-pytest.log | head -20 | while IFS= read -r line; do
             echo "::warning::有测试没跑（跳过）：$line"
           done || true
+  # Python 3.11 旧环境（2027-09，WF27-22）：3.11 上游维护到 2027-10；退出前保留一条
+  # 全量 job 作兼容回归。退出步骤见 docs/ops/2027-22-python-support-review.md：
+  # 2027-10-31 后删掉本 job，并把安装脚本 / REQUIRES / MIN_PYTHON 的最低版本抬到 3.12。
+  python311-legacy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22.13'
+      - run: python -m pip install --quiet -r requirements-lock-linux.txt pytest
+      - run: npm ci
+      - run: npm run build
+      - name: python tests（3.11 旧环境）
+        run: python -m unittest discover -s test -p '*_test.py'
+
+  # Python 3.13 预览（2027-09，WF27-22）：已在本机 Windows 11（干净 venv，原生依赖 +
+  # 全量 pytest 2186 passed / 11 skipped / 0 failed）与 Ubuntu 24.04 临时主机（2162 passed /
+  # 11 skipped / 0 failed）实测，证据 docs/ops/2027-22-python-support-review.md。
+  # GitHub 托管 runner 的首次运行待 push 后验证，故先非阻塞；通过后再决定是否升为阻塞基线。
+  python313-preview:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22.13'
+      - run: python -m pip install --quiet -r requirements-lock-linux.txt pytest
+      - run: npm ci
+      - run: npm run build
+      - name: python tests（3.13 预览，非阻塞）
+        run: python -m unittest discover -s test -p '*_test.py'
 
   # 发布前的一致性校验: 版本号、锁文件、npm 包内容
   release-consistency:
@@ -193,7 +294,7 @@ jobs:
           node-version: '22.13'
       - uses: actions/setup-python@v7
         with:
-          python-version: '3.11'
+          python-version: '3.12'
       # zstandard 是解析订阅号消息体的硬依赖：缺它时 biz_daily 会把
       # "解析失败"当成"今天没有文章"（2026-11-01 在 CI 上实测踩到）。
       # 与 setup / 其他 job 共用 Linux 平台锁文件（WP2）。
@@ -329,7 +430,7 @@ jobs:
           node-version: '22.13'
       - uses: actions/setup-python@v7
         with:
-          python-version: '3.11'
+          python-version: '3.12'
       # macOS 有独立锁文件（sqlcipher3==0.6.5 + cryptography==41.0.7，旧 Python 兼容）。
       # 这个 job 只验不依赖微信数据库的路径；macos-latest 是 arm64，若某个轮子缺失
       # 仍不让 job 因环境依赖挂掉（真机行为需 Mac 用户验证，见 docs/MACOS.md）。

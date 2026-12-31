@@ -1,5 +1,6 @@
 import { join, basename, dirname } from 'path'
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync, unlinkSync } from 'fs'
+import { writeFileAtomic, replaceFileAtomic } from '../utils/atomicWrite.js'
 import { createHash } from 'crypto'
 import { toCsv } from '../utils/csv.js'
 import { execFile } from 'child_process'
@@ -295,7 +296,8 @@ export class ExportService {
           requestedLimit: limit,
         })
         : withMedia
-      writeFileSync(filePath, JSON.stringify(payload, null, 2), 'utf8')
+      // WF27-16：先写 `.tmp` 再换入目标——写失败/目标被占用时不碰上一次成功的导出文件。
+      writeFileAtomic(filePath, JSON.stringify(payload, null, 2), { fallbackOnBusy: false })
       return { success: true, path: filePath, count: messages.length, meta }
     } catch {
       return { success: false, error: 'JSON 导出失败' }
@@ -388,9 +390,11 @@ export class ExportService {
           retryMediaUpdated = filled.updated
         }
       }
-      const tmpPath = filePath + '.tmp'
-      writeFileSync(tmpPath, text, 'utf8')
-      renameSync(tmpPath, filePath)
+      // 供检查点写入失败时回滚主文件：失败的一次导出不应把上一次"主文件+检查点"成功组合
+      // 留在半更新状态（主文件已变、检查点还是旧 sha，续传只会报校验失败）。
+      const previousText: string | null = exists ? readFileSync(filePath, 'utf8') : null
+      // 旧文件在写失败时原样保留（检查点与主文件都走原子换入）。
+      writeFileAtomic(filePath, text, { fallbackOnBusy: false })
 
       const digest = sha256File(filePath)
       let total = 0
@@ -411,10 +415,18 @@ export class ExportService {
           ...(opts.to !== undefined ? { to: opts.to } : {}),
           lastCreateTime, boundary, count: total, fileSha256: digest,
         }
-        mkdirSync(join(dir, '.checkpoints'), { recursive: true })
-        const ctmp = checkpointPath + '.tmp'
-        writeFileSync(ctmp, JSON.stringify(next, null, 2), 'utf8')
-        renameSync(ctmp, checkpointPath)
+        try {
+          mkdirSync(join(dir, '.checkpoints'), { recursive: true })
+          writeFileAtomic(checkpointPath, JSON.stringify(next, null, 2), { fallbackOnBusy: false })
+        } catch (checkpointError) {
+          // 主文件回滚到本次写入前的状态（原本不存在则删除），让"失败不覆盖上次成功文件"覆盖
+          // 主文件+检查点这一对产物；回滚失败也不掩盖原始错误。
+          try {
+            if (previousText !== null) writeFileAtomic(filePath, previousText, { fallbackOnBusy: false })
+            else unlinkSync(filePath)
+          } catch { /* 回滚尽力而为；抛出原始检查点错误 */ }
+          throw checkpointError
+        }
       }
       return {
         success: true, path: filePath, count: appended, meta,
@@ -450,7 +462,7 @@ export class ExportService {
 
       const dir = this.ensureOutputDir(outputDir)
       const filePath = join(dir, `${talker}_messages.txt`)
-      writeFileSync(filePath, lines.join('\n'), 'utf8')
+      writeFileAtomic(filePath, lines.join('\n'), { fallbackOnBusy: false })
       return { success: true, path: filePath, count: messages.length, meta }
     } catch {
       return { success: false, error: '文本导出失败' }
@@ -490,7 +502,7 @@ export class ExportService {
       const dir = this.ensureOutputDir(outputDir)
       const filePath = join(dir, `${talker}_messages.csv`)
       // BOM / 引号 / CRLF 的规则在 utils/csv（联系人导出共用同一份，别在第二处再写一遍）
-      writeFileSync(filePath, toCsv(['time', 'sender', 'type', 'content'], rows), 'utf8')
+      writeFileAtomic(filePath, toCsv(['time', 'sender', 'type', 'content'], rows), { fallbackOnBusy: false })
       return { success: true, path: filePath, count: messages.length, meta }
     } catch {
       return { success: false, error: 'CSV 导出失败' }
@@ -670,19 +682,24 @@ export class ExportService {
   }
 
   private async exportHtmlBasic(talker: string, outputDir: string, limit = 0, from?: number, to?: number): Promise<ExportResult> {
-    const read = await readForExport(talker, limit, from, to)
-    const meta = exportReadMeta(read, limit)
-    if (read.failure) return { success: false, code: 'READ_FAILED', error: 'HTML 导出失败', meta }
-    const messages = read.messages
-    if (messages.length === 0) {
-      return emptyCoverageFailure(meta, '未找到消息', read.shards !== undefined)
-    }
+    try {
+      const read = await readForExport(talker, limit, from, to)
+      const meta = exportReadMeta(read, limit)
+      if (read.failure) return { success: false, code: 'READ_FAILED', error: 'HTML 导出失败', meta }
+      const messages = read.messages
+      if (messages.length === 0) {
+        return emptyCoverageFailure(meta, '未找到消息', read.shards !== undefined)
+      }
 
-    const html = this.buildHtml(talker, messages)
-    const dir = this.ensureOutputDir(outputDir)
-    const filePath = join(dir, `${talker}_messages.html`)
-    writeFileSync(filePath, html, 'utf8')
-    return { success: true, path: filePath, count: messages.length, meta }
+      const html = this.buildHtml(talker, messages)
+      const dir = this.ensureOutputDir(outputDir)
+      const filePath = join(dir, `${talker}_messages.html`)
+      // 写失败返回失败（旧 HTML 原样保留），不把 EISDIR 之类的底层异常抛成未处理错误。
+      writeFileAtomic(filePath, html, { fallbackOnBusy: false })
+      return { success: true, path: filePath, count: messages.length, meta }
+    } catch {
+      return { success: false, error: 'HTML 导出失败' }
+    }
   }
 
   async exportExcel(talker: string, outputDir: string, limit = 0, from?: number, to?: number): Promise<ExportResult> {
@@ -728,7 +745,16 @@ export class ExportService {
 
       const dir = this.ensureOutputDir(outputDir)
       const filePath = join(dir, `${talker}_messages.xlsx`)
-      await workbook.xlsx.writeFile(filePath)
+      // exceljs 只能写文件路径：先写 `.tmp`，确认写完整后再原子换入；失败时清掉临时文件、
+      // 上一次成功的 xlsx 原样保留（WF27-16）。
+      const tmpPath = `${filePath}.tmp`
+      try {
+        await workbook.xlsx.writeFile(tmpPath)
+        replaceFileAtomic(tmpPath, filePath)
+      } catch (error) {
+        try { unlinkSync(tmpPath) } catch { /* 临时文件可能根本没创建 */ }
+        throw error
+      }
       return { success: true, path: filePath, count: messages.length, meta }
     } catch (e: any) {
       // Keep the reason: a bare label turned a one-line library error into an

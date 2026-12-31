@@ -18,6 +18,9 @@ test('局部反馈覆盖两种语言、交叉依赖与去重', () => {
   assert.ok(select('resources/panel/renderer.js').node.includes('panel-cli.test.ts'))
   assert.ok(select('resources/panel/renderer.js').node.includes('assistant-harness-entry-consistency.test.ts'))
   assert.ok(p.python.includes('daily_reader_cover_test.py'))
+  // WP4（D-285）：实现迁入 scripts/daily/ 后，改实现文件仍命中同一组测试
+  assert.ok(select('scripts/daily/generate_html.py').python.includes('daily_reader_cover_test.py'))
+  assert.ok(select('scripts/daily/biz_daily.py').python.includes('biz_daily_multi_item_test.py'))
   assert.ok(p.python.includes('daily_reader_security_test.py'))
   const http = plan([], { focus: ['http'] })
   assert.ok(http.node.includes('local-http.test.ts'))

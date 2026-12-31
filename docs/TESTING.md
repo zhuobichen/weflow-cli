@@ -32,7 +32,7 @@
 - Windows 默认 `python`，其他系统默认 `python3`。可用 `PYTHON` 指定解释器可执行文件，建议先激活虚拟环境，让既有用例启动的子进程也能从 PATH 找到它。执行器向子进程传临时 HOME / USERPROFILE 并去掉 WEFLOW_ 前缀和 _API_KEY 后缀的变量。仍需遵守下方的环境纪律。
 - 汇报区分局部、完整、未运行、失败和跳过。UI 用例检查 DOM 交互和资源契约，视觉效果还要看真实窗口。
 
-CI（`.github/workflows/ci.yml`）在两类环境上跑：ubuntu 的 `node`/`python` 全量、`release-consistency`、`linux-write-path`，以及 `macos` 与 `windows` 的平台 job。`windows` 跑核心子集（Windows 路径/子进程/`--json` 错误面/文件原子替换/打包内容/setup 计划 + 不依赖真实微信进程的 Python 逻辑与合成夹具），全量仍在 ubuntu；子集清单以 workflow 为准。所有 job 的 Python 依赖都从 `requirements-lock-{linux,macos,win}.txt` 安装，与 `weflow-cli setup` 共用同一份锁文件（WP2）。
+CI（`.github/workflows/ci.yml`）在两类环境上跑：ubuntu 的 `node`（22.13 全量 `npm test`）、`node24`（Node 24 基线，同全量）、`node26-preview`（Node 26 前瞻：8 个启动/警告/MCP/产物文件的非阻塞子集，`continue-on-error`）、`python`（Python 3.12 主用，全量）、`python311-legacy`（3.11 旧环境全量，退出前保留）、`python313-preview`（3.13 非阻塞预览，全量）、`release-consistency`、`linux-write-path`，以及 `macos` 与 `windows` 的平台 job（其余带 Python 的 job 主用 3.12）。2027-01 基线（WF27-02）：Node 24 是阻塞基线，Node 26 是非阻塞前瞻；2027-09（WF27-22）：Python 3.12 为主用、3.13 先以预览验证，实测记录见 [ops/2027-01-baseline.md](./ops/2027-01-baseline.md) 与 [ops/2027-22-python-support-review.md](./ops/2027-22-python-support-review.md)。`windows` 跑核心子集（Windows 路径/子进程/`--json` 错误面/文件原子替换/打包内容/setup 计划 + 不依赖真实微信进程的 Python 逻辑与合成夹具），全量仍在 ubuntu；子集清单以 workflow 为准。所有 job 的 Python 依赖都从 `requirements-lock-{linux,macos,win}.txt` 安装，与 `weflow-cli setup` 共用同一份锁文件（WP2）。
 
 ## 一条硬规则
 

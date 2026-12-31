@@ -9,6 +9,7 @@
 import { runPythonJson } from './pythonBridge.js'
 import { privacyGate } from './assistantPrivacy.js'
 import { boundedToolInteger } from './assistantToolArgs.js'
+import type { TopicStructuredOutput } from './mcpStructuredOutputs.js'
 
 interface TopicRow {
   id?: string
@@ -100,29 +101,93 @@ export async function scanTopicsTool(args: Record<string, any>): Promise<string>
   }).join('\n')
 }
 
-export async function readTopicTool(args: Record<string, any>): Promise<string> {
+/** 结构化结果（WF27-13）：与文本共用同一次 topic_space.py 读取，不额外起子进程。 */
+export async function readTopicToolResult(args: Record<string, any>): Promise<{ text: string; structured: TopicStructuredOutput }> {
   const limit = boundedToolInteger(args.limit, 30, 100, 'limit')
-  const name = String(args.topic || '').trim()
-  if (!name) return '(缺少 topic 参数)'
-  const r = await runPythonJson<TopicShowPayload>('topic_space.py', ['--json', 'show', name], { timeoutMs: 60_000 })
-  if (!r.ok || !r.data?.success) return failText('读取专题失败', r)
-  const t: TopicDetail = r.data.topic || {}
   const newOnly = args.new_only === true || args.new_only === 'true'
+  const base = {
+    schema: 'weflow-topic/v1' as const,
+    status: 'error' as const,
+    error: '',
+    topic: { id: '', name: '', topicStatus: '', lastScanAt: '' },
+    total: 0,
+    newCount: 0,
+    returned: 0,
+    limit,
+    newOnly,
+    sources: [] as TopicStructuredOutput['sources'],
+    items: [] as TopicStructuredOutput['items'],
+  }
+  const name = String(args.topic || '').trim()
+  if (!name) return { text: '(缺少 topic 参数)', structured: { ...base, error: '缺少 topic 参数' } }
+  const r = await runPythonJson<TopicShowPayload>('topic_space.py', ['--json', 'show', name], { timeoutMs: 60_000 })
+  if (!r.ok || !r.data?.success) {
+    // 非零退出时 runPythonJson 只带 error 文本（不带 code）：topic_space.py 的
+    // `fail('找不到专题「…」', 'TOPIC_NOT_FOUND')` → `找不到专题…`，按这个前缀判 not_found
+    const notFound = /^找不到专题/.test(String(r.error || ''))
+    return {
+      text: failText('读取专题失败', r),
+      structured: { ...base, status: notFound ? 'not_found' : 'error', error: notFound ? '找不到专题' : '读取专题失败' },
+    }
+  }
+  const t: TopicDetail = r.data.topic || {}
   const all = Array.isArray(t.items) ? t.items : []
-  const items = (newOnly ? all.filter(it => it.read === false) : all).slice(0, limit)
+  const filtered = newOnly ? all.filter(it => it.read === false) : all
+  const shown = filtered.slice(0, limit)
+  const countBySource = new Map<string, number>()
+  for (const it of filtered) {
+    const source = String(it.source || '')
+    countBySource.set(source, (countBySource.get(source) || 0) + 1)
+  }
+  const sources = [...countBySource.entries()]
+    .map(([source, count]) => ({ source, count }))
+    .sort((a, b) => b.count - a.count || a.source.localeCompare(b.source))
+  const structured: TopicStructuredOutput = {
+    schema: 'weflow-topic/v1',
+    status: shown.length ? 'ok' : 'empty',
+    error: '',
+    topic: {
+      id: String(t.id || ''),
+      name: String(t.name || ''),
+      topicStatus: String(t.status || ''),
+      lastScanAt: String(t.lastScanAt || ''),
+    },
+    total: Number.isFinite(Number(t.total)) ? Number(t.total) : all.length,
+    newCount: Number.isFinite(Number(t.newCount)) ? Number(t.newCount) : all.filter(it => !it.read).length,
+    returned: shown.length,
+    limit,
+    newOnly,
+    sources,
+    items: shown.map(it => ({
+      source: String(it.source || ''),
+      when: Number.isFinite(Number(it.when)) ? Number(it.when) : 0,
+      title: String(it.title || '').slice(0, 60),
+      text: String(it.text || '').replace(/\s+/g, ' ').slice(0, 180),
+      why: String(it.why || ''),
+      read: it.read === true,
+    })),
+  }
+  // 文本版逐字保持原样（旧客户端/助手提示词都不受影响）
   const head = `专题「${t.name}」（${t.id}）[${t.status}] · 共 ${t.total} 条，未读 ${t.newCount} 条`
     + ` · 上次扫描 ${t.lastScanAt || '从未'}`
-  if (!items.length) {
-    return `${head}\n${newOnly
-      ? '（没有未读——自上次查看以来没有新增；可以 topic_scan 看看有没有新内容进来）'
-      : '（这个专题还没有内容；先 topic_scan）'}`
+  if (!shown.length) {
+    return {
+      text: `${head}\n${newOnly
+        ? '（没有未读——自上次查看以来没有新增；可以 topic_scan 看看有没有新内容进来）'
+        : '（这个专题还没有内容；先 topic_scan）'}`,
+      structured,
+    }
   }
-  const lines = items.map((it, i) => {
+  const lines = shown.map((it, i) => {
     const when = it.when ? new Date(it.when * 1000).toISOString().slice(0, 16).replace('T', ' ') : '?'
     const text = String(it.text || '').replace(/\s+/g, ' ').slice(0, 180)
     return `${i + 1}. [${it.source}] ${when} ${String(it.title || '').slice(0, 60)}`
       + (text ? `\n   ${text}` : '')
       + (it.why ? `\n   为什么关联：${it.why}` : '')
   })
-  return [head, ...lines].join('\n')
+  return { text: [head, ...lines].join('\n'), structured }
+}
+
+export async function readTopicTool(args: Record<string, any>): Promise<string> {
+  return (await readTopicToolResult(args)).text
 }

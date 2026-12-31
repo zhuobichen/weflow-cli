@@ -141,7 +141,7 @@ class ScannerControlsTest(unittest.TestCase):
     def test_scanner_actually_sees_prints_in_the_repo(self):
         # 反"空扫"：一条都没找到说明扫描器坏了，不能当"全绿"
         seen = 0
-        for path in glob.glob(os.path.join(SCRIPTS, '*.py')):
+        for path in (p for p in glob.glob(os.path.join(SCRIPTS, '**', '*.py'), recursive=True) if '__pycache__' not in p):
             seen += len(stdout_literals(io.open(path, encoding='utf-8').read()))
         self.assertGreater(seen, 20, '扫到的 print 字面量太少，扫描器可能失灵')
 
@@ -149,7 +149,7 @@ class ScannerControlsTest(unittest.TestCase):
 class ScriptsStdoutEncodingTest(unittest.TestCase):
     def test_no_script_prints_a_non_gbk_char_without_reconfigure(self):
         bad = []
-        for path in sorted(glob.glob(os.path.join(SCRIPTS, '*.py'))):
+        for path in sorted(p for p in glob.glob(os.path.join(SCRIPTS, '**', '*.py'), recursive=True) if '__pycache__' not in p):
             src = io.open(path, encoding='utf-8').read()
             for lineno, chars in violations(src):
                 bad.append('%s:%d 打出 %r（GBK 编不出来）' % (
@@ -178,7 +178,7 @@ class ScriptsFileEncodingTest(unittest.TestCase):
     def test_text_mode_io_declares_its_encoding(self):
         bad = []
         seen = 0
-        for path in sorted(glob.glob(os.path.join(SCRIPTS, '*.py'))):
+        for path in sorted(p for p in glob.glob(os.path.join(SCRIPTS, '**', '*.py'), recursive=True) if '__pycache__' not in p):
             src = io.open(path, encoding='utf-8').read()
             seen += len(_text_io_calls(src))
             for lineno, what in text_io_without_encoding(src):

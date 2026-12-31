@@ -361,3 +361,16 @@ test('skillRoots 的默认值是两个根，且环境变量优先', () => {
   process.env.WEFLOW_ASSISTANT_SKILL_DIRS = '/one,/two'
   assert.deepEqual(skillRoots(), ['/one', '/two'])
 })
+
+test('真实内置技能 skills/weflow-cli：triggers 与 version 读取回归（WF27-06）', () => {
+  // 2027-02 执行包 WF27-06：外部分发样本不得覆盖内置文件；内置加载器仍要读到 triggers 与 version。
+  // 这里直接扫仓库的 skills/ 根（不经过用户 HOME 与真实配置），钉住真实文件而不是合成夹具。
+  const scan = scanSkills([join(process.cwd(), 'skills')])
+  assert.deepEqual(scan.unreadable, [], `真实内置技能不应不可读：${JSON.stringify(scan.unreadable)}`)
+  const sk = scan.skills.find(s => s.id === 'weflow-cli')
+  assert.ok(sk, 'skills/ 下应扫到 weflow-cli')
+  assert.equal(sk!.version, '1.1.0', '内置 version 读取回归（外部分发样本放 metadata.version，不得覆盖内置顶层 version）')
+  assert.deepEqual(sk!.triggers, ['weflow-cli', '微信聊天记录', '公众号日报', '微信知识库', 'wechat export'],
+    '内置 triggers 读取回归')
+  assert.equal(sk!.name, 'weflow-cli')
+})

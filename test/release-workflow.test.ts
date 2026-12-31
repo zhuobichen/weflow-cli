@@ -15,7 +15,9 @@ test('install.sh：官方源、版本检查、setup/check、无下载/提权模�
   const text = read('scripts/install.sh')
   assert.match(text, /^#!\/usr\/bin\/env bash/)
   assert.match(text, /22\.13/)
-  assert.match(text, /\(3, 10\)|\(3,10\)/)
+  assert.match(text, /\(3, 11\)|\(3,11\)/)
+  assert.doesNotMatch(text, /\(3, 10\)|\(3,10\)/, '最低 Python 门槛已抬到 3.11（WF27-22）')
+  assert.match(text, /3\.12/)
   assert.match(text, /https:\/\/registry\.npmjs\.org/)
   assert.match(text, /npm install -g weflow-cli/)
   assert.match(text, /weflow-cli setup --json/)
@@ -38,7 +40,9 @@ test('install.ps1：官方源、版本检查、无下载/执行表达式模式',
   assert.match(text, /param\(\s*\[switch\]\$DryRun/)
   assert.match(text, /Get-Command node/)
   assert.match(text, /22\.13/)
-  assert.match(text, /\(3, 10\)/)
+  assert.match(text, /\(3, 11\)/)
+  assert.doesNotMatch(text, /\(3, 10\)/, '最低 Python 门槛已抬到 3.11（WF27-22）')
+  assert.match(text, /3\.12/)
   assert.match(text, /https:\/\/registry\.npmjs\.org/)
   assert.match(text, /npm install -g weflow-cli/)
   assert.match(text, /weflow-cli setup --json/)
@@ -155,13 +159,68 @@ test('P2-3/P2-4 文档：风险矩阵、排障顺序、SKILL、提示词示例�
 test('CI 的 python job 在 Python 测试前构建 dist（check_readme_commands_test 需要 cli.cjs 可运行）', () => {
   const ci = read('.github/workflows/ci.yml').replace(/\r\n/g, '\n')
   const start = ci.indexOf('\n  python:\n')
-  const end = ci.indexOf('\n  release-consistency:', start)
+  const end = ci.indexOf('\n  python311-legacy:', start)
   assert.ok(start >= 0 && end > start, '没找到 ci.yml 的 python job 边界')
   const job = ci.slice(start, end)
   assert.match(job, /actions\/setup-node@v7/)
   assert.match(job, /npm ci/)
   assert.match(job, /npm run build/)
   assert.ok(job.indexOf('npm run build') < job.indexOf('python tests'), 'dist 必须在 python tests 之前构建')
+})
+
+test('CI 的 Node 24 基线、Node 26 前瞻与 Python 3.12 主用 / 3.11 旧环境 / 3.13 预览（WF27-02 / WF27-22）', () => {
+  const ci = read('.github/workflows/ci.yml').replace(/\r\n/g, '\n')
+  const job = (name: string, next: string) => {
+    const start = ci.indexOf(`\n  ${name}:\n`)
+    const end = ci.indexOf(`\n  ${next}:\n`, start + 1)
+    assert.ok(start >= 0 && end > start, `没找到 ci.yml 的 ${name} job 边界`)
+    return ci.slice(start, end)
+  }
+  // Node 24 基线：与 node（22.13）同提交、同全量 npm test，只换运行时；必须是阻塞 job。
+  const n24 = job('node24', 'node26-preview')
+  assert.match(n24, /runs-on: ubuntu-latest/)
+  assert.match(n24, /node-version: '24'/)
+  assert.match(n24, /npm ci/)
+  assert.match(n24, /npm run build/)
+  assert.match(n24, /npm test/, 'Node 24 基线应跑全量 npm test（不是子集）')
+  assert.doesNotMatch(n24, /continue-on-error:\s*true/, 'Node 24 基线必须是阻塞 job，不能是 continue-on-error 空壳')
+  assert.doesNotMatch(n24, /requirements-lock-win\.txt/, 'ubuntu 上的 Node 24 job 应装 Linux 锁文件')
+
+  // Node 26 前瞻：非阻塞，跑执行包 evidence/runtime-test.csv 的同一组 8 个文件。
+  const n26 = job('node26-preview', 'windows')
+  assert.match(n26, /node-version: '26'/)
+  assert.match(n26, /continue-on-error:\s*true/, 'Node 26 前瞻是非阻塞 job，失败只作信号')
+  for (const file of ['mcp-protocol', 'mcp-tool-naming', 'help-startup', 'output-fav-failure',
+    'read-coverage-cli', 'assistant-eval', 'assistant-eval-egress', 'agent-cli-probe-scoring']) {
+    assert.match(n26, new RegExp(`test/${file}\\.test\\.ts`), `Node 26 前瞻缺少 ${file}.test.ts`)
+  }
+
+  // Python 3.12 为主（WF27-22）：主 job 装 Linux 锁文件 + pytest 后跑全量 unittest discover。
+  const p312 = job('python', 'python311-legacy')
+  assert.match(p312, /python-version: '3\.12'/)
+  assert.match(p312, /pip install --quiet -r requirements-lock-linux\.txt/)
+  assert.match(p312, /npm run build/)
+  assert.match(p312, /python -m unittest discover -s test -p '\*_test\.py'/)
+
+  // 3.11 旧环境：退出前保留阻塞全量回归；3.13 预览：非阻塞（Linux 首次运行待 push 验证）。
+  const p311 = job('python311-legacy', 'python313-preview')
+  assert.match(p311, /python-version: '3\.11'/)
+  assert.doesNotMatch(p311, /continue-on-error:\s*true/, '3.11 旧环境仍是支持的兼容 job，不能是空壳')
+  assert.match(p311, /python -m unittest discover -s test -p '\*_test\.py'/)
+
+  const p313 = job('python313-preview', 'release-consistency')
+  assert.match(p313, /python-version: '3\.13'/)
+  assert.match(p313, /continue-on-error:\s*true/, '3.13 预览在 Linux 首次 CI 运行前是非阻塞 job')
+  assert.match(p313, /pip install --quiet -r requirements-lock-linux\.txt/)
+  assert.match(p313, /npm run build/)
+  assert.match(p313, /python -m unittest discover -s test -p '\*_test\.py'/)
+
+  // 其余带 Python 的 job 统一为 3.12（不再有 3.11 作为主用）。
+  for (const [name, next] of [['node', 'node24'], ['node24', 'node26-preview'], ['node26-preview', 'windows'],
+    ['windows', 'python'], ['linux-write-path', 'macos'], ['macos', '']] as const) {
+    const seg = next ? job(name, next) : ci.slice(ci.indexOf('\n  macos:\n'))
+    assert.match(seg, /python-version: '3\.12'/, `${name} job 的主用 Python 应为 3.12`)
+  }
 })
 
 test('CI / Release 依赖安装走平台锁文件；CI 有 windows job（WP2）', () => {
@@ -220,4 +279,24 @@ test('release.yml：平台包 WCDB 与主包同版本、同 token 门、可重�
   assert.match(seg, /refusing to publish without a definite 404/)
   assert.match(seg, /secrets\.NPM_TOKEN/)
   assert.equal(/npm_[A-Za-z0-9]{20,}/.test(seg), false, '不能硬编码 npm token')
+})
+
+test('发布演练守卫（WF27-28）：release.yml 版本一致性覆盖主包/锁/清单/平台包与平台 optionalDependency，RELEASING 写明演练与回滚', () => {
+  const release = read('.github/workflows/release.yml').replace(/\r\n/g, '\n')
+  const start = release.indexOf('Resolve tag/version and verify consistency')
+  const end = release.indexOf('README command surface', start)
+  assert.ok(start >= 0 && end > start, '没找到 release.yml 的版本一致性检查段')
+  const seg = release.slice(start, end)
+  for (const needle of [
+    'p.version', 'l.version', "l.packages[''].version", 's.version',
+    's.packages[0].version', 'p.optionalDependencies', 'lockRootOpt', 'w.version',
+  ]) {
+    assert.ok(seg.includes(needle), `版本一致性检查缺少 ${needle}`)
+  }
+  assert.match(seg, /Object\.values\(got\)\.some\(v => v !== want\)/, '任一版本位不等于 tag 版本必须失败')
+  const releasing = read('docs/RELEASING.md')
+  assert.match(releasing, /年度发布演练/, 'RELEASING 应记录年度发布演练')
+  assert.match(releasing, /isLatest/, 'MCP Registry 必须按 isLatest（或最大版本）取最新，不能取列表第一条')
+  assert.match(releasing, /weflow-cli-wcdb-win32-x64/, '回滚步骤应说明平台包残留清理')
+  assert.match(releasing, /Trusted Publishing|NPM_TOKEN/, '发布前门槛应写明发布身份（NPM_TOKEN / Trusted Publishing）')
 })

@@ -9,6 +9,11 @@
   <p><b>Preview without connecting WeChat</b>　<a href="#annual-report">Annual report</a>　·　<a href="./docs/images/daily-reader.png">Digest reader</a>　·　<a href="https://github.com/zhuobichen/weflow-cli/raw/refs/heads/master/docs/showcase/annual-report-sample.html">Interactive report · 6 themes</a><br><sub>Fictional data. Save the interactive report link as an .html file, then open it in your browser.</sub></p>
 </div>
 
+**Two independent entry points**
+
+- **Have WeChat and want to connect an agent**: `npm install -g weflow-cli` → `weflow-cli setup` → `weflow-cli check --json` → `weflow-cli mcp-config`; details under [Connect an agent](#connect-an-agent).
+- **No WeChat yet, just try the demo**: Python 3.11+ (3.12 recommended) and the source tree only — run `python examples/daily-reader.py` as described under "Try the reader without WeChat" (eight synthetic articles + demo digest).
+
 ## Connect an agent
 
 Agents with local shell access can use **CLI + JSON**. For MCP, inspect `weflow-cli mcp-config` and verify that the client launches `weflow-cli mcp`. The [skill](./skills/weflow-cli/SKILL.md) covers command selection and permissions.
@@ -35,7 +40,7 @@ Do not export files or change settings.
 
 ## Install and check
 
-Use a computer signed into your own WeChat account with **Node.js 22.13+ and Python 3.10+**. Review [tested platforms](./docs/COMPATIBILITY.md) for Windows, macOS and Linux.
+Use a computer signed into your own WeChat account with **Node.js 22.13+ (Node 24 recommended) and Python 3.11+ (3.12 recommended; 3.13 native dependencies tested on Windows)** (Python 3.10 reached end of upstream maintenance on 2026-10-01 and is no longer supported because the locked `numpy==2.3.5` requires Python >=3.11; Python 3.11 is a legacy environment and exits after upstream maintenance ends in October 2027). Review [tested platforms](./docs/COMPATIBILITY.md) for Windows, macOS and Linux.
 
 ```bash
 npm install -g weflow-cli
@@ -109,7 +114,7 @@ weflow-cli daily-server --date YYYY-MM-DD --open
 
 ![Article view at 1640px in three columns: table of contents and reading progress on the left, body with AI summary segments in the middle, source/time/original link/tags on the right.](./docs/images/daily-article.png)
 
-**Try the reader without WeChat**: the demo uses eight fictional articles and needs only Python 3.10+ and the source tree.
+**Try the reader without WeChat**: the demo uses eight fictional articles and needs only Python 3.11+ (3.12 recommended; 3.10 is no longer supported) and the source tree.
 
 ```bash
 git clone --depth 1 https://github.com/zhuobichen/weflow-cli.git
@@ -145,7 +150,7 @@ weflow-cli chat "上次聊到的方案" --line all --dry-run
 - `search` searches the article line by default and accepts `--line wiki|chat|all`; semantic search needs an index, and embedding and (by default) reranking may contact cloud services. `--phrase` is a local exact-phrase lookup; `--dry-run` only previews; `--yes` confirms execution.
 - `chat` and `vault rag` send selected context to a model; preview with `--dry-run` and confirm with `--yes`. `ask --profile offline` only covers implemented routes; it is not a product-wide offline guarantee.
 - Note and card builders — `chat-notes`, `article-notes`, `fav-notes`, `user-notes`, `pdf-notes` — never send messages for you, but they **do** send selected text or notes to a generation model (preview with `--dry-run`, confirm with `--yes`). `pdf-notes` separates local OCR from generation: `--ocr auto` may use the cloud when no local engine is available, `--ocr local` forces local, and `--ocr-only` recognizes text without calling the generation model; `article-notes --refresh-summaries` is a local step. `vault` can sync and search an Obsidian Vault: `vault sync` pushes to a remote, `vault tag` / `vault rag` call models, and `vault sync-weread` contacts WeRead; each previews with `--dry-run` and confirms with `--yes`.
-- The built-in assistant and MCP `search_knowledge` search local concept pages first; when nothing matches locally and `dashscopeApiKey` is configured, the query word is sent to dashscope as a semantic fallback (no `confirm` gate). Without a key it says semantic search was not run, rather than reporting "not found".
+- The built-in assistant and MCP `search_knowledge` search local concept pages first; when nothing matches locally and `dashscopeApiKey` is configured, the query word is sent to dashscope as a semantic fallback — **MCP calls require explicit `confirm:true`** (without it only local concept pages are searched and the reply says what would be sent); the in-process assistant path does not need it. Without a key it says semantic search was not run, rather than reporting "not found".
 - Evidence and evaluation rules: [ASK_EVIDENCE_MAP.md](./docs/ASK_EVIDENCE_MAP.md) and [prompt examples](./docs/prompts.md).
 
 ## Annual report
@@ -240,7 +245,7 @@ weflow-cli mcp-config
 
 Evaluate `assistant start` only when you need a resident service (WeChat message channel, local panel/endpoint); preview it with `--dry-run`; actually starting it requires explicit `--yes`. Opening the local window with `panel` also requires explicit `--yes`. `--yes` confirms the current action; it is not a switch that skips every confirmation.
 
-**MCP permissions and network boundaries**: of the 47 tools, the ones that write local files are `wechat.export_chat` and `wechat.topic_scan`. Those that send content to cloud models and require `confirm:true` are `who_owes_reply`, `search_chats`, `search_semantic` and `draft_reply` (without `confirm` they return a preview only). `search_knowledge` sends the query word to dashscope when nothing matches locally and `dashscopeApiKey` is configured; `fetch_article`, `search_public`, `read_favorite` and `get_weread` access the network. `readOnlyHint` is an MCP protocol hint, not a statement that a tool never uses the network. `wechat.get_topic` previews without consuming unread items; CLI `topic show --new` consumes them. `wechat.promises` and `wechat.leads` are hand-written MCP tools; the built-in assistant has no dedicated same-name tools, so use CLI `promises` or the implemented `ask` route for commitments.
+**MCP permissions and network boundaries**: of the 47 tools, the ones that write local files are `wechat.export_chat` and `wechat.topic_scan`. Those that send content to cloud models and require `confirm:true` are `who_owes_reply`, `search_chats`, `search_semantic`, `draft_reply` (without `confirm` they return a preview only) and `search_knowledge` when its semantic fallback would call dashscope (without `confirm` it searches local concept pages only). `search_knowledge` sends the query word to dashscope when nothing matches locally and `dashscopeApiKey` is configured (MCP requires `confirm:true`); `fetch_article`, `search_public`, `read_favorite` and `get_weread` access the network. `readOnlyHint` is an MCP protocol hint, not a statement that a tool never uses the network. `wechat.get_topic` previews without consuming unread items; CLI `topic show --new` consumes them. `wechat.promises` and `wechat.leads` are hand-written MCP tools; the built-in assistant has no dedicated same-name tools, so use CLI `promises` or the implemented `ask` route for commitments.
 
 [Agent guide](./docs/AGENT.md) · [SKILL.md](./skills/weflow-cli/SKILL.md) · [LLM index](./docs/llms.txt) · [Registry manifest](./server.json). The built-in assistant and MCP expose no send tools; `send` exists only as an explicit CLI command, and `draft` sends only with explicit `--pick N --send --yes`.
 
@@ -269,7 +274,7 @@ python -m pytest test/
 ## Privacy and security
 
 - Use your own account on a device you control, only for data you own or have explicit permission to access. Follow local law and platform terms. Third-party tools may carry account risks.
-- Local-first, with no built-in telemetry by default. **More than models can use the network**: fetching official-account articles and images, WeRead, public article search, embedding/reranking in `search` / `search-index`, model calls in `chat` / `vault rag` / `ask` (non-offline) / `report` / `review` / `awaiting` / `draft` / `decide` / `timeline --ai` / note generation, and the `search_knowledge` semantic fallback when `dashscopeApiKey` is configured may send requests, questions or related content off this machine. `daily --no-ai` may still use the network and write files; `ask --profile offline` covers implemented routes only; `--dry-run`, `--skip-ai` and `--no-ai` affect only their own command. Keep exported files private.
+- Local-first, with no built-in telemetry by default. **More than models can use the network**: fetching official-account articles and images, WeRead, public article search, embedding/reranking in `search` / `search-index`, model calls in `chat` / `vault rag` / `ask` (non-offline) / `report` / `review` / `awaiting` / `draft` / `decide` / `timeline --ai` / note generation, and the `search_knowledge` semantic fallback when `dashscopeApiKey` is configured (MCP requires `confirm:true`) may send requests, questions or related content off this machine. `daily --no-ai` may still use the network and write files; `ask --profile offline` covers implemented routes only; `--dry-run`, `--skip-ai` and `--no-ai` affect only their own command. Keep exported files private.
 - **Visibility filter**: `weflow-cli config set readVisibility blacklist --yes` (or `whitelist`; default `off`) limits MCP and read paths per conversation. It protects the reading view, not disk encryption, and does not cover group-member-level or account-level stats. See [SECURITY.md](./SECURITY.md).
 - **Display privacy**: `--hide-names` only affects the interactive annual report's display (also toggleable in the page); the underlying HTML can still hold real data. Check unknown templates and old files before sharing.
 - **Confirmation boundaries**: models, fetching, remote pushes, local writes and sending each have their own confirmation. CLI actions usually preview with `--dry-run` and confirm with `--yes`; the four MCP cloud tools require `confirm:true` (otherwise they return a preview only); `draft` only produces candidate text unless `--pick N --send --yes` is given. MCP and the built-in assistant expose no send tools; sending actions such as `send` / `draft --send` must be invoked explicitly.

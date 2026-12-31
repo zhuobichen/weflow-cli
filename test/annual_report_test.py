@@ -641,5 +641,185 @@ class MainModeTests(unittest.TestCase):
             self.assertIn('"privacy_default": true', hidden.read_text(encoding='utf-8'))
 
 
+class CrossYearRegressionTests(unittest.TestCase):
+    """WF27-26：跨年时区边界、空年、缺口与海报隐私/合成样例口径。"""
+
+    def _tz_conn(self, rows):
+        conn = sqlite3.connect(':memory:')
+        conn.execute('CREATE TABLE Name2Id (user_name TEXT, is_session INTEGER)')
+        conn.execute('INSERT INTO Name2Id VALUES (?, 1)', ('wxid_peer',))
+        tbl = 'Msg_' + hashlib.md5(b'wxid_peer').hexdigest()
+        conn.execute(f'CREATE TABLE {tbl} (local_id INTEGER, create_time INTEGER, '
+                     'real_sender_id INTEGER, local_type INTEGER, message_content TEXT)')
+        for i, (stamp, text) in enumerate(rows, 1):
+            conn.execute(f'INSERT INTO {tbl} VALUES (?,?,?,?,?)', (i, stamp, 2, 1, text))
+        conn.commit()
+        return conn
+
+    def _collect_tz(self, rows, tz_text, start_ts=None, end_ts=None):
+        tz = ar.parse_tz(tz_text)
+        conn = self._tz_conn(rows)
+        orig = ar.decode_content
+        ar.decode_content = lambda raw: raw
+        try:
+            return ar.collect_chat_stats_multi(
+                [conn], 2026, {'wxid_peer': '联系人A'}, tz=tz,
+                start_ts=start_ts, end_ts=end_ts, word_cloud=False, ad_filter=False)
+        finally:
+            ar.decode_content = orig
+            conn.close()
+
+    def _boundary_rows(self):
+        def t(y, m, d, h, mi, off):
+            return int(datetime(y, m, d, h, mi, tzinfo=timezone(timedelta(hours=off))).timestamp())
+        return [
+            # 2026-01-01 00:30 +08 = 2025-12-31 16:30 UTC = 2025-12-31 11:30 -05
+            (t(2026, 1, 1, 0, 30, 8), '东八区已跨年'),
+            # 2025-12-31 20:00 -05 = 2026-01-01 01:00 UTC = 2026-01-01 09:00 +08
+            (t(2025, 12, 31, 20, 0, -5), '西五区尚未跨年'),
+            # 2026-01-01 00:30 -05 = 2026-01-01 05:30 UTC = 2026-01-01 13:30 +08
+            (t(2026, 1, 1, 0, 30, -5), '西五区跨年后'),
+            # 2026-06-01 12:00 UTC（三地都在 2026 年内）
+            (t(2026, 6, 1, 12, 0, 0), '年中消息'),
+        ]
+
+    def test_year_boundary_follows_selected_timezone(self):
+        rows = self._boundary_rows()
+        cases = [
+            # tz, total, jan_total, jun_total, first_date, first_time, last_time
+            ('+08:00', 4, 3, 1, '2026-01-01', '00:30', '20:00'),
+            ('Z', 3, 2, 1, '2026-01-01', '01:00', '12:00'),
+            ('-05:00', 2, 1, 1, '2026-01-01', '00:30', '07:00'),
+        ]
+        for tz_text, total, jan, jun, first_date, first_time, last_time in cases:
+            with self.subTest(tz=tz_text):
+                stats = self._collect_tz(rows, tz_text)
+                self.assertEqual(stats['total_msgs'], total)
+                self.assertEqual(sum(r['total'] for r in stats['monthly_activity']), total)
+                self.assertEqual(sum(r['total'] for r in stats['daily']), total)
+                self.assertEqual(stats['monthly_activity'][0]['total'], jan)
+                self.assertEqual(stats['monthly_activity'][5]['total'], jun)
+                self.assertEqual(stats['first_message']['date'], first_date)
+                self.assertEqual(stats['first_message']['time'], first_time)
+                self.assertEqual(stats['last_message']['date'], '2026-06-01')
+                self.assertEqual(stats['last_message']['time'], last_time)
+                self.assertTrue(ar.compute_integrity(stats)['ok'])
+
+    def test_since_until_day_bounds_follow_selected_timezone(self):
+        rows = self._boundary_rows()
+        for tz_text, expected in (('+08:00', 3), ('Z', 2), ('-05:00', 1)):
+            with self.subTest(tz=tz_text):
+                tz = ar.parse_tz(tz_text)
+                start = ar.parse_day('2026-01-01', tz)
+                end = ar.parse_day('2026-01-01', tz, end=True)
+                self.assertEqual(end - start, 86400, '固定偏移时区的一天是 24 小时')
+                stats = self._collect_tz(rows, tz_text, start_ts=start, end_ts=end)
+                self.assertEqual(stats['total_msgs'], expected)
+                self.assertEqual(stats['daily'], [{'date': '2026-01-01', 'total': expected,
+                                                    'sent': 0, 'received': 0, 'unknown_sender': expected}])
+
+    def test_parse_tz_and_parse_day_boundaries(self):
+        self.assertEqual(ar.parse_tz('+05:45').utcoffset(None), timedelta(hours=5, minutes=45))
+        self.assertEqual(ar.parse_tz('-03:30').utcoffset(None), timedelta(hours=-3, minutes=-30))
+        self.assertEqual(ar.parse_tz('Z').utcoffset(None), timedelta(0))
+        for bad in ('+24:00', '+08:60', 'bogus', 'EST'):
+            with self.assertRaises(ValueError):
+                ar.parse_tz(bad)
+        tz = ar.parse_tz('-05:00')
+        self.assertEqual(int(datetime(2026, 1, 1, tzinfo=tz).timestamp()), ar.parse_day('2026-01-01', tz))
+        self.assertEqual(int(datetime(2027, 1, 1, tzinfo=tz).timestamp()), ar.parse_day('2026-12-31', tz, end=True))
+
+    def test_favorites_extension_respects_timezone(self):
+        # 2026-01-31 23:30 UTC = 2026-02-01 07:30 +08 = 2026-01-31 18:30 -05
+        stamp = int(datetime(2026, 1, 31, 23, 30, tzinfo=timezone.utc).timestamp())
+        for tz_text, month_idx, day in (('+08:00', 1, '2026-02-01'), ('Z', 0, '2026-01-31'), ('-05:00', 0, '2026-01-31')):
+            with self.subTest(tz=tz_text):
+                tz = ar.parse_tz(tz_text)
+                start = int(datetime(2026, 1, 1, tzinfo=tz).timestamp())
+                end = int(datetime(2027, 1, 1, tzinfo=tz).timestamp())
+                with patch.object(ar, 'decrypt_lock', lambda x: x), \
+                     patch('nt_decrypt.get_favorites', return_value={'favorites': [{'update_time': stamp, 'type_name': '链接'}]}):
+                    res = ar._collect_favorites_extension(
+                        {'favDbPath': 'synthetic-favorites.db', 'favKey': 'k'}, start, end, tz)
+                self.assertEqual(res['status'], 'ok')
+                self.assertEqual(res['count'], 1)
+                self.assertEqual(res['months'][month_idx], 1)
+                self.assertEqual(sum(res['months']), 1)
+                self.assertEqual(res['active_days'], 1)
+                self.assertEqual(res['scope'], 'update_time')
+
+    def test_empty_year_stats_are_self_consistent_and_render(self):
+        empty = ar.collect_chat_stats_multi([], 2026, {})
+        self.assertEqual(empty['total_msgs'], 0)
+        self.assertEqual(empty['monthly_activity'], [
+            {'month': f'2026-{m:02d}', 'total': 0, 'sent': 0, 'received': 0, 'unknown_sender': 0} for m in range(1, 13)
+        ])
+        self.assertEqual(empty['daily'], [])
+        self.assertIsNone(empty['first_message'])
+        self.assertIsNone(empty['last_message'])
+        self.assertIsNone(empty['peak_day'])
+        self.assertIsNone(empty['peak_hour'])
+        self.assertIsNone(empty['peak_month'])
+        integrity = ar.compute_integrity(empty)
+        self.assertTrue(integrity['ok'], '0=0 的空年是自洽的，不应误报完整性失败')
+        self.assertTrue(all(c['expected'] == 0 and c['actual'] == 0 for c in integrity['checks']))
+        stats = {**empty, 'integrity': integrity, 'demo': False}
+        old = ar.generate_html(2026, stats, '', show_names=False)
+        self.assertIn('2026', old)
+        self.assertNotIn('NaN', old)
+        # 旧 HTML 的内联脚本自带 `typeof ResizeObserver !== 'undefined'` 守卫；
+        # 这里只检查渲染值里没有 undefined（不把脚本字面量误判成未定义数据）。
+        self.assertNotIn('>undefined<', old)
+        self.assertNotIn('undefined 条', old)
+        rich = ar.render_rich_html({**stats, 'presentation': {'privacy_default': True, 'themes': list(ar._REPORT_THEMES)}},
+                                   show_names=False)
+        self.assertIn('id="weflow-report-data"', rich)
+        self.assertNotIn('__WEFLOW_REPORT_JSON__', rich)
+        raw = rich.split('id="weflow-report-data" type="application/json">')[1].split('</script>')[0]
+        self.assertEqual(json.loads(raw)['total_msgs'], 0)
+
+    def test_integrity_mismatch_and_gaps_show_in_legacy_html(self):
+        bad = {
+            'total_msgs': 5, 'sent': 3, 'received': 1, 'unknown_sender': 0,
+            'monthly_activity': [{'month': '2026-01', 'total': 4}],
+            'daily': [{'date': '2026-01-01', 'total': 5}],
+            'skipped_shards': ['a.db'], 'unreadable_tables': 2, 'empty_content_messages': 3,
+        }
+        integrity = ar.compute_integrity(bad)
+        self.assertFalse(integrity['ok'])
+        failed = {c['name'] for c in integrity['checks'] if not c['ok']}
+        self.assertEqual(failed, {'sent+received+unknown', 'sum(monthly_activity)'})
+        page = ar.generate_html(2026, {**bad, 'integrity': integrity}, '', show_names=False)
+        for needle in ('数据完整性校验未通过', '有 1 个消息分片未读取', '有 2 个会话表查询失败',
+                       '有 3 条消息内容为空或无法解码', '隐私模式：姓名已隐藏'):
+            self.assertIn(needle, page)
+
+    def test_showcase_sample_is_synthetic_and_matches_fixture(self):
+        import re
+        showcase = (ROOT / 'docs' / 'showcase' / 'annual-report-sample.html').read_text(encoding='utf-8')
+        m = re.search(r'<script [^>]*id="weflow-report-data"[^>]*>(.*?)</script>', showcase, re.S)
+        self.assertIsNotNone(m)
+        data = json.loads(m.group(1))
+        fixture = json.loads((SCRIPTS / 'data' / 'annual_report_sample.json').read_text(encoding='utf-8'))
+        self.assertIs(data.get('demo'), True, '公开样例必须标明 demo=true（合成数据）')
+        self.assertEqual({k: data.get(k) for k in fixture}, fixture, '公开样例的统计必须与合成数据源一致')
+        self.assertEqual(data['presentation']['themes'],
+                         ['warm-editorial', 'swiss-mono', 'linear-bento', 'precision-data', 'song-block', 'tanaka'])
+        self.assertFalse(data['presentation']['privacy_default'])
+
+    def test_hidden_names_rich_html_still_embeds_data_and_warns(self):
+        sample = json.loads((SCRIPTS / 'data' / 'annual_report_sample.json').read_text(encoding='utf-8'))
+        hidden = ar.render_rich_html(sample, show_names=False)
+        self.assertIn('"privacy_default": true', hidden)
+        self.assertIn('联系人A', hidden, 'rich 的隐藏姓名只改变显示：原始 HTML 仍含嵌入数据（必须警示）')
+        self.assertIn('隐藏姓名只改变页面显示，原始 HTML 仍含嵌入数据', hidden)
+        self.assertIn('原始 HTML 仍含数据，请勿直接分享', hidden)
+        old_hidden = ar.generate_html(2026, sample, '', show_names=False)
+        self.assertNotIn('联系人A', old_hidden, '旧 CSS 模板隐藏模式下不应把真名写进 HTML')
+        self.assertIn('隐私模式：姓名已隐藏', old_hidden)
+        old_visible = ar.generate_html(2026, sample, '', show_names=True)
+        self.assertIn('联系人A', old_visible)
+
+
 if __name__ == '__main__':
     unittest.main()

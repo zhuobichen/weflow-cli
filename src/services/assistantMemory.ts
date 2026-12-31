@@ -152,6 +152,28 @@ export function explicitRememberIntent(text: string): string | null {
   return fact
 }
 
+/**
+ * 用户是否**明确拒绝**把内容写进长期记忆（WF27-21 / D-295，「拒绝后不落盘」）。
+ *
+ * 覆盖常见说法：「不要记 / 别记下来 / 不用记 / 不必保存 / 不要把这件事写进记忆 /
+ * 我不想让你记住 / 不要记到记忆里」。以下不算拒绝：
+ * - 「别忘记 / 不要忘了」= 要求记住（先洗掉）；
+ * - 「不要记错 / 别记混 / 别记得」= 纠正，不是拒绝（用负向前瞻排除）。
+ *
+ * 命中后：`save_memory` 工具直接拒绝（不写内存也不写盘）、本轮后续的事实抽取跳过该用户轮，
+ * 避免模型换个通路把用户刚拒绝的内容落盘。
+ */
+const MEMORY_REFUSAL = /(?:不要|别|不用|不必|无需|不准|不许|禁止)\s*(?:再|把|帮我|替我)?\s*(?:把|将)?[^。！？\n]{0,16}?(?:记(?![错混得])|保存|存进|存入|写进|写入)/
+const MEMORY_REFUSAL_2 = /(?:不想|不希望|不愿意|不要你|不希望你)[^。！？\n]{0,16}?(?:记住|记下来|记下|记录|保存|记住我的)/
+
+export function memoryWriteRefused(text: string): boolean {
+  const raw = String(text ?? '')
+  if (!raw.trim()) return false
+  // 「别忘记 / 不要忘记 / 别忘了 / 不要忘了」是"要记住"，不是拒绝：先抹掉再判。
+  const cleaned = raw.replace(/别忘记|不要忘记|别忘了|不要忘了|别忘/g, ' ')
+  return MEMORY_REFUSAL.test(cleaned) || MEMORY_REFUSAL_2.test(cleaned)
+}
+
 /** 用户的规范化指纹：只含会进合并的状态字段，键序固定。 */
 function userFingerprint(u: UserMemory | undefined): string {
   if (!u) return 'absent'
@@ -718,7 +740,10 @@ export class AssistantMemory {
   async extractFactsIfNeeded(userId: string, llm: LlmCaller): Promise<number> {
     const s = this.state(userId)
     if (s.turnCount === 0 || s.turnCount % FACT_EXTRACT_EVERY !== 0) return 0
+    // 用户明确说"不要记下来"的轮次不送给抽取模型，也不作为"用户说过"的对账依据；
+    // 否则换个通路（自动抽取）仍会把刚被拒绝的内容落盘（WF27-21）。
     const recent = s.working.slice(-FACT_EXTRACT_EVERY)
+      .filter(t => !(t.role === 'user' && memoryWriteRefused(t.content)))
     if (!recent.length) return 0
     this.dirtyUsers.add(userId)
 
@@ -734,7 +759,11 @@ export class AssistantMemory {
       const items: unknown[] = JSON.parse(m[0])
       // **对账闸门**：两道一起过——①不是"没有数据"的结论；②能在用户原话里找到依据。
       // （提示词写了"只提取用户说过的"，但实测便宜模型照样越界，所以要有代码兜住。）
-      const userText = s.working.filter(t => t.role === 'user').map(t => t.content).join('\n')
+      // 对账证据仍看**本用户整个工作窗口**（抽取提示只看最近 N 条，但事实可能来自更早的用户轮）；
+      // 唯一例外：用户明确拒绝记忆的轮次，不作为"用户说过"的依据（否则换个通路仍落盘）。
+      const userText = s.working
+        .filter(t => t.role === 'user' && !memoryWriteRefused(t.content))
+        .map(t => t.content).join('\n')
       let added = 0
       for (const item of items) {
         // 模型两种形状都见过：新提示词给对象 {k,t}，旧记忆/别的模型可能仍给字符串

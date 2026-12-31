@@ -119,6 +119,8 @@ list exists for tools with no assistant counterpart (article fetching, the versi
 Scripts live in `scripts/` and are invoked through `src/services/pythonBridge.ts` (`runPythonJson` when the script
 prints JSON). Three rules that this project has been bitten by:
 
+> **领域子包与转发壳（WP4 / D-285）**：新脚本默认放 `scripts/` 顶层；若某个工作流长成重型脚本并迁入 `scripts/{db,export,daily,wiki,search,eval}/<name>.py`，**原路径必须留薄转发壳**（照抄任一现有壳：`runpy.run_path(impl, run_name='__main__')` 负责直接执行、`sys.modules[__name__] = _mod` 负责 `import` 返回实现模块，首行注释 `# weflow-shim: <rel>`），CLI/文档/外部脚本继续引用原路径；实现里的 `__file__` 相对路径要按新层级修正。所有扫 `scripts/` 源码的守卫已递归，新增/迁移壳由 `test/script_shims_test.py` 钉住集合；`scripts/project_graph.py` 会让同名实现接管壳的节点。
+
 - **Encoding: the bridge handles it, your hand-run does not.** Every script spawned through the bridge gets
   `PYTHONIOENCODING=utf-8` (`src/utils/pythonProcessEnv.ts`), so stdout is UTF-8 there and `json.dumps(...,
   ensure_ascii=False)` - what the scripts use - round-trips correctly. Running the same script by hand on this machine

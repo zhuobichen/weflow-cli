@@ -393,7 +393,9 @@ export const TOOL_DEFS: ToolDef[] = [
         + '适合查概念解释、找之前整理过的知识。**默认只搜文章那条线**，`line` 可以换成聊天那条或两条都搜。'
         + '**返回时会一并给出这一页连到的相关概念（每个一句定义）**——可以顺着它们再用本工具逐跳查下去，'
         + '这样一次追问能走开一小块知识，而不是停在一个孤立页面上。'
-        + '（聊天里说过什么用 search_chats；助手记得的关于你的事用 search_memory）',
+        + '（聊天里说过什么用 search_chats；助手记得的关于你的事用 search_memory）'
+        + '**外部机器调用（MCP）**：本地概念页没命中且配置了 `dashscopeApiKey` 时，语义兜底会把查询词发给阿里云百炼'
+        + '（dashscope）；不传 `confirm: true` 时**不发起**，只返回本地结果并说明会发什么。本机助手路径不需要这一步。',
       parameters: {
         type: 'object',
         properties: {
@@ -406,6 +408,11 @@ export const TOOL_DEFS: ToolDef[] = [
               + '同一个概念名两条线可能各有一张页（那是设计），返回里会指明给的是哪一条。',
           },
           depth: { type: 'integer', description: '沿「相关概念」走几跳：默认 1 只给直接邻居，2 能一次看到这个概念周围的生态（最多 3）' },
+          confirm: {
+            type: 'boolean',
+            description: '仅当用户**明确同意**在本地概念页没命中时把查询词发给阿里云百炼做语义检索，才传 true。'
+              + '不传或传 false 时不发起语义兜底（只查本地概念页），零出境。',
+          },
         },
         required: ['keyword'],
       },

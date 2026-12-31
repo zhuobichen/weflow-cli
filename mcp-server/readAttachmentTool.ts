@@ -9,7 +9,7 @@
  * 解码/定位全部交给 `scripts/read_attachment.py`（图片再复用 `read_image.py` 那条通路；
  * 语音走 `wechat_voice`；文件/视频走 `hardlink.db`）；不会触发整段 `--media` 导出。
  */
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
+import type { CallToolResult } from "@modelcontextprotocol/server";
 import { runPythonJson } from '../src/services/pythonBridge.js'
 import { normalizeFileId } from './readImageTool.js'
 

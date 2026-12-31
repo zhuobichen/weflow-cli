@@ -46,7 +46,7 @@ def offenders(sources: dict[str, str]) -> list[str]:
 class DerivationTest(unittest.TestCase):
     def test_only_one_definition_in_repo(self):
         sources = {p.name: p.read_text(encoding='utf-8', errors='replace')
-                   for p in SCRIPTS.glob('*.py')}
+                   for p in SCRIPTS.rglob('*.py') if '__pycache__' not in p.parts}
         self.assertGreater(len(sources), 20, '脚本没扫到，检查器本身可能坏了')
         self.assertEqual(offenders(sources), [],
                          '这些文件自己写死了密钥派生轮数，应改为调用 nt_common.derive_key_from_salt')

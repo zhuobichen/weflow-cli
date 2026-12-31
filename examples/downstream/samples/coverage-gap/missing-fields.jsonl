@@ -1,0 +1,3 @@
+{"localId": 301, "isSend": false, "createTime": 1704067200, "senderUsername": "wxid_example_a", "parsedContent": "旧 JSONL：正常"}
+{"localId": 302, "isSend": true, "createTime": 1704067260, "localType": 7777, "senderUsername": "wxid_example_me", "parsedContent": "JSONL：未知类型"}
+{"localId": 303, "isSend": false, "localType": 1, "senderDisplay": "仅显示名", "rawContent": "只有原始内容"}

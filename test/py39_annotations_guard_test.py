@@ -61,7 +61,7 @@ class Py39AnnotationTests(unittest.TestCase):
     def test_scripts_do_not_use_pep604_unions_without_future_import(self):
         broken: list[str] = []
         checked = 0
-        for path in sorted(SCRIPTS.glob('*.py')):
+        for path in sorted(p for p in SCRIPTS.rglob('*.py') if '__pycache__' not in p.parts):
             source = io.open(path, encoding='utf-8').read()
             checked += 1
             names = offending_functions(source)

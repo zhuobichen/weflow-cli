@@ -36,7 +36,7 @@ def _load(name, filename):
 
 
 report = _load('topic_excl_report', 'generate_ai_report.py')
-html = _load('topic_excl_html', 'generate_html.py')
+html = _load('topic_excl_html', 'daily/generate_html.py')
 from _utils import excluded_topics  # noqa: E402
 
 MD = """---

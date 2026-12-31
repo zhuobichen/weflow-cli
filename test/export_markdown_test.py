@@ -17,7 +17,7 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parents[1] / 'scripts'
 sys.path.insert(0, str(SCRIPTS))
 
-spec = importlib.util.spec_from_file_location('export_chat_html', SCRIPTS / 'export_chat_html.py')
+spec = importlib.util.spec_from_file_location('export_chat_html', SCRIPTS / 'export' / 'export_chat_html.py')
 eh = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(eh)
 

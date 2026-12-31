@@ -1,0 +1,23 @@
+[
+  {
+    "localId": 101,
+    "isSend": false,
+    "createTime": 1704067200,
+    "senderUsername": "wxid_example_a",
+    "parsedContent": "旧格式消息：明早九点开会"
+  },
+  {
+    "localId": 102,
+    "isSend": true,
+    "createTime": 1704067260,
+    "senderUsername": "wxid_example_me",
+    "parsedContent": "旧格式消息：收到"
+  },
+  {
+    "localId": 103,
+    "isSend": false,
+    "createTime": 1704067320,
+    "senderUsername": "wxid_example_a",
+    "parsedContent": "旧格式消息：带一个链接 https://example.test/a"
+  }
+]

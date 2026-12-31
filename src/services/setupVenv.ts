@@ -18,7 +18,9 @@ import { removeDirQuietly } from '../utils/quietFs.js'
 import { basename, join } from 'path'
 import { homedir } from 'os'
 import { resolvePackageRoot } from '../utils/packageRoot.js'
-import { clearPythonCommandCache, getPythonCommand } from '../utils/python.js'
+import {
+  MIN_PYTHON_LABEL, clearPythonCommandCache, getPythonCommand, pythonVersionSupported,
+} from '../utils/python.js'
 
 const execFileAsync = promisify(execFile)
 
@@ -139,6 +141,9 @@ async function findCreator(): Promise<{ creator: string | null; version: string 
     try {
       const { stdout } = await execFileAsync(name, ['--version'], { windowsHide: true, timeout: 10_000 })
       const version = stdout.trim().split('\n')[0] || null
+      // WF27-22：低于最低支持版本（当前 3.11）的解释器不能当安装者——锁文件里的
+      // numpy==2.3.5 要求 >=3.11；选它会在 pip 安装阶段失败，留下一半的 venv。
+      if (!version || !pythonVersionSupported(version)) continue
       return { creator: name, version }
     } catch {
       // 这个名字跑不起来（商店占位程序 9009 也会落到这里），试下一个
@@ -199,7 +204,7 @@ export async function runSetup(plan: SetupPlan, onLine?: (line: string) => void)
   if (!plan.creator) {
     return {
       success: false,
-      steps: [{ name: 'find-python', ok: false, detail: 'PATH 上没有可运行的 Python（商店占位程序不算）——先装一个真正的 Python 3.10+ 再运行 setup' }],
+      steps: [{ name: 'find-python', ok: false, detail: `PATH 上没有可运行的 Python ${MIN_PYTHON_LABEL}（商店占位程序与过低版本不算）——先装一个真正的 Python ${MIN_PYTHON_LABEL}（推荐 3.12）再运行 setup` }],
       venvPython: plan.venvPython,
       effectivePython: null,
       error: 'NO_USABLE_PYTHON',
@@ -213,6 +218,21 @@ export async function runSetup(plan: SetupPlan, onLine?: (line: string) => void)
     // `existsSync(venvDir)` 仍然为真、直接跳过创建——`--recreate` 静默失效，
     // 用户以为换了新 venv，实际还是旧的。见 src/utils/quietFs.ts 的实测表。
     removeDirQuietly(plan.venvDir)
+    if (existsSync(plan.venvDir)) {
+      // 删不干净就明确失败：继续说"已存在，跳过"只会让用户拿到 VENV_INCOMPLETE
+      // 或（更糟）复用半个旧环境。Linux 上 venv 的 `lib64` 符号链接曾触发这条
+      // （removeDirQuietly 已修，见 src/utils/quietFs.ts）。
+      return {
+        success: false,
+        steps: [...steps, {
+          name: 'remove-existing-venv', ok: false,
+          detail: `无法完整删除旧 venv：${plan.venvDir}（可能被占用；关闭占用它的进程后重试 --recreate）`,
+        }],
+        venvPython: plan.venvPython,
+        effectivePython: null,
+        error: 'VENV_REMOVE_FAILED',
+      }
+    }
     steps.push({ name: 'remove-existing-venv', ok: true, detail: basename(plan.venvDir) })
     say(`已删除旧 venv: ${plan.venvDir}`)
   }

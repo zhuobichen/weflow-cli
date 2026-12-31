@@ -11,7 +11,7 @@
  * `plugin.*`（返回 undefined，让调用方不写 annotations）。新增工具时同步这里，
  * `test/mcp-protocol.test.ts` 会检查覆盖。
  */
-import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js'
+import type { ToolAnnotations } from "@modelcontextprotocol/server";
 
 const LOCAL_READ: ToolAnnotations = {
   readOnlyHint: true,
@@ -65,7 +65,8 @@ const ANNOTATIONS: Record<string, ToolAnnotations> = {
   get_sns: LOCAL_READ,
   get_todos: LOCAL_READ,
   search_messages: LOCAL_READ,
-  // 本地无命中且配置了 dashscopeApiKey 时，会把查询词发给 dashscope 做语义检索（assistantTools 的兜底）
+  // 本地无命中且配置了 dashscopeApiKey 时，会把查询词发给 dashscope 做语义检索（assistantTools 的兜底）；
+  // 自 WF27-14 / D-291 起 MCP 路径还需 confirm:true 才会发起（annotations 只是提示，门在 executeTool）
   search_knowledge: NETWORK_READ,
   get_stats: LOCAL_READ,
   get_reading_stats: LOCAL_READ,

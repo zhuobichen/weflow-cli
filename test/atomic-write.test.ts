@@ -10,11 +10,11 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-const { writeFileAtomic } = await import('../src/utils/atomicWrite.js')
+const { writeFileAtomic, replaceFileAtomic } = await import('../src/utils/atomicWrite.js')
 
 function scratch(): string {
   return mkdtempSync(join(tmpdir(), 'weflow-atomic-'))
@@ -54,6 +54,33 @@ test('写不进去就抛，不吞（调用方自己决定要不要记成"保存�
   try {
     // 目标目录不存在：连临时文件都写不了
     assert.throws(() => writeFileAtomic(join(dir, 'nope', 'c.json'), '{}'))
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('writeFileAtomic(fallbackOnBusy:false)：临时文件写不进就抛，旧目标原样保留（导出用）', () => {
+  const dir = scratch()
+  try {
+    const target = join(dir, 'keep.json')
+    writeFileSync(target, '{"good":true}')
+    // 用目录占住 `<target>.tmp`：写临时文件必然失败（EISDIR），与平台无关
+    mkdirSync(target + '.tmp')
+    assert.throws(() => writeFileAtomic(target, '{"new":true}', { fallbackOnBusy: false }))
+    assert.equal(readFileSync(target, 'utf8'), '{"good":true}', '旧成功文件不能被覆盖')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('replaceFileAtomic：成功换入并清理临时文件；临时文件不存在时抛错且不动目标', () => {
+  const dir = scratch()
+  try {
+    const target = join(dir, 'd.json')
+    writeFileSync(target, '{"old":1}')
+    const tmp = join(dir, 'd.tmp')
+    writeFileSync(tmp, '{"new":2}')
+    replaceFileAtomic(tmp, target)
+    assert.equal(readFileSync(target, 'utf8'), '{"new":2}')
+    assert.equal(existsSync(tmp), false, '临时文件应已改名消失')
+    assert.throws(() => replaceFileAtomic(join(dir, 'missing.tmp'), target))
+    assert.equal(readFileSync(target, 'utf8'), '{"new":2}', '不改目标')
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 

@@ -1,10 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { lockFileForPlatform, parseRequirements, planSetup, resolvePackages, runSetup } from '../src/services/setupVenv.js'
+import { removeDirQuietly } from '../src/utils/quietFs.js'
 import {
   clearPythonCommandCache, getPythonCommand, managedVenvPython, orderCandidates,
   pythonEnvFingerprint, reprobePythonCommand, resolvePythonCommand,
@@ -417,6 +418,29 @@ test('setup 的 runSetup 会清掉旧解释器缓存，让后续 getPythonComman
     else process.env.HOME = oldHome
     if (oldProfile === undefined) delete process.env.USERPROFILE
     else process.env.USERPROFILE = oldProfile
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test('WF27-22：removeDirQuietly 不跟随目录符号链接（Linux venv 的 lib64 -> lib），链接目标不被删', () => {
+  const base = mkdtempSync(join(tmpdir(), 'wf-quietfs-link-'))
+  try {
+    const target = join(base, 'target')
+    mkdirSync(target)
+    writeFileSync(join(target, 'keep.txt'), 'keep')
+    const tree = join(base, 'tree')
+    mkdirSync(tree)
+    writeFileSync(join(tree, 'a.txt'), 'a')
+    try {
+      symlinkSync(target, join(tree, 'lib64'), process.platform === 'win32' ? 'junction' : 'dir')
+    } catch (e: any) {
+      if (['EPERM', 'EACCES', 'ENOTSUP', 'EINVAL'].includes(e?.code)) return // 无创建链接权限的环境跳过
+      throw e
+    }
+    removeDirQuietly(tree)
+    assert.equal(existsSync(tree), false, '含符号链接的目录树应被完整删除（不能再残留半棵 venv）')
+    assert.equal(existsSync(join(target, 'keep.txt')), true, '只删链接本身，链接目标必须保留')
+  } finally {
     rmSync(base, { recursive: true, force: true })
   }
 })

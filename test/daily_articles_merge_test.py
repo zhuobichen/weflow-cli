@@ -19,7 +19,7 @@ import unittest
 SCRIPTS = Path(__file__).resolve().parents[1] / 'scripts'
 sys.path.insert(0, str(SCRIPTS))
 
-spec = importlib.util.spec_from_file_location('biz_merge', SCRIPTS / 'biz_daily.py')
+spec = importlib.util.spec_from_file_location('biz_merge', SCRIPTS / 'daily' / 'biz_daily.py')
 biz = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(biz)
 

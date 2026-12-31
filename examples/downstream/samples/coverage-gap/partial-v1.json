@@ -1,0 +1,77 @@
+{
+  "schema": "weflow-message/v1",
+  "source": "weflow-cli",
+  "generatedAt": "2026-01-01T00:00:05.000Z",
+  "coverage": {
+    "requestedFrom": 1704067200,
+    "requestedTo": 1704153600,
+    "requestedLimit": 100,
+    "returned": 4,
+    "mayHaveMore": true,
+    "oldestCreateTime": 1704067200,
+    "newestCreateTime": 1704067300
+  },
+  "meta": {
+    "coverage": "partial",
+    "shards": {
+      "scanned": 3,
+      "opened": 2,
+      "failed": 1
+    },
+    "warnings": [
+      "SHARD_READ_FAILED",
+      "SHARD_UNREADABLE",
+      "RANGE_TRUNCATED_EARLY"
+    ],
+    "next": "weflow-cli check --deep --json",
+    "pagination": {
+      "limit": 100,
+      "offset": 0,
+      "returned": 4,
+      "mayHaveMore": true
+    }
+  },
+  "failure": {
+    "code": "query-failed",
+    "message": "有一个分片读取失败，结果可能不完整",
+    "next": "weflow-cli check --deep --json"
+  },
+  "messages": [
+    {
+      "localId": 201,
+      "isSend": false,
+      "createTime": 1704067200,
+      "localType": 1,
+      "messageType": "text",
+      "senderUsername": "wxid_example_a",
+      "parsedContent": "部分覆盖样本：正常消息",
+      "rawContent": "部分覆盖样本：正常消息"
+    },
+    {
+      "localId": 202,
+      "isSend": false,
+      "createTime": 1704067260,
+      "localType": 1,
+      "messageType": "text",
+      "senderDisplay": "联系人A（仅显示名）",
+      "parsedContent": "部分覆盖样本：缺少发送者标识",
+      "rawContent": "部分覆盖样本：缺少发送者标识"
+    },
+    {
+      "localId": 203,
+      "isSend": true,
+      "localType": 9999,
+      "senderUsername": "wxid_example_me",
+      "parsedContent": "部分覆盖样本：未知类型与缺失时间",
+      "rawContent": "部分覆盖样本：未知类型与缺失时间"
+    },
+    {
+      "localId": 204,
+      "isSend": false,
+      "createTime": 1704067300,
+      "localType": 1,
+      "messageType": "text",
+      "senderUsername": "wxid_example_a"
+    }
+  ]
+}

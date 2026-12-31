@@ -15,7 +15,7 @@ SCRIPTS = HERE.parent / 'scripts'
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
-spec = importlib.util.spec_from_file_location('export_chat_html', SCRIPTS / 'export_chat_html.py')
+spec = importlib.util.spec_from_file_location('export_chat_html', SCRIPTS / 'export' / 'export_chat_html.py')
 ech = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ech)
 

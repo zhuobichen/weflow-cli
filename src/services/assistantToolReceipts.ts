@@ -15,6 +15,7 @@ import {
 } from './assistantReceipts.js'
 import type { TodoListMeta, TodoMutationResult } from '../types/pythonOutputs.js'
 import type { ToolContext } from './assistantTools.js'
+import { memoryWriteRefused } from './assistantMemory.js'
 
 /** 回执 scope：同一轮里同一规范化查询对象/来源/时间范围得到同一编号，不同查询分开。 */
 export function receiptScope(tool: string, key: unknown): number {
@@ -139,6 +140,12 @@ export function saveMemoryTool(args: Record<string, any>, ctx: ToolContext): str
   if (!content) {
     writeReceipt(ctx, 'save_memory', memScope, 'refused')
     return '(内容为空, 未保存)'
+  }
+  // 用户这一轮明确拒绝记忆（「不要记下来」「别写进记忆」…）：模型再调 save_memory 也拒绝，
+  // 既不写内存也不写盘（WF27-21「拒绝后不落盘」）。
+  if (String(ctx.userText ?? '').trim() && memoryWriteRefused(String(ctx.userText))) {
+    writeReceipt(ctx, 'save_memory', memScope, 'refused')
+    return '(用户已明确表示不要记下来，未保存)'
   }
   const beforeErr = ctx.memory.lastSaveError
   const added = ctx.memory.addFact(ctx.userId, content)

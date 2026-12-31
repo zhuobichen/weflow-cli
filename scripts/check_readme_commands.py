@@ -55,6 +55,16 @@ FLAG = re.compile(r'^--?[A-Za-z][A-Za-z0-9-]*$')
 # 脚本名里**允许连字符**：第一版写成 `[\w.]+\.py`，于是 `scripts/no-such-script.py` 整条被静默跳过 ——
 # 变异检查里夹具写了 3 条、提取到 2 条才发现（"负结论要先排除假阴性"）。`--` 前缀的自由参数也认。
 PY_CALL = re.compile(r'\b(?:python|py)\s+(?:--?[\w-]+\s+)*scripts/([\w.-]+\.py)(.*)$')
+# WP4（D-285）：重型脚本的实现可能在 scripts/<domain>/，顶层是薄转发壳（`# weflow-shim: <rel>`）。
+SHIM_MARK = '# weflow-shim: '
+
+
+def shim_target(source):
+    """薄转发壳 → 实现文件相对 scripts/ 的路径；普通脚本返回 None。"""
+    for line in source.splitlines():
+        if line.startswith(SHIM_MARK):
+            return line[len(SHIM_MARK):].strip()
+    return None
 PY_FLAG = re.compile(r'(?<!\S)(--?[A-Za-z][A-Za-z0-9-]*)')
 
 
@@ -278,7 +288,18 @@ def check_python_call(doc, lineno, script, rest):
                  'kind': 'missing-script', 'detail': 'scripts/%s 不存在' % script}]
     try:
         with open(path, encoding='utf-8') as fh:
-            have = declared_flags(fh.read())
+            raw = fh.read()
+        # 壳本身没有 argparse；声明在实现文件里。文档/CLI 仍写原路径，解析时跟到实现。
+        impl_rel = shim_target(raw)
+        if impl_rel:
+            scripts_root = os.path.normpath(os.path.join(ROOT, 'scripts'))
+            impl = os.path.normpath(os.path.join(scripts_root, impl_rel))
+            if not impl.startswith(scripts_root + os.sep) or not os.path.isfile(impl):
+                return [{'file': doc, 'line': lineno, 'command': 'scripts/' + script,
+                         'kind': 'unreadable-script', 'detail': '转发壳指向的实现不存在：%s' % impl_rel}]
+            with open(impl, encoding='utf-8') as fh:
+                raw = fh.read()
+        have = declared_flags(raw)
     except (OSError, SyntaxError) as exc:
         # 读不出来就说读不出来（这一面**没有被检查**），不当成通过
         return [{'file': doc, 'line': lineno, 'command': 'scripts/' + script,
@@ -391,6 +412,13 @@ def self_test():
                            "p.add_argument('--dry-run')\np.add_argument('-n', '--limit')\n")
     if flags != {'--dry-run', '-n', '--limit'}:
         bad.append('AST 取声明旗标取错了：%s' % sorted(flags))
+    # 转发壳（WP4 / D-285）：壳本身没有 argparse，旗标声明在实现里 —— 必须跟到实现再比，
+    # 否则迁入领域子包后这一半检查会对每个重型脚本静默失效（或对文档里的真旗标误报）。
+    if shim_target('# weflow-shim: daily/demo.py\nprint(1)\n') != 'daily/demo.py' or shim_target('import argparse\n') is not None:
+        bad.append('shim_target 解析转发壳不对')
+    shim_problems = check_python_call('(selftest)', 0, 'generate_html.py', ' --date 2026-01-01')
+    if shim_problems:
+        bad.append('转发壳脚本的旗标解析失败（scripts/generate_html.py → scripts/daily/…）：%s' % shim_problems)
     # 脚本名里的连字符：第一版的正则漏了它，整条调用被静默跳过（夹具 3 条只提取到 2 条才发现）。
     # 注意围栏**必须单独一行** —— 第一版把命令写在 ``` 同一行上，那行被当成围栏标记，内容根本不产出
     # （控制项自己错了，却报成"连字符没被认出来"）。
@@ -416,7 +444,7 @@ def self_test():
         bad.append('`node …/cli.cjs <命令>` 这种写法没被认出来：%s' % cli_wrapped_lines(wrapped))
     if cli_wrapped_lines(FENCE + '\nnode scripts/graph3d_check.mjs --flag\n' + FENCE + '\n'):
         bad.append('把别的脚本的调用当成 CLI 了（那会拿 CLI 的表去比它的旗标）')
-    controls = len(CONTROLS) + 10
+    controls = len(CONTROLS) + 12
     print('正对照：%d 条，通过 %d 条' % (controls, controls - len(bad)))
     for item in bad:
         print('  ✗ ' + item)

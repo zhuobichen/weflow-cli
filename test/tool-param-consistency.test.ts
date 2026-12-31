@@ -37,7 +37,10 @@ function groupBodies(): Map<string, string> {
     const src = readFileSync(join(dir, file), 'utf8')
     // 分域处理器既可能是同步 `(): string`，也可能是异步 `(): Promise<string>`（如 sns 要读库）
     for (const m of src.matchAll(
-      /export (?:async )?function (\w+)\(args: Record<string, (?:any|unknown)>[^)]*\): (?:string|Promise<string>) \{/g)) {
+      // 返回类型不限于 `string` / `Promise<string>`：WF27-14 起 `readTopicToolResult` 返回
+      // `Promise<{ text: string; structured: TopicStructuredOutput }>`，`get_topic` → `readTopicTool`
+      // → `readTopicToolResult` 的两层委托都要能数到真正读 `args.*` 的那一层。
+      /export (?:async )?function (\w+)\(args: Record<string, (?:any|unknown)>[^)]*\): [^{;]*(?:\{[^{}]*\}[^{;]*)? \{/g)) {
       const start = (m.index as number) + m[0].length
       let depth = 1
       let j = start
@@ -64,8 +67,12 @@ function usedParams(): Map<string, Set<string>> {
   for (let i = 0; i < cases.length; i += 1) {
     const stop = i + 1 < cases.length ? cases[i + 1].at : code.length
     let block = code.slice(cases[i].at, stop)
-    const delegate = block.match(/return (?:await\s+)?(\w+)\(args(?:,\s*[^)]+)?\)/)
-    if (delegate) {
+    // 委托可能不止一层：`get_topic` → `readTopicTool(args)` → `readTopicToolResult(args)`
+    // （WF27-14 全量回归发现：旧的单层跟随只取到 `return (await readTopicToolResult(args)).text`，
+    // 于是把 get_topic 的三个参数误判成"声明了但从没读"）。逐层跟随到真正读 args 的实现为止。
+    for (let depth = 0; depth < 6; depth += 1) {
+      const delegate = block.match(/return (?:\s*\(\s*)?(?:await\s+)?(\w+)\(args(?:,\s*[^)]+)?\)/)
+      if (!delegate) break
       const body = groups.get(delegate[1])
       assert.ok(body, `${cases[i].name} 委托给 ${delegate[1]}，但在分域文件里找不到它`)
       block = body

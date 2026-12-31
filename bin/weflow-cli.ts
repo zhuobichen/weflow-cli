@@ -97,6 +97,8 @@ program
 
 // B2：帮助首屏先按「首次连接 → 查询与导出 → 知识与问答」给入口，完整命令表仍由 Commander
 // 原样列在下方（`Commands:` 段与 `Usage:` 行不动，避免破坏 README 检查与命令发现脚本）。
+// WP4 可见性分层：低频的维护/探针/内部评测/迁移入口单独归入「维护与进阶」分组，只降认知噪音，
+// 不删命令、不改路径；它们仍完整出现在下方命令表里。
 // 注意：这一段里不要出现行首的 `Usage: weflow-cli` 或 `Commands:`，否则按这两个锚点解析
 // 帮助的工具（scripts/check_readme_commands.py、scripts/json_surface_probe.mjs、test/cli-menu.test.ts）
 // 会把这段说明当成命令表。决策记录见 docs/DECISIONS.md 的「启动开销」条目（B2）。
@@ -120,11 +122,15 @@ program.addHelpText('before', `按任务选入口（完整命令表见下方，�
   weflow-cli sessions                         看会话列表
   weflow-cli messages "联系人A" -n 5 --json     最小读取；回执看 meta.coverage
   weflow-cli export "联系人A" html             导出；--json 回执同样带 meta
-  weflow-cli search-messages · sync · new-messages · index · export-batch
+  weflow-cli search-messages · sync · new-messages · export-batch
 
 知识与问答
   weflow-cli ask "上个月我答应过谁什么"         问一句，每条结论挂原话；当前只实现 promises / search_chats / stats（未实现路由返回 verdict=unimplemented 并给替代命令）
   weflow-cli search · chat · daily · wiki · vault · topic · agent · mcp-config
+
+维护与进阶（低频 / 内部评测 / 探针 / 迁移，日常无需关注；路径与命令表不变）
+  weflow-cli project-graph · contact-schema · media · storage · cache · index · search-index · import
+  weflow-cli replay · serve · daemon · key-provider · assistant eval · assistant rsi
 
 可能调用模型/联网：awaiting · draft · decide · timeline --ai · report · review · search · chat · agent/assistant/daily（有 AI 时）；daily 生成与 get_daily 读取不同，search_knowledge 本地未命中且配了 dashscopeApiKey 时会外发查询词。详见 docs/COMMANDS.md。
 

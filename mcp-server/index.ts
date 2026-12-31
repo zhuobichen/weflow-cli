@@ -1,26 +1,7 @@
 #!/usr/bin/env npx tsx
-/**
- * WeFlow MCP Server — 让 Claude Code 等 AI Agent 直接查询知识库。
- *
- * 启动: npx tsx mcp-server/index.ts                          （stdio，默认）
- *      npx tsx mcp-server/index.ts --http --token=<随机串>    （HTTP，只绑回环）
- *
- * 两条传输的工具集**完全一样**（同一张 `TOOL_DEFS` 派生表），变的只是搬运动作的方式。
- * HTTP 那条的边界（必须带令牌、只绑回环、DNS 重绑定防护）在 `httpConfig.ts` / `http.ts`，
- * 理由与用法写在 docs/MCP.md 的「HTTP 传输」一节。
- */
-import { Server } from '@modelcontextprotocol/sdk/server/index.js'
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
-import {
-  CallToolRequestSchema,
-  GetPromptRequestSchema,
-  ListPromptsRequestSchema,
-  ListResourcesRequestSchema,
-  ListResourceTemplatesRequestSchema,
-  ListToolsRequestSchema,
-  ReadResourceRequestSchema,
-  type CallToolResult,
-} from '@modelcontextprotocol/sdk/types.js'
+import { serveStdio } from "@modelcontextprotocol/server/stdio";
+import { Server } from "@modelcontextprotocol/server";
+import type { CallToolResult } from "@modelcontextprotocol/server";
 import { readFileSync, readdirSync, existsSync, statSync } from 'fs'
 import { join } from 'path'
 import { pathToFileURL } from 'node:url'
@@ -58,6 +39,12 @@ import { resolveSince } from '../src/utils/dateRange.js'
 
 /** 简单的 HTML → Markdown 转换（处理微信文章常见结构） */
 import { boundedToolInteger, dailySourceGapNote, executeTool } from '../src/services/assistantTools.js'
+import { readTopicToolResult } from '../src/services/assistantToolTopics.js'
+import {
+  GET_DAILY_OUTPUT_SCHEMA,
+  GET_TOPIC_OUTPUT_SCHEMA,
+  type DailyStructuredOutput,
+} from '../src/services/mcpStructuredOutputs.js'
 import { entryPolicy, toolsForEntry } from '../src/services/assistantOrchestration.js'
 import { AssistantMemory } from '../src/services/assistantMemory.js'
 import { PLUGIN_TOOL_PREFIX, callPluginTool, closePlugins, listPluginTools } from '../src/services/pluginService.js'
@@ -76,11 +63,16 @@ const MCP_TOOL_CTX = { userId: 'mcp', memory: mcpMemory, requiresConfirm: entryP
 // 手写表曾经有一份 `get_stats`（把知识库统计与本地数据拼起来），它由助手那边的同名工具
 // 一并承担了，所以这里不再排除派生项——两处各报一半正是"同一个名字两个答案"的来源。
 const ASSISTANT_TOOLS = toolsForEntry('mcp')
-  .map(t => ({
-    name: `wechat.${t.function.name}`,
-    description: t.function.description,
-    inputSchema: t.function.parameters,
-  }))
+  .map(t => {
+    const name = `wechat.${t.function.name}`
+    // WF27-13：get_topic 试点结构化结果（outputSchema）；其余派生工具暂不声明，避免改变旧客户端契约
+    return {
+      name,
+      description: t.function.description,
+      inputSchema: t.function.parameters,
+      ...(name === 'wechat.get_topic' ? { outputSchema: GET_TOPIC_OUTPUT_SCHEMA } : {}),
+    }
+  })
 
 // **与 CLI 写数据用同一个根**：全局安装时包目录属于 root、不可写，CLI 会退回
 // `~/.weflow-cli/output`；MCP 若仍读 `<包>/output` 就会读不到任何用户数据。
@@ -121,7 +113,22 @@ async function resolveMcpTalker(input: unknown): Promise<string> {
   // Resolve every input (including wxid / @chatroom) through the read-filtered
   // session list. A hidden chat and a nonexistent chat then fail with the exact
   // same error; an explicit wxid cannot bypass readVisibility.
-  const sessions = await chatService.listSessions(contact, 50)
+  // WF27-14：区分「数据库本身读不了」与「查无此会话/隐藏会话」。前者带上
+  // `mcpReadFailure`，让 export_messages 仍能回结构化 failure + meta（否则全部
+  // 分片不可读时只会得到一句通用的"工具执行失败"，读失败与联系人打错分不开）。
+  const svc = chatService as any
+  let sessions: Array<{ username: string; displayName?: string }>
+  if (typeof svc.listSessionsDetailed === 'function') {
+    const detailed = await svc.listSessionsDetailed(contact, 50)
+    if (detailed?.failure) {
+      const err: any = new Error('session-list-read-failed')
+      err.mcpReadFailure = detailed.failure
+      throw err
+    }
+    sessions = Array.isArray(detailed?.sessions) ? detailed.sessions : []
+  } else {
+    sessions = await chatService.listSessions(contact, 50)
+  }
   const exact = sessions.filter(session => session.username === contact || session.displayName === contact)
   if (exact.length === 1) return exact[0].username
   if (exact.length > 1 || sessions.length > 1) throw new Error('contact 匹配到多个会话，请使用会话 ID')
@@ -139,10 +146,34 @@ async function exportMessagesForMcp(args: Record<string, any>): Promise<string> 
   const to = toStart === undefined ? undefined : toStart + 24 * 60 * 60 - 1
   if (from !== undefined && to !== undefined && from > to) throw new Error('from 不能晚于 to')
 
-  const talker = await resolveMcpTalker(args.contact)
+  const svc = chatService as any
+  let talker: string
+  try {
+    talker = await resolveMcpTalker(args.contact)
+  } catch (error: any) {
+    // 数据库整体读不了（例如全部分片不可读）：回空的 weflow-message/v1 信封 + 覆盖回执 +
+    // 脱敏 failure（只留 code/message/next，不带 detail 里的本机路径）。与 CLI `messages --json`
+    // 的 READ_FAILED 形状对齐；隐藏/不存在会话仍走原来的通用错误（两者同形）。
+    const readFailure = error?.mcpReadFailure
+    if (!readFailure) throw error
+    const failedMeta = buildReadMeta({ failure: true })
+    const failedEnvelope = createWeFlowEnvelope([], new Date().toISOString(), {
+      requestedFrom: from,
+      requestedTo: to,
+      requestedLimit: limit,
+    })
+    return JSON.stringify({
+      ...failedEnvelope,
+      meta: failedMeta,
+      failure: {
+        code: String(readFailure.code || 'query-failed'),
+        message: String(readFailure.message || '读取失败'),
+        next: String(readFailure.next || 'weflow-cli check --deep --json'),
+      },
+    }, null, 2)
+  }
   // B3：和 CLI/助手读同一条详细读，把分片覆盖回执（可选 meta）附在信封外层；
   // 读失败不再伪装成空消息——原字段不变，只增不改。
-  const svc = chatService as any
   let messages: any[]
   let meta
   let failure: { code: string; message: string; next: string } | undefined
@@ -198,32 +229,57 @@ function parseFrontmatter(text: string): Record<string, any> {
   return fm
 }
 
-function scanArticles(): any[] {
+/**
+ * 扫描已有日报文章。读不了的目录/文件**计数并跳过**（WF27-14）：不能因为一个坏目录
+ * 让整次检索报"工具执行失败"，也不能把只读到一部分说成"未找到匹配文章"。
+ */
+function scanArticles(): { articles: any[]; skipped: number } {
   const results: any[] = []
-  if (!existsSync(BIZ_DAILY)) return results
-  for (const dateDir of readdirSync(BIZ_DAILY).sort().reverse()) {
+  let skipped = 0
+  if (!existsSync(BIZ_DAILY)) return { articles: results, skipped }
+  let dateDirs: string[] = []
+  try {
+    dateDirs = readdirSync(BIZ_DAILY).sort().reverse()
+  } catch {
+    return { articles: results, skipped: 1 }
+  }
+  for (const dateDir of dateDirs) {
     const dp = join(BIZ_DAILY, dateDir)
-    if (!statSync(dp).isDirectory()) continue
-    for (const topic of readdirSync(dp)) {
+    try {
+      if (!statSync(dp).isDirectory()) continue
+    } catch { skipped += 1; continue }
+    let topics: string[] = []
+    try { topics = readdirSync(dp) } catch { skipped += 1; continue }
+    for (const topic of topics) {
       const tp = join(dp, topic)
-      if (!statSync(tp).isDirectory()) continue
-      for (const file of readdirSync(tp)) {
+      try {
+        if (!statSync(tp).isDirectory()) continue
+      } catch { skipped += 1; continue }
+      let files: string[] = []
+      try { files = readdirSync(tp) } catch { skipped += 1; continue }
+      for (const file of files) {
         if (!file.endsWith('.md') || file === 'README.md') continue
-        const content = readFileSync(join(tp, file), 'utf-8')
-        const fm = parseFrontmatter(content)
-        results.push({
-          ...fm,
-          file: join(dateDir, topic, file),
-          dateDir,
-        })
+        try {
+          const content = readFileSync(join(tp, file), 'utf-8')
+          const fm = parseFrontmatter(content)
+          results.push({
+            ...fm,
+            file: join(dateDir, topic, file),
+            dateDir,
+          })
+        } catch { skipped += 1 }
       }
     }
   }
-  return results
+  return { articles: results, skipped }
 }
 
 function searchArticles(args: Record<string, any>): string {
-  let articles = scanArticles()
+  const scan = scanArticles()
+  const scanned = scan.articles.length
+  let articles = scan.articles
+  // 过滤条件只缩小结果集；零命中时要说清是"库是空的"还是"扫了 N 篇没匹配"。
+  const filtered = Boolean(args.keyword || args.topic || args.date)
   if (args.keyword) {
     const kw = String(args.keyword).toLowerCase()
     articles = articles.filter(a =>
@@ -239,14 +295,29 @@ function searchArticles(args: Record<string, any>): string {
     articles = articles.filter(a => a.dateDir === args.date)
   }
   const limit = boundedToolInteger(args.limit, 20, 100)
+  const matched = articles.length
   const top = articles.slice(0, limit)
-  if (!top.length) return '未找到匹配文章'
-  return top.map(a =>
+  // 读了一部分（有目录/文件打不开）时，任何结论都只覆盖可读部分。
+  const readNote = scan.skipped > 0
+    ? `（有 ${scan.skipped} 个日报目录或文件读不了，以下只来自可读部分；零命中不能据此断言没有）`
+    : ''
+  if (!scanned) {
+    if (scan.skipped > 0) return `(日报文章读取失败：${scan.skipped} 个目录或文件读不了；先运行 weflow-cli check --json 检查，` + '不能当作“没有文章”)'
+    return '(还没有日报文章可搜——不是关键词没命中：先在终端运行 weflow-cli daily 生成，或确认 output/biz-daily/ 存在)'
+  }
+  if (!top.length) {
+    return `未找到匹配文章（已扫描 ${scanned} 篇已有日报文章` + (filtered ? '，当前关键词/主题/日期过滤下 0 篇' : '')
+      + '；这是"可读范围内没匹配"，不是"库里没有文章"）' + (readNote ? '\n' + readNote : '')
+  }
+  const pageNote = matched > top.length
+    ? `（共匹配 ${matched} 篇，这里只列前 ${top.length} 篇；可调大 limit（上限 100）或缩小过滤条件）`
+    : ''
+  const head = `匹配 ${matched} 篇，列出 ${top.length} 篇` + (pageNote ? ` ${pageNote}` : '')
+  return [head, readNote, top.map(a =>
     `- [${a.date}] **${a.title || '(无标题)'}** — ${a.source || ''} [${a.topic || ''}] [${(a.tags || []).join(', ')}]\n  ${(a.description || '').slice(0, 120)}`
-  ).join('\n\n')
+  ).join('\n\n')].filter(Boolean).join('\n\n')
 }
 
-/** 整数参数校验（0 也允许的那种；越界抛错，由调用处转成文本）。 */
 function intOption(args: Record<string, any>, name: string, fallback: number, min: number, max: number): number {
   const raw = args?.[name]
   if (raw === undefined || raw === null || raw === '') return fallback
@@ -279,6 +350,16 @@ export function buildServer(): Server {
     {
       capabilities: { tools: {}, resources: {}, prompts: {} },
       instructions: MCP_SERVER_INSTRUCTIONS,
+      // 2026-07-28（WF27-08）：显式声明两代协议版本；不声明时低层 Server 只装旧握手、server/discover 会 -32601
+      supportedProtocolVersions: ['2026-07-28', '2025-11-25', '2025-06-18', '2025-03-26'],
+      // 2026-07-28（WF27-08）：列表/发现结果带缓存元数据；2025 时代请求不会带这些字段
+      cacheHints: {
+        'tools/list': { ttlMs: 60_000, cacheScope: 'public' },
+        'prompts/list': { ttlMs: 300_000, cacheScope: 'public' },
+        'resources/list': { ttlMs: 300_000, cacheScope: 'public' },
+        'resources/templates/list': { ttlMs: 300_000, cacheScope: 'public' },
+        'server/discover': { ttlMs: 300_000, cacheScope: 'public' },
+      },
     }
   )
   // 工具名风格：默认 wechat.*；严格客户端可用 --tool-prefix/--tool-sep 或 WEFLOW_MCP_TOOL_SEP（issue #29 / P0-1）。
@@ -287,7 +368,7 @@ export function buildServer(): Server {
   // **插件工具是动态的**：`plugin.<id>.<tool>` 由本机已启用的插件决定，没有插件时这一项为空，
   // 所以默认行为与加入插件机制前逐字相同。一个起不来的插件只会让它自己那几条消失，
   // 不会让整张工具表报错（D-137）。
-  server.setRequestHandler(ListToolsRequestSchema, async () => {
+  server.setRequestHandler('tools/list', async () => {
     let pluginTools: Awaited<ReturnType<typeof listPluginTools>> = []
     try {
       pluginTools = await listPluginTools()
@@ -317,6 +398,7 @@ export function buildServer(): Server {
             date: { type: 'string', description: '日期 YYYY-MM-DD，默认最新' },
           },
         },
+        outputSchema: GET_DAILY_OUTPUT_SCHEMA,
       },
       {
         name: 'wechat.get_concept',
@@ -462,10 +544,12 @@ export function buildServer(): Server {
         name: exposeCanonicalToolName(tool.name, toolNaming),
       }
     })
-    return { tools }
+    // outputSchema（WF27-13）只加在 get_daily/get_topic 上；v2 SDK 对 tools 的 inputSchema.type 有字面量约束，
+    // 手写工具表是普通对象字面量（type 被推断成 string），这里保持既有运行时输出、只在类型边界收口。
+    return { tools: tools as any }
   })
 
-  server.setRequestHandler(CallToolRequestSchema, async (request) => {
+  server.setRequestHandler('tools/call', async (request) => {
     const { name: requestedName, arguments: args = {} } = request.params
     const name = canonicalizeExposedToolName(requestedName, toolNaming)
 
@@ -476,23 +560,50 @@ export function buildServer(): Server {
 
         case 'wechat.get_daily': {
           const dates = existsSync(BIZ_DAILY) ? readdirSync(BIZ_DAILY).sort().reverse() : []
-          if (args.date && !safeDate(args.date)) return { content: [{ type: 'text', text: '日期无效，请使用 YYYY-MM-DD' }] }
+          if (args.date && !safeDate(args.date)) {
+            const invalid: DailyStructuredOutput = {
+              schema: 'weflow-daily/v1', status: 'invalid_date', date: String(args.date ?? ''),
+              resourceUri: '', contentBytes: 0, hasSourceGap: false, sourceGap: '',
+            }
+            return { content: [{ type: 'text', text: '日期无效，请使用 YYYY-MM-DD' }], structuredContent: invalid }
+          }
           const date = safeDate(args.date) || dates.find(d => /^\d{4}-\d{2}-\d{2}$/.test(d)) || ''
           const readme = safeChildPath(BIZ_DAILY, join(date, 'README.md'))
-          if (!readme || !existsSync(readme)) return { content: [{ type: 'text', text: `未找到 ${date} 的日报` }] }
+          if (!readme || !existsSync(readme)) {
+            const missing: DailyStructuredOutput = {
+              schema: 'weflow-daily/v1', status: 'not_generated', date,
+              resourceUri: '', contentBytes: 0, hasSourceGap: false, sourceGap: '',
+            }
+            return { content: [{ type: 'text', text: `未找到 ${date} 的日报` }], structuredContent: missing }
+          }
           let text = readFileSync(readme, 'utf-8')
           // B3：旧日报的 README 里没有来源状态时，从结构化文件补一句「失败/未更新」缺口；
-          // 新日报已由 README 自带来源状态，不重复贴。
+          // 新日报已由 README 自带来源状态，不重复贴。缺口同时写入 structuredContent（WF27-13）。
+          let sourceGap = ''
           const articlesPath = safeChildPath(BIZ_DAILY, join(date, '.articles.json'))
-          if (articlesPath && existsSync(articlesPath) && !text.includes('来源状态')) {
+          if (articlesPath && existsSync(articlesPath)) {
             try {
-              const gap = dailySourceGapNote(JSON.parse(readFileSync(articlesPath, 'utf-8')))
-              if (gap) text += `\n\n[来源缺口] ${gap}`
+              sourceGap = dailySourceGapNote(JSON.parse(readFileSync(articlesPath, 'utf-8'))) || ''
             } catch { /* 结构化文件坏了：正文照旧返回，不编造来源状态 */ }
           }
-          return { content: [{ type: 'text', text }] }
+          if (sourceGap && !text.includes('来源状态')) text += `\n\n[来源缺口] ${sourceGap}`
+          const structured: DailyStructuredOutput = {
+            schema: 'weflow-daily/v1',
+            status: 'ok',
+            date,
+            resourceUri: `weflow://daily/${date}`,
+            contentBytes: Buffer.byteLength(text, 'utf8'),
+            hasSourceGap: Boolean(sourceGap),
+            sourceGap,
+          }
+          return { content: [{ type: 'text', text }], structuredContent: structured }
         }
 
+        case 'wechat.get_topic': {
+          // WF27-13：与助手共用同一次 topic_space.py 读取；文本逐字不变，另带结构化摘要/来源/分页
+          const { text, structured } = await readTopicToolResult(args)
+          return { content: [{ type: 'text', text }], structuredContent: structured }
+        }
 
         case 'wechat.get_concept': {
           const name = String(args.name)
@@ -653,25 +764,25 @@ export function buildServer(): Server {
   })
 
   // ---- Resources（只读文档入口；成品在 output 根下，不返回本机路径） ----
-  server.setRequestHandler(ListResourcesRequestSchema, async () => ({
+  server.setRequestHandler('resources/list', async () => ({
     resources: listStaticResources(),
   }))
 
-  server.setRequestHandler(ListResourceTemplatesRequestSchema, async () => ({
+  server.setRequestHandler('resources/templates/list', async () => ({
     resourceTemplates: listResourceTemplates(),
   }))
 
-  server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
+  server.setRequestHandler('resources/read', async (request) => {
     const uri = request.params.uri
     return { contents: [readStaticResource(uri, OUTPUT_ROOT)] }
   })
 
   // ---- Prompts（提示词模板；只返回文本，不执行工具） ----
-  server.setRequestHandler(ListPromptsRequestSchema, async () => ({
+  server.setRequestHandler('prompts/list', async () => ({
     prompts: listStaticPrompts(),
   }))
 
-  server.setRequestHandler(GetPromptRequestSchema, async (request) => {
+  server.setRequestHandler('prompts/get', async (request) => {
     return getStaticPrompt(
       request.params.name,
       request.params.arguments as Record<string, string> | undefined,
@@ -705,7 +816,10 @@ export async function startServer() {
 
   const opts = resolveHttpOptions(process.env, process.argv.slice(2))
   if (!opts) {
-    await buildServer().connect(new StdioServerTransport())
+    // WF27-08 试验：serveStdio 按首个请求判代——server/discover 走 2026-07-28，旧 initialize 仍走 2025 握手
+    serveStdio(() => buildServer(), {
+      onerror: (error) => process.stderr.write(`MCP stdio 错误: ${error?.message ?? error}\n`),
+    })
     return
   }
   const running = await startHttpServer(opts, buildServer, (line) => process.stderr.write(line + '\n'))

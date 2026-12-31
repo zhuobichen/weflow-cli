@@ -13,12 +13,24 @@
  *    "你正在浏览的某个网页往 127.0.0.1 发请求"。打开后 Host 头必须对得上，带 Origin 的
  *    浏览器请求也必须在白名单里。
  *
- * 采用**无状态**模式（每个请求一套 server+transport）：这一层只有只读查询，没有要跨请求维持的
+ * 采用**无状态**模式（每个请求一套 server 实例）：这一层只有只读查询，没有要跨请求维持的
  * 会话，无状态就没有"会话之间串了"这类问题。
+ *
+ * 双代协议（WF27-15 / D-292）：按 v2 SDK 迁移指南的 **`isLegacyRequest` 手工路由**模式，
+ * 两代各用各的传输，旧版响应形状不变：
+ * - **modern（2026-07-28）**：`createMcpHandler(factory, { legacy: 'reject', responseMode: 'json' })`
+ *   服务带 `_meta` envelope 的请求（`server/discover`、modern `tools/list` / `tools/call`），
+ *   每请求新建一套 `PerRequestHTTPServerTransport`，结果带 `resultType` / 缓存元数据；
+ * - **legacy（2025 时代）**：保留原来的 `NodeStreamableHTTPServerTransport`（无状态 +
+ *   `enableJsonResponse: true`），`initialize`/2025 请求的 JSON 响应与旧版逐字同形；
+ * - 路由判据只用 SDK 导出的 `isLegacyRequest`（与 `createMcpHandler` 内部分类同一段代码），
+ *   不自己重写；`toWebRequest` 只读一次 Node 请求体，分类后把同一份 `parsedBody` 交给对应传输；
+ * - Host/Origin/令牌/路径四道边界仍在本文件、先于分类与协议处理执行，**与 era 无关**
+ *   （modern 请求不会绕过任何一道）。
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
-import type { Server as McpServer } from '@modelcontextprotocol/sdk/server/index.js'
+import { createMcpHandler, isLegacyRequest, type Server as McpServer } from "@modelcontextprotocol/server";
+import { NodeStreamableHTTPServerTransport, toNodeHandler, toWebRequest } from "@modelcontextprotocol/node";
 import { type HttpOptions } from './httpConfig.js'
 import {
   allowedHostsFor,
@@ -54,6 +66,43 @@ export async function startHttpServer(
   let allowedHosts: string[] = []
   let allowedOrigins: string[] = []
 
+  // modern 腿：只服务 2026-07-28 请求（legacy 请求由 isLegacyRequest 分流走旧传输，不进这里）。
+  const modernHandler = createMcpHandler(() => buildServer(), {
+    legacy: 'reject',
+    // 普通调用回单个 JSON 响应（SSE 订阅流仍为 SSE），与旧版 HTTP 端点的响应形态一致。
+    responseMode: 'json',
+    onerror: (error) => log(`[mcp-http] 请求处理失败: ${error?.message ?? error}`),
+  })
+  const modernNode = toNodeHandler(modernHandler, {
+    onerror: (error) => log(`[mcp-http] 请求处理失败: ${error?.message ?? error}`),
+  })
+
+  /** legacy 腿：与 WF27-15 之前逐字相同的有状态注入方式——无状态 Node 传输 + JSON 响应。 */
+  const handleLegacy = async (
+    req: IncomingMessage, res: ServerResponse, parsedBody?: unknown,
+  ): Promise<void> => {
+    const transport = new NodeStreamableHTTPServerTransport({
+      sessionIdGenerator: undefined,          // 无状态
+      enableJsonResponse: true,               // 不强制 SSE：普通客户端拿 JSON 就好
+      enableDnsRebindingProtection: true,     // SDK 默认 false，必须显式开（与上面 checkLocalRequest 双保险）
+      allowedHosts,
+      allowedOrigins,
+    })
+    const server = buildServer()
+    res.on('close', () => { void transport.close(); void server.close().catch(() => {}) })
+    try {
+      await server.connect(transport)
+      await transport.handleRequest(req, res, parsedBody)
+    } catch (error: any) {
+      log(`[mcp-http] 请求处理失败: ${error?.message ?? error}`)
+      if (!res.headersSent) {
+        json(res, 500, { jsonrpc: '2.0', error: { code: -32603, message: '内部错误' }, id: null })
+      } else if (!res.writableEnded) {
+        res.end()
+      }
+    }
+  }
+
   const handler = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     // 先过统一的本地请求边界（WP6）：Host/Origin 不对的请求在鉴权与路径判断之前就拒掉。
     // SDK 自己也开着 DNS 重绑定防护，这里多一道是**同一套判据**，保证三条 Node 服务行为一致。
@@ -73,22 +122,38 @@ export async function startHttpServer(
       return
     }
 
-    const transport = new StreamableHTTPServerTransport({
-      sessionIdGenerator: undefined,          // 无状态
-      enableJsonResponse: true,               // 不强制 SSE：普通客户端拿 JSON 就好
-      enableDnsRebindingProtection: true,     // SDK 默认 false，必须显式开
-      allowedHosts,
-      allowedOrigins,
-    })
-    const server = buildServer()
-    res.on('close', () => { void transport.close(); void server.close().catch(() => {}) })
     try {
-      await server.connect(transport)
-      await transport.handleRequest(req, res)
+      // 只读一次 Node 请求体（toWebRequest 会消费 req 流），分类与 dispatch 都用这一份：
+      // - legacy 传输走 `parsedBody` 第三参（req 流已读，传输不再读它）；
+      // - modern 侧 `toNodeHandler(req, res, parsedBody)` 用同一份重建 Web Request。
+      const webReq = await toWebRequest(req)
+      const legacy = await isLegacyRequest(webReq)
+      let parsedBody: unknown
+      if (req.method === 'POST') {
+        try {
+          const text = await webReq.clone().text()
+          if (text.length > 0) parsedBody = JSON.parse(text)
+        } catch { parsedBody = undefined }
+      }
+      if (legacy) await handleLegacy(req, res, parsedBody)
+      else await modernNode(req, res, parsedBody)
     } catch (error: any) {
+      if (error?.name === 'RequestBodyTooLargeError' || error?.status === 413) {
+        if (!res.headersSent) {
+          res.setHeader('connection', 'close')
+          json(res, 413, {
+            jsonrpc: '2.0',
+            error: { code: -32000, message: String(error?.message || 'Payload Too Large') },
+            id: null,
+          })
+        }
+        return
+      }
       log(`[mcp-http] 请求处理失败: ${error?.message ?? error}`)
       if (!res.headersSent) {
         json(res, 500, { jsonrpc: '2.0', error: { code: -32603, message: '内部错误' }, id: null })
+      } else if (!res.writableEnded) {
+        res.end()
       }
     }
   }
@@ -106,6 +171,18 @@ export async function startHttpServer(
     port,
     // `close()` 必须保证返回：MCP 的 `GET /mcp` SSE 流与 keep-alive 连接会让裸 `server.close()`
     // 永不回调；`closeHttpServer` 主动关闭连接并有超时兜底，避免 SIGINT/SIGTERM 退出挂死。
-    close: () => closeHttpServer(httpServer),
+    close: async () => {
+      // 关掉 modern 路径的在途交换（有界：1s 兜底），同时断开 keep-alive/SSE 连接。
+      const boundedModernClose = (async () => {
+        try {
+          const wait = new Promise<void>((resolve) => {
+            const timer = setTimeout(resolve, 1000)
+            timer.unref?.()
+          })
+          await Promise.race([modernHandler.close().catch(() => {}), wait])
+        } catch { /* 关不掉也要继续收尾 */ }
+      })()
+      await Promise.allSettled([closeHttpServer(httpServer), boundedModernClose])
+    },
   }
 }

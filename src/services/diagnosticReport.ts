@@ -156,7 +156,7 @@ export function diagnose(input: DiagnosticInput): DiagnosticFinding[] {
     out.push({
       level: 'blocker',
       title: 'Python 不可用（读微信库的那一步跑不起来）',
-      hint: 'Windows 上最常见的是只装了应用商店的 python 占位程序。装一个真正的 Python 3.10+，'
+      hint: 'Windows 上最常见的是只装了应用商店的 python 占位程序。装一个真正的 Python 3.11+（推荐 3.12），'
         + '确认 `python --version` 能打出版本号，再重试。',
     })
   } else if (missing.includes('sqlcipher3')) {

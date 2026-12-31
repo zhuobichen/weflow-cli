@@ -38,7 +38,7 @@ SCRIPTS = ROOT / 'scripts'
 
 #: 必须用 output_root() 的脚本：它们都读或写 output/biz-daily 或 output/ai-reports
 MUST_USE_OUTPUT_ROOT = (
-    'biz_daily.py',
+    'daily/biz_daily.py',
     'classify_daily.py',
     'generate_ai_report.py',
 )

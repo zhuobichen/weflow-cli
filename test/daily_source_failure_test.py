@@ -57,7 +57,7 @@ class SourceFailureTest(unittest.TestCase):
     def test_daily_source_status_marks_read_failure_as_failed_not_empty(self):
         # The catch blocks in biz_daily turn a raised reader error into state=failed
         # with the aggregate error code; keep that wiring pinned.
-        source = (SCRIPTS / 'biz_daily.py').read_text(encoding='utf-8')
+        source = (SCRIPTS / 'daily' / 'biz_daily.py').read_text(encoding='utf-8')
         self.assertIn("extra, state, error = [], 'failed', 'BROWSER_HISTORY_READ_FAILED'", source)
         self.assertIn("extra, state, error = [], 'failed', 'FEED_MEMORY_READ_FAILED'", source)
 

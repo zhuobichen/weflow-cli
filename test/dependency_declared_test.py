@@ -164,7 +164,7 @@ class DependencyDeclaredTests(unittest.TestCase):
 
     def test_every_script_import_is_declared_or_allowed(self):
         missing = {}
-        for path in sorted(SCRIPTS.glob('*.py')):
+        for path in sorted(p for p in SCRIPTS.rglob('*.py') if '__pycache__' not in p.parts):
             bad = undeclared(collect_imports(path.read_text(encoding='utf-8')), self.declared)
             if bad:
                 missing[path.name] = bad
@@ -176,7 +176,7 @@ class DependencyDeclaredTests(unittest.TestCase):
     def test_allowlist_entries_are_actually_used(self):
         """名单不许腐化：写了"刻意不声明"却没人导入，就该删掉。"""
         used = set()
-        for path in sorted(SCRIPTS.glob('*.py')):
+        for path in sorted(p for p in SCRIPTS.rglob('*.py') if '__pycache__' not in p.parts):
             used |= collect_imports(path.read_text(encoding='utf-8'))
         stale = [name for name in ALLOWED_UNDECLARED if name not in used]
         self.assertEqual(stale, [], f'允许名单里这些条目已经没人导入了，请删除：{stale}')

@@ -89,7 +89,7 @@ class VoiceWiringTests(unittest.TestCase):
         """
         self.assertEqual(os.path.normpath(cn.VOICE_CACHE_DIR),
                          os.path.normpath(wv.DEFAULT_CACHE_DIR))
-        with open(os.path.join(SCRIPTS, 'export_chat_html.py'), encoding='utf-8') as handle:
+        with open(os.path.join(SCRIPTS, 'export', 'export_chat_html.py'), encoding='utf-8') as handle:
             self.assertIn('wechat_voice.DEFAULT_CACHE_DIR', handle.read(),
                           '导出侧也该引用同一份定义，而不是自己拼一个路径')
 

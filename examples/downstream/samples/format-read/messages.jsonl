@@ -1,0 +1,2 @@
+{"localId": 201, "isSend": false, "createTime": 1704067200, "localType": 3, "messageType": "image", "senderUsername": "wxid_example_a", "parsedContent": "[图片]", "rawContent": "[图片]", "media": "media/example.jpg", "mediaKind": "image"}
+{"localId": 202, "isSend": true, "createTime": 1704067260, "localType": 1, "messageType": "text", "senderUsername": "wxid_example_me", "parsedContent": "JSONL 消息：收到", "rawContent": "JSONL 消息：收到"}

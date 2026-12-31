@@ -90,7 +90,7 @@ export async function runSetupCommand(
       }
       deps.log(chalk.cyan('\nsetup 计划（--dry-run，不执行）'))
       deps.log(chalk.gray(`  venv: ${plan.venvDir}${deps.existsSync(plan.venvDir) ? '（已存在，默认复用）' : ''}`))
-      deps.log(chalk.gray(`  创建者: ${plan.creator ?? '未找到可运行的 Python（先装 Python 3.10+）'}`))
+      deps.log(chalk.gray(`  创建者: ${plan.creator ?? '未找到可运行的 Python（先装 Python 3.11+，推荐 3.12）'}`))
       deps.log(chalk.gray(`  安装: ${plan.packages.join(' ')}`))
       for (const sub of plan.substitutions) deps.log(chalk.gray(`  替换: ${sub}`))
       for (const warn of plan.warnings) deps.log(chalk.yellow(`  ⚠ ${warn}`))

@@ -5,6 +5,34 @@ import { accessSync, constants, existsSync, mkdirSync, readFileSync, unlinkSync,
 import { homedir } from 'os'
 
 /**
+ * 支持的最低 Python 版本（WF27-22 / D-296）。
+ *
+ * 2027-09 复核：3.12 为主力推荐；3.13 已测 Windows 原生依赖；3.11 为旧环境
+ * （上游 2027-10 结束维护后退出）；3.10 自 2026-10-01 已结束上游维护，且当前
+ * 锁文件里的 `numpy==2.3.5` 要求 Python >=3.11，已无法安装完整依赖。
+ *
+ * **3.11 退出步骤**：把 MINOR 从 11 改成 12，同步 install.sh / install.ps1 的
+ * `(3, 11)`、CI 的 `python311-legacy` job、REQUIRES.python 与文档；步骤见
+ * `docs/ops/2027-22-python-support-review.md`。
+ */
+export const MIN_PYTHON = { major: 3, minor: 11 } as const
+export const MIN_PYTHON_LABEL = `${MIN_PYTHON.major}.${MIN_PYTHON.minor}+`
+
+/** 从 `Python 3.12.13` / `3.13.14` / `py 3.11` 里取主次版本；取不到返回 null。 */
+export function pythonVersionFromText(text: string): { major: number; minor: number } | null {
+  const m = /(\d+)\.(\d+)/.exec(String(text ?? ''))
+  if (!m) return null
+  return { major: Number(m[1]), minor: Number(m[2]) }
+}
+
+/** 版本文本是否达到当前最低支持版本（MIN_PYTHON）。 */
+export function pythonVersionSupported(text: string): boolean {
+  const v = pythonVersionFromText(text)
+  if (!v) return false
+  return v.major > MIN_PYTHON.major || (v.major === MIN_PYTHON.major && v.minor >= MIN_PYTHON.minor)
+}
+
+/**
  * Python 解释器探测与缓存（B1 旧解释器/缓存场景）。
  *
  * 原来的缓存只记 “路径 + 时间”，读回时只确认路径还可执行：
