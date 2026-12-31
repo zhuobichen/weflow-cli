@@ -53,11 +53,11 @@ function conceptsOnly(paths: string[]): string[] {
   return [...new Set(paths.map(tail2).filter(p => /^(Wiki|Chat)\/Concepts$/.test(p)))]
 }
 
-/** 源头：`scripts/_utils.py` 的 `KNOWLEDGE_LINES`（每条线 = 线 id + 根 + 线内概念目录）。
+/** 源头：`scripts/common/paths.py` 的 `KNOWLEDGE_LINES`（WP4 从 `_utils.py` 拆出；每条线 = 线 id + 根 + 线内概念目录）。
  *  2026-10-10 起概念目录由它派生（`CONCEPT_DIRS = concept_dirs()`）—— 条目里的括号会把
  *  `block(..., ')')` 提前截断，所以结束标记用下一段的开头。 */
 function fromUtils(): string[] {
-  const text = block(read('scripts', '_utils.py'), 'KNOWLEDGE_LINES = (', '\nCONCEPT_DIRS', 'scripts/_utils.py')
+  const text = block(read('scripts', 'common', 'paths.py'), 'KNOWLEDGE_LINES = (', '\nCONCEPT_DIRS', 'scripts/common/paths.py')
   return conceptsOnly(quoted(text))
 }
 
@@ -108,8 +108,8 @@ test('两条线的展示名：Python 一份、TS 一份，字必须一样', () =
   const pairs = (text: string): Record<string, string> => Object.fromEntries(
     [...text.matchAll(/'?(\w+)'?\s*:\s*'([^']+)'/g)].map(m => [m[1].toLowerCase(), m[2]]))
 
-  const py = pairs(block(read('scripts', '_utils.py'), 'LINE_LABELS = {', '}', 'scripts/_utils.py'))
-  assert.deepEqual(py, { wiki: '文章线', chat: '聊天线' }, '_utils.LINE_LABELS 是这份清单的源头')
+  const py = pairs(block(read('scripts', 'common', 'paths.py'), 'LINE_LABELS = {', '}', 'scripts/common/paths.py'))
+  assert.deepEqual(py, { wiki: '文章线', chat: '聊天线' }, 'common/paths.LINE_LABELS 是这份清单的源头')
 
   const ts = pairs(block(read('src', 'services', 'assistantToolWiki.ts'),
     'export const VAULT_LINE_LABELS', '}', 'src/services/assistantToolWiki.ts'))
