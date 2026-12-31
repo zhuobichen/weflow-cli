@@ -128,7 +128,7 @@ exit 1 / 其它 → 失败；读信封的 code 决定重试、换参数、还是
 | `sourcepro5/WeChatAgent` | 2,358 | 内置组件（`components/weflow-cli/`） | 也依赖 npm 包 |
 | `863401402/she-love-me` | 1,073 | 脚本调用导出（`scripts/convert_weflow_cli.py`） | `weflow-message/v1` 的第一个消费者 |
 | `zakir300408/wechat-bridge` | 1 | npm 依赖（钉 `1.21.15`） | 建议升到 `^1.28.1` |
-| `TianbinLiu/WhaleStart` | 0 | **vendored 快照**（`project/components/weflow-cli/scripts/` 只有 2 个文件） | 快照停在 1.21 时代，见 [EMBEDDING](./EMBEDDING.md) 的"6 个文件" |
+| `TianbinLiu/WhaleStart` | 0 | **vendored 快照**（`project/components/weflow-cli/scripts/` 只有 2 个文件） | 快照停在 1.21 时代，见 [EMBEDDING](./EMBEDDING.md) 的"10 个文件" |
 | `xiaomanxing91/WeChatAgent-MI` | 2 | **vendored 快照**（`resources/project/components/weflow-cli/`） | 同上 |
 | `DLBorjigin/zanmenliaotian-ai-exporter` | 58 | Skill 引用 | — |
 | `my12yyds/WeChatGirl` | 18 | 引用 | — |

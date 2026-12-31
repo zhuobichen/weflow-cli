@@ -215,6 +215,8 @@ jobs:
           cp -r dist "$pkg/dist"
           mkdir -p "$pkg/scripts"
           cp scripts/_utils.py "$pkg/scripts/_utils.py"
+          # WP4：_utils 的纯函数簇已拆到 scripts/common/，只拷 _utils.py 会 ModuleNotFoundError
+          cp -r scripts/common "$pkg/scripts/common"
           printf '%s\n' '{"name":"weflow-cli","version":"0.0.0","type":"module"}' > "$pkg/package.json"
           chmod -R a-w "$pkg"
 

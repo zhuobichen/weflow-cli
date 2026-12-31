@@ -6,6 +6,10 @@
  * 那时依赖只有这两个文件；现在 `nt_decrypt.py` 还 import `_cli` / `_utils` / `database_cache` /
  * `key_cache`，只拷两个会直接 ImportError。所以这份清单必须机器可读，并由测试对着真实
  * import 闭包钉住（`test/vendored_scripts_test.py`）：我们哪天加一条本地 import，测试会红。
+ *
+ * 2026-12-31（WP4）：`_utils.py` 的纯函数簇拆到 `scripts/common/`，所以清单里多出 4 个文件
+ * （包本身 + 三个模块）。**子目录结构要原样拷**（`scripts/common/formatting.py` 不能拍平成
+ * `scripts/formatting.py`），否则 `_utils` 的 `from common.formatting import …` 仍然失败。
  */
 export const VENDORED_SCRIPTS = [
   'scripts/nt_decrypt.py',
@@ -14,6 +18,10 @@ export const VENDORED_SCRIPTS = [
   'scripts/_utils.py',
   'scripts/database_cache.py',
   'scripts/key_cache.py',
+  'scripts/common/__init__.py',
+  'scripts/common/formatting.py',
+  'scripts/common/paths.py',
+  'scripts/common/io_atomic.py',
 ] as const
 
 /**
