@@ -1,6 +1,10 @@
 # Project State
 
-- **Node 22.13 启动修复（待发布）** 在真正打开 SQLite 数据库时才加载内置模块。用合成夹具在 Node 22.13.1 复现了空收藏列表 JSON 正常但 stderr 含实验性警告的失败。保留原有空结果、失败退出和 stderr 断言。
+- **Node 22.13 启动修复（D-276，待发布）** 在真正打开 SQLite 数据库时才加载内置模块。在 Node 22.13.1 上复核：`capabilities --json` 的 stderr 为 0 字节（直接 `import('node:sqlite')` 的对照仍输出 ExperimentalWarning）；`help-startup` 5/5 通过。保留原有空结果、失败退出和 stderr 断言。
+
+- **Node 26 开发加载警告（D-277，待发布）** `tsx` 升级到 `^4.23.18`（锁文件同步），不屏蔽 stderr、不放宽断言：Node 26.15.1 下 8 个相关测试文件 75/75 通过，Node 24.24.0 同样 75/75，Node 22.13.1 的 `help-startup` 5/5 通过。`docs/AI_INTERFACE.md` 同步纠正 MCP “仅只读”的旧概述（写文件 2 项、云端需确认 4 项、联网 9 项、`search_knowledge` 的 DashScope 查询词行为）。
+
+- **公开分发状态（2026-12-31 复核）** npm/GitHub Release/Registry 仍为 1.39.0；v1.40.0 tag 的 Release 运行 52798180085 在 TypeScript tests 失败，分支 `fix/star-kit-release-readme` 的 D-276 修复尚未并入主线；未发布前以注册表为准。
 
 - **本地测试分层（D-275）** 维护者在源码仓库用 `npm run test:plan` 查看范围，`npm run test:changed` 跑局部反馈，`npm run test:full` 做合并前回归。CI、发布与 `npm test` 入口不变。见 [测试说明](TESTING.md)。
 

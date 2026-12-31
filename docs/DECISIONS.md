@@ -7436,3 +7436,9 @@ ad-hoc 重签；只在 4.2.1 + Ventura(x86_64) 验证过。
 **Decision.** 【实测】只在调用数据库构造函数前通过已有的 `createRequire` 加载 `node:sqlite`，启动路径使用类型导入。保留原有 SQLite 打开方式、错误处理和测试断言。
 
 **Reason.** 【实测】Node 22.13.1 在模块第一次加载时产生实验性警告，令不使用该模块的空收藏列表命令也向 stderr 写入内容。按需加载能保持这些命令的输出干净，并保留实际调用 SQLite 时的运行时提示。
+
+## D-277: Node 26 开发加载器升级与 MCP 能力说明校正
+
+**Decision.** 【实测】将开发依赖 `tsx` 由 `^4.19.0`（锁文件解析 4.21.0）升级到 `^4.23.18` 并更新 `package-lock.json`；不修改测试断言、不屏蔽 stderr，也不改运行时代码。将 `docs/AI_INTERFACE.md` 的 MCP 概述改为引用 `capabilities.safety.mcpSurface`（`writesFiles` / `callsCloudModels` / `requiresConfirm`）与 `tools/list` 注解：两个本地写文件工具（`export_chat` / `topic_scan`）、四个需 `confirm:true` 的云端工具、九个 `openWorldHint=true` 工具，并单独写明 `search_knowledge` 在本地无命中且配置 `dashscopeApiKey` 时会发出查询词；注解只作提示，不替代权限检查。
+
+**Reason.** 【实测】Node 26.15.1 下 `tsx` 4.21.0 的 `module.register()` 触发 DEP0205 警告，令 `output-fav-failure.test.ts` 的空 stderr 断言失败；升级到 4.23.18 后同一组 8 个文件 75/75 通过（Node 24.24.0 同样 75/75，Node 22.13.1 的 `help-startup` 5/5 通过），无需把源码入口测试换成编译入口或放宽断言。MCP 当前有写文件与联网/云端工具，原概述"仅提供有界读取"会误导宿主与用户；把清单写成从 capabilities/注解可核对的对应关系，避免文档与 `mcp-server/toolAnnotations.ts` 漂移。

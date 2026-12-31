@@ -6,8 +6,14 @@ weflow-cli 的 AI 接入分为三层：
 2. **结构化 CLI**：读取型命令优先使用 `--json`，避免解析表格、颜色和自然语言日志。
 3. **MCP**：本地 Agent 可使用 stdio MCP；消息数据优先使用 `wechat.export_messages`，返回 `weflow-message/v1`，外层另带可选 `meta`（`coverage/shards/warnings`，分片覆盖回执）与脱敏 `failure`（读失败时不当作空消息）。
 
-默认 MCP 仅提供有界读取和本地转换能力，不提供消息发送、公众号发布、长期记忆写入、待办修改、配置变更或删除。需要副作用的自动化必须改用具备项目自身预览和确认协议的显式 CLI 工作流。
-Agent 可先调用 `capabilities --json`，并检查 `safety.mcpDefaultReadOnly`，再决定是否使用 MCP。
+**MCP 默认并非纯只读**（`capabilities --json` 的 `safety.mcpDefaultReadOnly=false`；以实际 `tools/list` 的 `annotations` 与下表为准）：
+
+- **会写本地文件（2 项，`readOnlyHint=false`）**：`wechat.export_chat`、`wechat.topic_scan`，产物写在本地 `output/`；它们不经 `confirm:true` 门，调用前须由宿主按用户意图确认。
+- **会调用云端模型且需显式 `confirm:true`（4 项）**：`wechat.search_chats`、`wechat.who_owes_reply`、`wechat.search_semantic`、`wechat.draft_reply`。不带 `confirm:true` 时只返回预览/不发正文。
+- **其他联网读取（`openWorldHint=true`）**：`wechat.read_favorite`、`wechat.get_weread`、`wechat.fetch_article`、`wechat.search_public`，以及 `wechat.search_knowledge`——后者在本地知识库无命中且配置了 `dashscopeApiKey` 时，会把查询词发给 DashScope 做语义检索。MCP 面共 9 项带 `openWorldHint=true`。
+- **不提供**：消息发送、公众号发布、长期记忆写入（`save_memory` 被排除）、待办修改（`set_todo_status` 被排除）、配置变更、删除或提权工具；需要这些副作用的自动化走具备项目自身预览与确认协议的显式 CLI 工作流。
+
+`annotations`（`readOnlyHint` / `destructiveHint` / `idempotentHint` / `openWorldHint`）只是协议提示，**不替代** `confirm:true` 门、来源/授权校验与出网隐私判断。Agent 应先用 `capabilities --json` 读取 `safety.mcpSurface`（`writesFiles`、`callsCloudModels`、`requiresConfirm`）并与实际 `tools/list` 注解交叉核对，再决定是否使用 MCP；实际调用规则以 `mcp-server/index.ts` 与 `src/services/assistantTools.ts` 为准。
 
 ## 推荐调用顺序
 
