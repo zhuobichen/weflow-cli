@@ -5,8 +5,8 @@
 > **路线类文档分工**（避免混淆）：本文件 = 当前路线与交接步骤；
 > [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) = 近期可执行计划；
 > [docs/ROADMAP.md](docs/ROADMAP.md) = 改进方向草案；
-> [docs/NEXT_ACTIONS.md](docs/NEXT_ACTIONS.md) = 某阶段的行动建议（历史）。
-> `docs/DEEPSEEK_V4_FLASH施工文档.md` / `docs/JEV应用施工文档.md` 是**历史施工稿**，仅作记录。
+> [docs/archive/NEXT_ACTIONS.md](docs/archive/NEXT_ACTIONS.md) = 某阶段的行动建议（历史）。
+> `docs/archive/DEEPSEEK_V4_FLASH施工文档.md` / `docs/archive/JEV应用施工文档.md` 是**历史施工稿**，仅作记录。
 
 ## 已完成基线
 

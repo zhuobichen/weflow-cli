@@ -109,7 +109,7 @@ CLI_WRAPPER = re.compile(r'\b(?:npx\s+tsx|node)\s+\S*[\\/]?(?:cli\.cjs|weflow-cl
 def cli_wrapped_lines(text):
     """**换了个写法的 CLI 调用**：`node cli.cjs capabilities --json` → [(行号, 'weflow-cli …')]。
 
-    文档里这种写法有几处（`docs/DEEPSEEK_V4_FLASH施工文档.md`、`docs/RELEASING.md`），它们的命令与
+    文档里这种写法有几处（`docs/archive/DEEPSEEK_V4_FLASH施工文档.md`、`docs/RELEASING.md`），它们的命令与
     旗标和 `weflow-cli …` 是同一套东西，所以用同一个判据（CLI 自己的 `--help`）来验 —— 此前它们
     **一条都没被扫到**（只认行首的 `weflow-cli `）。要求文件名是 `cli.cjs`/`weflow-cli.ts`：
     `node scripts/graph3d_check.mjs --flag` 那种是**别的脚本自己的旗标**，不该拿 CLI 的表去比。
@@ -256,12 +256,17 @@ def default_files():
     它们会成段引用**当时**的命令，拿今天的 CLI 去校验必然假阳性。其余 `docs/*.md` 都扫：
     2026-10-11 就是这份集合里的 `OPERATIONS.md` 抓到了"文档教用户敲一个 CLI 没有的旗标"
     （`search --no-rerank`），而只扫两份 README 时它一条也扫不到。
+
+    WP1 起 OPERATIONS 按场景分卷到 `docs/ops/*.md`，这些**用户排障文档**同样要扫；
+    `docs/archive/` 与 `docs/decisions/` 是按性质归档的历史记录，不扫（否则历史命令会假阳性）。
     """
     out = ['README.md', 'README.en.md', 'OPERATIONS.md', 'ARCHITECTURE.md',
            'CONTRIBUTING.md', 'SECURITY.md']
     out += ['docs/' + os.path.basename(p)
             for p in sorted(glob.glob(os.path.join(ROOT, 'docs', '*.md')))
             if os.path.basename(p) != 'DECISIONS.md']
+    for p in sorted(glob.glob(os.path.join(ROOT, 'docs', 'ops', '*.md'))):
+        out.append('docs/ops/' + os.path.basename(p))
     return out
 
 

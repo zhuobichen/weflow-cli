@@ -57,6 +57,24 @@ function writersFromAnnotations(): string[] {
     .sort()
 }
 
+test('高频必读文档行数上限（WP1 防反弹）：超线先归档历史条目，不再无限追加', () => {
+  const limits: Array<[string, number]> = [
+    ['README.md', 350],
+    ['README.en.md', 350],
+    ['docs/PROJECT_STATE.md', 350],
+    ['OPERATIONS.md', 400],
+  ]
+  for (const [file, limit] of limits) {
+    const lines = readFileSync(join(ROOT, file), 'utf8').split(/\r?\n/).length
+    assert.ok(lines <= limit,
+      `${file} 现有 ${lines} 行，超过 ${limit} 行上限；请先归档历史条目/移入 docs/archive 或 docs/ops 再追加`)
+  }
+  // 反空扫：这些文件确实存在且非空（路径写错时不能静默通过）
+  for (const [file] of limits) {
+    assert.ok(readFileSync(join(ROOT, file), 'utf8').trim().length > 100, `${file} 内容异常`)
+  }
+})
+
 test('F1 索引覆盖：docs/COMMANDS.md 覆盖运行时每个顶层命令（删一个入口 → 失败；真实文档 → 通过）', () => {
   const commands = runtimeTopLevel()
   const real = run(process.execPath, ['scripts/check_command_index.mjs', '--json'])

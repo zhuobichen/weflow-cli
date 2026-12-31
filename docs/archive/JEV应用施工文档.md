@@ -1,7 +1,7 @@
 # Jev 在 weflow-cli 的应用 · 施工文档
 
 > 🗄️ **历史施工稿（1.7.0 时期）**：本文件是当时的开发执行书，留作记录，**不是当前路线**。
-> 当前能力与限制以 [PROJECT_STATE.md](PROJECT_STATE.md) 为准，Jev 相关取舍见 [DECISIONS.md](DECISIONS.md)。
+> 当前能力与限制以 [PROJECT_STATE.md](../PROJECT_STATE.md) 为准，Jev 相关取舍见 [DECISIONS.md](../DECISIONS.md)。
 
 > 用途：交给代码 Agent（或开发者）接手 weflow-cli 中 Jev（TypeSafe 决策模型）相关的后续工作。
 > 项目：weflow-cli 1.7.0
@@ -20,7 +20,7 @@ Jev 已经接入并落地在六个地方。这份文档回答三个问题：**�
 3. **在新增判断点时正确使用 Jev（P1）**。契约、失败取向、边界见 §3 与 §6。
 4. **不要重做已经定了的事**。有几件看起来像"改进"的事已经被量过并明确否掉或推迟，见 §5。
 
-长期路线见 [ROADMAP.md](ROADMAP.md)；安全与架构取舍见 [DECISIONS.md](DECISIONS.md)（Jev 相关决策编号见 §4 末尾）。**本文件是施工执行书。**
+长期路线见 [ROADMAP.md](../ROADMAP.md)；安全与架构取舍见 [DECISIONS.md](../DECISIONS.md)（Jev 相关决策编号见 §4 末尾）。**本文件是施工执行书。**
 
 ---
 

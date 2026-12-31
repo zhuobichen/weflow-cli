@@ -31,7 +31,7 @@
 | --- | --- |
 | 看懂架构与模块边界 | [ARCHITECTURE](../ARCHITECTURE.md) |
 | 知道当前能做什么、不能做什么 | [PROJECT_STATE](./PROJECT_STATE.md) |
-| 理解为什么这么设计 | [DECISIONS](./DECISIONS.md) · [POSITIONING](./POSITIONING.md) |
+| 理解为什么这么设计 | [DECISIONS](./DECISIONS.md)（索引 + 活跃卷；历史卷 [D-001–D-100](./decisions/D-001-100.md) · [D-101–D-200](./decisions/D-101-200.md)）· [POSITIONING](./POSITIONING.md) |
 | 给它加一个功能 | [EXTENDING](./EXTENDING.md) |
 | 跑测试、了解环境纪律 | [TESTING](./TESTING.md) |
 | 发布一个版本 | [RELEASING](./RELEASING.md) · [NPM-PUBLISH](./NPM-PUBLISH.md) |
@@ -41,8 +41,9 @@
 ## 说明
 
 - 多数文档目前为简体中文；平台与部分专题有英文版（见各篇链接）。
-- `DECISIONS` / `AGENT_EXPERIMENTS` / `PROJECT_STATE` 等是追加型档案，篇幅较长，按需查阅，不必通读。
-- 路线类文档有重叠，都是**维护者向**，入门不必看：`plan.md`（当前路线）/ `IMPLEMENTATION_PLAN.md`（近期可执行计划）/
-  `ROADMAP.md`（改进草案）/ `NEXT_ACTIONS.md`（阶段行动建议）；`DEEPSEEK_V4_FLASH施工文档.md` / `JEV应用施工文档.md`
-  是历史施工稿。它们被多处交叉引用，合并需谨慎（先改引用再动文件）。
+- `PROJECT_STATE` 只保留“当前态”快照（≤350 行）；`DECISIONS` 按百位分卷（主文件留核心原则索引 + D-201 起活跃卷）；
+  `CHANGELOG` 根目录只留 1.30.0 及以后；`OPERATIONS` 根页只做导航，分卷在 [docs/ops/](./ops/)；`AGENT_EXPERIMENTS` 只留结论速查表，过程在归档。
+  归档历史见 [docs/archive/](./archive/)（含旧 CHANGELOG、`NEXT_ACTIONS.md`、JEV/DeepSeek 历史施工稿、Agent 实验过程）。
+- 路线类文档都是**维护者向**，入门不必看：`plan.md`（当前路线）/ `IMPLEMENTATION_PLAN.md`（近期可执行计划）/
+  `ROADMAP.md`（改进草案）；历史行动建议与施工稿已移入 [docs/archive/](./archive/)，旧链接已更新。
 - 回到项目门面：[README](../README.md) · [English](../README.en.md)。

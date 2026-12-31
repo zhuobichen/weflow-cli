@@ -25,13 +25,21 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const DECISIONS = join(ROOT, 'docs', 'DECISIONS.md')
-const text = readFileSync(DECISIONS, 'utf8')
+const DECISIONS_DIR = join(ROOT, 'docs', 'decisions')
+/** WP1：决策按百位分卷归档；校验必须聚合主文件（索引 + D-201 起活跃卷）与 docs/decisions/*.md。 */
+const DECISION_FILES = [
+  DECISIONS,
+  ...(existsSync(DECISIONS_DIR)
+    ? readdirSync(DECISIONS_DIR).filter(f => f.endsWith('.md')).sort().map(f => join(DECISIONS_DIR, f))
+    : []),
+]
+const text = DECISION_FILES.map(f => readFileSync(f, 'utf8')).join('\n')
 
 /**
  * 已知的历史跳号（`D-x` 到 `D-y` 之间缺号）。**只许变短，不许变长**——
@@ -58,6 +66,21 @@ function decisionNumbers(input = text): number[] {
 test('编号识别三种标题，复盘子标题不重复计入', () => {
   const fixture = '## D-001: A\n## D-002：B\n## D-003 C\n### D-003 复盘'
   assert.deepEqual(decisionNumbers(fixture), [1, 2, 3])
+})
+
+test('决策分卷归档：主文件保留索引与活跃卷，历史卷存在（不能只读主文件）', () => {
+  assert.ok(DECISION_FILES.length >= 3, `只找到 ${DECISION_FILES.length} 个决策文件（主文件 + 归档卷）`)
+  for (const file of DECISION_FILES) {
+    const body = readFileSync(file, 'utf8')
+    assert.ok(body.trim().length > 100, `${file} 为空`)
+  }
+  const main = readFileSync(DECISIONS, 'utf8')
+  assert.match(main, /## 核心不可变原则索引/, '主文件应保留核心原则索引')
+  assert.match(main, /docs\/decisions\/D-001-100\.md|\.\/decisions\/D-001-100\.md/, '主文件应链接 D-001–D-100 归档卷')
+  assert.match(main, /docs\/decisions\/D-101-200\.md|\.\/decisions\/D-101-200\.md/, '主文件应链接 D-101–D-200 归档卷')
+  const all = decisionNumbers()
+  assert.ok(all.includes(201) && all.includes(277), '聚合读取应覆盖历史卷与活跃卷')
+  assert.ok(all.includes(1) && all.includes(200), '聚合读取应覆盖两份历史卷')
 })
 
 test('代码里引用的 D-编号，文档里必须存在', () => {

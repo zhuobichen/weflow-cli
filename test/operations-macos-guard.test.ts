@@ -10,13 +10,28 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 
-const doc = readFileSync(join(process.cwd(), 'OPERATIONS.md'), 'utf8')
+const OPS_DIR = join(process.cwd(), 'docs', 'ops')
+/** WP1：OPERATIONS 已分卷；macOS 小节按场景在 docs/ops/ 里，检查要聚合根导航 + 所有分卷。 */
+const files = [
+  join(process.cwd(), 'OPERATIONS.md'),
+  ...(existsSync(OPS_DIR)
+    ? readdirSync(OPS_DIR).filter(f => f.endsWith('.md')).sort().map(f => join(OPS_DIR, f))
+    : []),
+]
+const doc = files.map(f => readFileSync(f, 'utf8')).join('\n')
 
 test('排障章节里有 macOS 专属小节', () => {
   assert.match(doc, /### macOS：/, '要有独立的 macOS 小节，而不是散在 Windows 条目里')
+})
+
+test('OPERATIONS 根页保留分卷导航，正文不再回到单体大手册', () => {
+  const root = readFileSync(join(process.cwd(), 'OPERATIONS.md'), 'utf8')
+  assert.match(root, /docs\/ops\/KEY_AND_INIT\.md/, '根页应链接密钥/初始化分卷')
+  assert.match(root, /docs\/ops\/DAILY_READER\.md/, '根页应链接日报/阅读器分卷')
+  assert.ok(root.split(/\r?\n/).length <= 400, 'OPERATIONS.md 根页超过 400 行')
 })
 
 test('macOS 小节覆盖真机上真实撞过的那几类问题', () => {

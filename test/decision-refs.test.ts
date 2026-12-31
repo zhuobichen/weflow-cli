@@ -14,14 +14,21 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 
 const ROOT = process.cwd()
 const read = (...parts: string[]) => readFileSync(join(ROOT, ...parts), 'utf8')
 
-const decisions = read('docs', 'DECISIONS.md')
+const DECISIONS_DIR = join(ROOT, 'docs', 'decisions')
+const decisionFiles = [
+  join(ROOT, 'docs', 'DECISIONS.md'),
+  ...(existsSync(DECISIONS_DIR)
+    ? readdirSync(DECISIONS_DIR).filter(f => f.endsWith('.md')).sort().map(f => join(DECISIONS_DIR, f))
+    : []),
+]
+const decisions = decisionFiles.map(file => readFileSync(file, 'utf8')).join('\n')
 const defined = new Set([...decisions.matchAll(/^## D-(\d+)/gm)].map(m => Number(m[1])))
 /** 已备案的空号：文件里明确写着"从未使用"的那些 */
 const documentedGaps = new Set(

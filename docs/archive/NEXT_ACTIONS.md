@@ -2,7 +2,7 @@
 
 > 编写日期：2026-10-14
 > 依据：本地仓库 `package.json` 的 1.11.1 版本、截至本次梳理的提交与工作区状态。
-> 用途：把近期改进方向拆成可以独立评审、实现和验收的任务。项目现状以 [PROJECT_STATE.md](PROJECT_STATE.md)、技术取舍以 [DECISIONS.md](DECISIONS.md) 为准。
+> 用途：把近期改进方向拆成可以独立评审、实现和验收的任务。项目现状以 [PROJECT_STATE.md](../PROJECT_STATE.md)、技术取舍以 [DECISIONS.md](../DECISIONS.md) 为准。
 
 ## 建议结论
 
@@ -226,11 +226,11 @@
 
 ## 相关资料
 
-- [整体路线图](ROADMAP.md)
-- [项目当前状态](PROJECT_STATE.md)
-- [功能增强方案](FUNCTIONAL-IMPROVEMENT-SPEC.md)
-- [同步与任务状态契约](SYNC_CONTRACT.md)
-- [消息数据契约](DATA_CONTRACT.md)
-- [AI 接口与确认协议](AI_INTERFACE.md)
-- [扩展检查清单](EXTENDING.md)
-- [安全说明](../SECURITY.md)
+- [整体路线图](../ROADMAP.md)
+- [项目当前状态](../PROJECT_STATE.md)
+- [功能增强方案](../FUNCTIONAL-IMPROVEMENT-SPEC.md)
+- [同步与任务状态契约](../SYNC_CONTRACT.md)
+- [消息数据契约](../DATA_CONTRACT.md)
+- [AI 接口与确认协议](../AI_INTERFACE.md)
+- [扩展检查清单](../EXTENDING.md)
+- [安全说明](../../SECURITY.md)

@@ -5,12 +5,12 @@
 > 施工记录见文末，证据（测试/实测）随提交。
 > 方法：渐进式披露（先索引、按引用定位、只读命中处），不是 6.7 万行逐行通读。
 > 纪律：沿用 [TESTING.md](TESTING.md) 的 T1/T2/T3 分档与"先量再决定"（D-091 的做法）；
-> 每项给验收标准，施工时按 [NEXT_ACTIONS.md](NEXT_ACTIONS.md) 的交付清单留证据。
+> 每项给验收标准，施工时按 [NEXT_ACTIONS.md](archive/NEXT_ACTIONS.md) 的交付清单留证据。
 
 ## 覆盖范围（诚实声明）
 
 - **已读热点**：`scripts/semantic_search.py`（搜索热路径）、`scripts/nt_decrypt.py`（只读缓存）、
-  密钥派生各实现、`bin/weflow-cli.ts` 结构、`docs/NEXT_ACTIONS.md` / `docs/DECISIONS.md` 相关条目。
+  密钥派生各实现、`bin/weflow-cli.ts` 结构、`docs/archive/NEXT_ACTIONS.md` / `docs/DECISIONS.md` 相关条目。
 - **只看结构未深审**：`src/services/assistantTools.ts`（179KB）、`src/core/wcdbCore.ts`（192KB）、
   `src/services/assistantService.ts`（117KB）、`scripts/export_chat_html.py`（143KB）。
   这些是下一轮深审候选，本文不对它们下结论。
@@ -92,7 +92,7 @@
 
 **证据与保留**：
 - `scripts/semantic_search.py:1738`（热路径）与 `:786` 均为 `np.load(VECTORS_FILE)`，无 `mmap_mode`；
-- [NEXT_ACTIONS.md](NEXT_ACTIONS.md) P2 节记过实测"一次检索约 20 秒，几乎全花在把 62MB
+- [NEXT_ACTIONS.md](archive/NEXT_ACTIONS.md) P2 节记过实测"一次检索约 20 秒，几乎全花在把 62MB
   `vectors.npy` 读进内存"（2026-10-15，16,027 条索引）。
 - **不照搬该结论**：审计本机无索引可复测；且 `np.dot(vectors, query_vec)` 本就要触达每一行，
   mmap 省的是预分配+拷贝与跨次运行的 OS 页缓存，**未必是 20s 的主因**——

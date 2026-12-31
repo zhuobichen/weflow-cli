@@ -81,6 +81,13 @@ scripts/regen_wsl_keys.mjs
 !docs/ANNUAL_REPORT.md
 !skills/
 !skills/**/SKILL.md
+# WP1：分层归档/分卷目录（*.md 默认忽略，需按目录放行）
+!docs/archive/
+!docs/archive/**/*.md
+!docs/ops/
+!docs/ops/**/*.md
+!docs/decisions/
+!docs/decisions/**/*.md
 !docs/FUNCTIONAL-IMPROVEMENT-SPEC.md
 !docs/SYNC_CONTRACT.md
 !docs/NEXT_ACTIONS.md
