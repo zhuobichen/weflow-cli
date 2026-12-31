@@ -80,7 +80,7 @@ jobs:
       # 所以这里必须装齐(用 sqlcipher3-binary: 预编译 wheel, 不必就地编 OpenSSL)。
       # cryptography 是 requirements.txt 里的运行时依赖，wechat_emoticon 的用例要在
       # **干净子进程**里 import 它；CI 漏装会让那条用例报红（2026-11-01 实测）。
-      - run: python -m pip install --quiet zstandard pycryptodome numpy sqlcipher3-binary cryptography
+      - run: python -m pip install --quiet zstandard pycryptodome numpy sqlcipher3-binary cryptography pillow
       - run: npm ci
       - run: npm run build
       - name: python tests

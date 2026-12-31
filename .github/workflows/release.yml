@@ -39,7 +39,7 @@ jobs:
       - name: Install dependencies
         run: |
           npm ci
-          python -m pip install --quiet zstandard pycryptodome numpy sqlcipher3-binary cryptography pytest
+          python -m pip install --quiet zstandard pycryptodome numpy sqlcipher3-binary cryptography pytest pillow
       - run: npm run build
       - name: Resolve tag/version and verify consistency
         id: meta

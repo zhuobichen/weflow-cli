@@ -19,11 +19,18 @@ import { existsSync, readFileSync, readdirSync, unlinkSync, mkdirSync, writeFile
 import { formatAppMsg, parseAppMsgXml } from './appMsgFormat.js'
 import { join, basename, dirname } from 'path'
 import os from 'os'
-import { DatabaseSync } from 'node:sqlite'
+import type { DatabaseSync } from 'node:sqlite'
 import { createRequire } from 'module'
 import type { ChatSession, Message, Contact } from '../types.js'
 
 const require = createRequire(import.meta.url)
+
+// Node 22.13 在加载 node:sqlite 时向 stderr 写警告。只在实际打开库时加载，
+// 不影响 --help、capabilities 和走 Python 的收藏命令，也不屏蔽其他警告。
+function openSqlite(dbPath: string): DatabaseSync {
+  const { DatabaseSync } = require('node:sqlite') as typeof import('node:sqlite')
+  return new DatabaseSync(dbPath)
+}
 
 // lz4 是原生模块（仅 3.x WCDB 解压用），懒加载避免非 Windows 平台启动即崩溃
 let lz4Lazy: any = null
@@ -158,7 +165,7 @@ export class SqlcipherCore {
     this.wxid = wxid || ''
 
     try {
-      this.db = new DatabaseSync(dbPath)
+      this.db = openSqlite(dbPath)
       this.opened = true
       return { success: true }
     } catch (e) {
@@ -227,7 +234,7 @@ export class SqlcipherCore {
         this.decryptPages(blist, pageKey, salt, cfg.reserve, tempPath)
 
         // 验证解密结果
-        const db = new DatabaseSync(tempPath)
+        const db = openSqlite(tempPath)
         this.db = db
         this.opened = true
         this.tempFiles.set(dbPath, tempPath)
@@ -243,7 +250,7 @@ export class SqlcipherCore {
         const tempPath = join(this.tempDir, basename(dbPath) + '.4x_raw.decrypted.db')
         this.decryptPages(blist, password, salt, reserve, tempPath)
 
-        const db = new DatabaseSync(tempPath)
+        const db = openSqlite(tempPath)
         this.db = db
         this.opened = true
         this.tempFiles.set(dbPath, tempPath)
@@ -359,7 +366,7 @@ export class SqlcipherCore {
 
     try {
       const tempPath = this.decryptToTemp(dbPath, keyHex)
-      this.db = new DatabaseSync(tempPath)
+      this.db = openSqlite(tempPath)
       this.opened = true
       return { success: true }
     } catch (e) {

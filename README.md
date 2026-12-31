@@ -6,6 +6,7 @@
   <h2>把微信数据接入你常用的 AI Agent</h2>
   <p>weflow-cli 是一套本地微信数据工具箱，支持 CLI、MCP 和 Agent Skill。<br>查询和导出聊天记录，整理收藏与朋友圈，阅读公众号日报，构建知识库，生成年度报告。</p>
   <p><a href="#接入-agent"><b>接入 Agent</b></a> · <a href="#安装与检查">安装</a> · <a href="./skills/weflow-cli/SKILL.md">Skill</a> · <a href="./docs/MCP.md">MCP</a> · <a href="./docs/README.md">文档</a> · <a href="./README.en.md">English</a></p>
+  <p><b>不接微信，先看效果</b>　<a href="#年度报告">年报封面</a>　·　<a href="./docs/images/daily-reader.png">日报实机截图</a>　·　<a href="https://github.com/zhuobichen/weflow-cli/raw/refs/heads/master/docs/showcase/annual-report-sample.html">交互年报 · 6 套版式</a><br><sub>均为虚构数据。体验交互年报，请将链接另存为 .html 文件，再用浏览器打开。</sub></p>
 </div>
 
 ## 接入 Agent
@@ -158,7 +159,7 @@ weflow-cli annual-report 2026 --hide-names --skip-ai
 
 - 交互终端会先确认；脚本或 JSON 场景用 `--dry-run` 预览、`--yes` 确认。默认 HTML 版在有配置时可能把统计摘要发给 AI 服务；`--skip-ai` 跳过 AI 总结，只做本地统计与 HTML；`--report-format json` 是纯本地结构化统计，不写文件、不调 AI。
 - 用 `--template rich-ink`（或 `rich-letter` / `rich-press` / `rich-orbit` / `rich-atlas` / `rich-pop`）指定首屏；旧 CSS 模板仍可显式 `--template classic` 等使用。
-- [下载示例 HTML](https://github.com/zhuobichen/weflow-cli/raw/refs/heads/master/docs/showcase/annual-report-sample.html) 可在浏览器翻阅；统计口径、字段与隐私说明见 [ANNUAL_REPORT.md](./docs/ANNUAL_REPORT.md)。
+- [示例 HTML](https://github.com/zhuobichen/weflow-cli/raw/refs/heads/master/docs/showcase/annual-report-sample.html) 请右键另存为 .html 文件，再用浏览器打开；统计口径、字段与隐私说明见 [ANNUAL_REPORT.md](./docs/ANNUAL_REPORT.md)。
 - **分享前请检查画面。** `--hide-names` 只控制页面显示，原始 HTML 仍可含个人信息；建议只分享核对过的截图或海报。
 
 ## 常见用法

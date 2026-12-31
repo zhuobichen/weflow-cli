@@ -77,6 +77,7 @@ test('单独 --version / -V 走快路径：值与 package.json、开发入口、
 
     const caps = runCli(['capabilities', '--json'], env)
     assert.equal(caps.status, 0, caps.stderr)
+    assert.doesNotMatch(caps.stderr, /ExperimentalWarning: SQLite/i)
     assert.equal(JSON.parse(caps.stdout).version, PKG.version, 'capabilities 的 version 与 --version 同源')
   } finally {
     rmSync(home, { recursive: true, force: true })
@@ -103,6 +104,7 @@ test('--version 的既有参数组合不被快路径吃掉（行为逐条保持�
 test('--help 首屏按三组入口排列，完整命令表 / 子命令路径仍可发现', () => {
   const r = runCli(['--help'])
   assert.equal(r.status, 0, r.stderr)
+  assert.doesNotMatch(r.stderr, /ExperimentalWarning: SQLite/i)
   const help = r.stdout
 
   const iFirst = help.indexOf('首次连接')

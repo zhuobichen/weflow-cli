@@ -6,6 +6,7 @@
   <h2>Connect your WeChat data to the AI agent you already use</h2>
   <p>weflow-cli is a local WeChat toolkit with a CLI, an MCP server and an agent skill.<br>Search and export chats, browse Favorites and Moments, read daily digests, build a knowledge base and generate annual reports.</p>
   <p><a href="#connect-an-agent"><b>Connect an agent</b></a> · <a href="#install-and-check">Install the CLI</a> · <a href="./skills/weflow-cli/SKILL.md">Skill</a> · <a href="./docs/MCP.md">MCP</a> · <a href="./docs/README.md">Docs</a> · <a href="./README.md">简体中文</a></p>
+  <p><b>Preview without connecting WeChat</b>　<a href="#annual-report">Annual report</a>　·　<a href="./docs/images/daily-reader.png">Digest reader</a>　·　<a href="https://github.com/zhuobichen/weflow-cli/raw/refs/heads/master/docs/showcase/annual-report-sample.html">Interactive report · 6 themes</a><br><sub>Fictional data. Save the interactive report link as an .html file, then open it in your browser.</sub></p>
 </div>
 
 ## Connect an agent
@@ -159,7 +160,7 @@ weflow-cli annual-report 2026 --hide-names --skip-ai
 
 - An interactive terminal prompts first; scripts and JSON flows preview with `--dry-run` and confirm with `--yes`. The default HTML may send a statistical summary to a configured AI service; `--skip-ai` skips the AI summary and keeps local statistics + HTML; `--report-format json` is local structured stats only (no files, no AI).
 - Pick a starting layout with `--template rich-ink` (or `rich-letter` / `rich-press` / `rich-orbit` / `rich-atlas` / `rich-pop`); legacy CSS templates still work when passed explicitly, e.g. `--template classic`.
-- [Download the sample HTML](https://github.com/zhuobichen/weflow-cli/raw/refs/heads/master/docs/showcase/annual-report-sample.html) to explore it in your browser; metrics, fields and privacy notes are in [ANNUAL_REPORT.md](./docs/ANNUAL_REPORT.md).
+- Right-click the [sample HTML](https://github.com/zhuobichen/weflow-cli/raw/refs/heads/master/docs/showcase/annual-report-sample.html), save the link as an .html file and open it offline. Metrics, fields and privacy notes are in [ANNUAL_REPORT.md](./docs/ANNUAL_REPORT.md).
 - **Check before sharing.** `--hide-names` controls the display only; the underlying HTML can still contain personal data. Share reviewed screenshots or posters only.
 
 ## Common workflows
