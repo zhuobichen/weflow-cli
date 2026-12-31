@@ -51,7 +51,7 @@ export interface CursorProbeReport {
 /**
  * `wcdb-4x` 这条兜底在**这个平台**上到底存不存在。
  *
- * 仓库里 `resources/wcdb/` 只有 `win32/`，所以 macOS/Linux 上"最后兜底是 WCDB API"
+ * 可选平台包 `@weflow-cli/wcdb-win32-x64` 只有 Windows x64，所以 macOS/Linux 上"最后兜底是 WCDB API"
  * 指不到任何东西。真机（macOS 2026-12-05）上 `sync cursor-probe` 就是这么报的，
  * 而同一台机器的运行日志里刚说过"darwin 上没有 WCDB 原生服务"——两句话自相矛盾，
  * 排查方向会被带偏。抽成纯函数是为了能在两个平台上都钉住。

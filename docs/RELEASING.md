@@ -21,13 +21,14 @@ npm 包与 GitHub 分开发布，中间隔多久都不奇怪——`1.5.0` 与主
 已备好但**从未发布**的版本号可以并进下一个：`1.5.1` 准备过却没发，
 它的修复就直接并进了 `1.6.0`。
 
-**改 `package.json` 的版本号时必须同时改 `package-lock.json` 与官方 MCP Registry 清单 `server.json`**
-（`version` 与 `packages[].version`；`test/distribution-manifest.test.ts` 会红）。
+**改 `package.json` 的版本号时必须同时改 `package-lock.json`、官方 MCP Registry 清单 `server.json`**
+（`version` 与 `packages[].version`；`test/distribution-manifest.test.ts` 会红），以及可选平台包
+`packages/wcdb-win32-x64/package.json`（`test/release-workflow.test.ts` 与 `test/wcdb-package.test.ts` 会红）。
 
 **改 `package.json` 的版本号时必须同时改 `package-lock.json`**（lockfileVersion 3 里有两个地方：
 顶层的 `version` 与 `packages[""].version`）。**2026-10-13 发 1.11.0 时就是这么红了一次**：包已经发出去、
 tag 也打了，`release-consistency` 才报「版本号与锁文件必须一致」—— 我本地只跑了 build/test/文档命令检查，
-而这三样都不看锁文件。发布物本身没问题（`files` 白名单里没有锁文件），但 master 的 CI 红了。
+而这三样都不看锁文件。发布物本身没问题（当时 `files` 白名单不含锁文件），但 master 的 CI 红了。
 
 ```powershell
 node -p "require('./package.json').version"     # 两个必须相等
@@ -41,8 +42,8 @@ node -p "require('./package-lock.json').version"
 
 `.github/workflows/release.yml`：
 
-- 推送 `v*` tag 会触发：构建 → 校验 `package.json` / `package-lock.json` / `server.json` 版本一致（tag 去掉 `v`）→
-  跑 `check_readme_commands.py`（含自检）、TypeScript 测试、Python 测试、`npm pack --dry-run` → 先查 `registry.npmjs.org/weflow-cli/<version>`：`200` 则跳过 `npm publish` 只建 Release；`404` 才要求并执行 `npm publish --access public`；网络错误重试后仍不明确则失败（不盲目发布）
+- 推送 `v*` tag 会触发：构建 → 校验 `package.json` / `package-lock.json` / `server.json` / `packages/wcdb-win32-x64/package.json` 版本一致（tag 去掉 `v`）→
+  跑 `check_readme_commands.py`（含自检）、TypeScript 测试、Python 测试、`npm pack --dry-run` → 先发布可选平台包 `@weflow-cli/wcdb-win32-x64`（同样查 `registry.npmjs.org/@weflow-cli%2fwcdb-win32-x64/<version>`：`200` 跳过、`404` 才 `npm publish --workspace @weflow-cli/wcdb-win32-x64 --access public`）→ 再查 `registry.npmjs.org/weflow-cli/<version>`：`200` 则跳过 `npm publish` 只建 Release；`404` 才要求并执行 `npm publish --access public`；网络错误重试后仍不明确则失败（不盲目发布）
   → `gh release create`。需要在仓库 secrets 里配置 **`NPM_TOKEN`**（npm 发布令牌）；缺了会在发布前失败并提示。
   - 之后同文件里的 `mcp-registry` job 会等 npm `weflow-cli@<version>` 可见，用 GitHub OIDC 把 `server.json` 发布到 Official MCP Registry（`mcp-publisher` 固定版本 + cosign 校验；不需要额外密钥）。npm 包里的 `mcpName` 未发布时 Registry 会拒绝校验。详见 [docs/DISTRIBUTION.md](DISTRIBUTION.md)。
 - 也可以在 Actions 里手动 `workflow_dispatch`：填 `tag`（如 `v1.37.0`），`publish` 默认 false（只校验/打包，不发布）；

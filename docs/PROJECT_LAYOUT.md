@@ -145,3 +145,43 @@ scripts/
    判据一条都没放松，只是扫描范围跟上；漏一条的表现是"搬完就红"，而不是"搬完就静默失效"
    —— 后者才是真危险，所以每条守卫都要带正对照（`cli_envelope_test` 里的做法）。
    `sync_architecture_counts.py` 与计数测试**必须同口径**，否则两边各自"对"、合起来在骗人。
+
+---
+
+## layout-v3 — 2026-12-31（变更前快照：WCDB 原生库随主包 resources/）
+
+> **变更摘要**：WP3 npm 发布包瘦身（D-280）。新增顶层 `packages/`（npm workspaces），
+> 把 `resources/wcdb/win32/x64/*.dll` 移到 `packages/wcdb-win32-x64/resources/wcdb/win32/x64/`，
+> 作为可选平台包 `@weflow-cli/wcdb-win32-x64`（`os: ["win32"]`、`cpu: ["x64"]`，由主包
+> `optionalDependencies` 携带）单独发布；主包不再带 `resources/wcdb`。同时收紧主包 `package.json`
+> 的 `files`：去掉 `src/`、`bin/`、`mcp-server/` 源码、宽泛的 `resources/` 与 `docs/*.md`/图片，
+> 以及 `dist/` 的 `.d.ts`/`.map`；开发用长文（DECISIONS/TESTING/RELEASING/ROADMAP/ARCHIVE 等）
+> 与 `logo.png` 不再进 npm 包，仅仓库保留。
+
+### 变更前（本快照要记住的样子）
+
+```
+resources/
+  wcdb/win32/x64/        WCDB.dll / wcdb_api.dll / SDL2.dll / msvcp140*.dll / vcruntime140*.dll（约 14 MB）
+  js/ key/ panel/ wechat-emoji/
+package.json files: cli.cjs, mcp-entry.mjs, dist/, scripts/**(py,c,ps1,cmd,vbs,sh), scripts/data/,
+  mcp-server/, bin/, src/, resources/, examples/, docs/images/, docs/assets/, docs/*.md, logo.png,
+  README.md, OPERATIONS.md, ARCHITECTURE.md, CONTRIBUTING.md, SECURITY.md, CHANGELOG.md,
+  requirements*.txt, LICENSE, deploy/**/*, server.json, docs/llms.txt, skills/
+顶层目录：bin/ src/ scripts/ mcp-server/ test/ docs/ deploy/ examples/ resources/ （无 packages/）
+```
+
+### 变更后
+
+```
+packages/
+  wcdb-win32-x64/       可选平台包 @weflow-cli/wcdb-win32-x64（与主包同版本、随 release.yml 发布）
+    package.json        os: ["win32"], cpu: ["x64"], files: resources/wcdb/**
+    LICENSE / README.md
+    resources/wcdb/win32/x64/*.dll
+resources/              仅 js/ key/ panel/ wechat-emoji/（主包运行时资源；wcdb/ 已移出）
+package.json: files 去掉 src/ bin/ mcp-server/ 宽泛 resources/ docs/*.md 大图 dist .d.ts/.map logo.png；
+  workspaces: ["packages/*"]；optionalDependencies 增 @weflow-cli/wcdb-win32-x64: 1.40.0
+src/core/wcdbCore.ts getDllPath(): WCDB_DLL_PATH > WCDB_RESOURCES_PATH > 主包 resources >
+  @weflow-cli/wcdb-win32-x64/resources > cwd/resources（旧布局回退保留）
+```

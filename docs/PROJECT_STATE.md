@@ -27,7 +27,7 @@
 - **`--json` 覆盖不完整**：部分低频命令仍只有文本输出；部分运行时错误路径未逐一实测（参数校验族已审计）。见 [AI_INTERFACE.md](./AI_INTERFACE.md)。
 - **Issue #7（HTML 表情导出）与 #11（非 HTML 格式文档）**：修复已上线，仍等报告者复核；文档正文匹配只在单账号单机实测过（1,855 条文件消息，88.6% 解析）。
 - **真实模型/多端验证边界**：真实模型行为评测（付费批量对照）未运行；真实微信通道 token 过期与重登已复现；多设备并发未验证。所有真实数据实测不得进入仓库。
-- **发布状态**：npm/GitHub Release/Registry 仍为 **1.39.0**；源码 1.40.0 标签的 Release 运行在 TypeScript tests 失败（Node 22 SQLite 警告）。修复在 `fix/star-kit-release-readme`（D-276/D-277）待并入 master 并重新发布；以注册表为准。
+- **发布状态**：npm/GitHub Release/Registry 仍为 **1.39.0**；源码 1.40.0 标签的 Release 运行在 TypeScript tests 失败（Node 22 SQLite 警告）。D-276/D-277 修复及 WP1–WP3 已在本地 `master`（未 push），待决定 1.40.0 重打 tag 或发 1.40.1 后重新发布；以注册表为准。
 
 ## 4. 活跃硬约束
 
@@ -49,6 +49,7 @@
 - **发布阻塞**：v1.40.0 的 Release 运行 52798180085 在 TypeScript tests 失败（Node 22 SQLite 实验性警告）；分支修复已本地/独立审核验证，待决定 1.40.0 重打 tag 或发 1.40.1。
 - **WP1 文档分层归档（D-278）**：DECISIONS 按百位分卷、CHANGELOG/AGENT_EXPERIMENTS 归档、OPERATIONS 场景分卷、PROJECT_STATE 重写为当前态快照、历史路线稿移入 `docs/archive/`，并加行数上限与聚合守卫。
 - **WP2 Windows CI 与三平台依赖锁定（D-279）**：CI 新增 `windows-latest` job（核心 Node/Python 子集，本地 Windows 11 实测通过后写入）；新增 `requirements-lock-linux/win/macos.txt`，`setup`、CI、Release 统一从锁文件安装；`dependency_declared_test.py` 校验三份锁覆盖总表且版本一致，`release-workflow.test.ts` 钉住 workflow 走锁文件与 windows job 存在。
+- **WP3 npm 包瘦身与 WCDB 平台包拆分（D-280）**：主包去掉 `src/`、`bin/`、`mcp-server/`、`dist` 的 `.d.ts`/`.map`、非运行期 docs/大图与 `logo.png`；14 MB WCDB 原生库移到可选平台包 `@weflow-cli/wcdb-win32-x64`（`os: win32`、`cpu: x64`），`getDllPath()` 自动从可选包回退解析；`release.yml` 先发平台包再发主包。`npm pack` 6.37 MB / 571 文件（较当前 16.31 MB 降 60.9%，较指南基线 16.99 MB 降 62.5%）；空 prefix 全局安装后 `--version`/`--help`/`check --json`/`capabilities --json`/MCP 47 工具握手全部通过。
 - **工作树 WIP（用户既有，未提交）**：`src/services/localDaemon.ts`、`test/daemon-ipc.test.ts`（`py.exe → pyw.exe` 防 Windows Terminal 弹窗）。
 
 ## 相关文档

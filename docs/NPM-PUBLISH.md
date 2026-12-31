@@ -5,6 +5,11 @@
 
 单个环节按需查，不必通读。
 
+> **平台包（WP3）**：Windows x64 的 WCDB 原生库已拆到独立可选包 `@weflow-cli/wcdb-win32-x64`
+> （`packages/wcdb-win32-x64/`，npm workspace）。`release.yml` 会先发它、再发主包；手工发布时
+> 顺序相反会导致主包装出来的 Windows 用户暂时缺 WCDB（可选依赖失败会被跳过，4.x 读库不受影响）。
+> 主包 `npm pack` 不再包含 `resources/wcdb`、`src/`、`bin/`、`dist/**/*.d.ts`/`.map`。
+
 ## 0. 省上下文（先看这条）
 
 发布命令会打印几百行 `Tarball Contents`。**永远加过滤**，否则整个文件清单
@@ -200,10 +205,18 @@ grep -E "output/|models/|node_modules|\.env|\.db$|\.dat$|_env\.json|secret|crede
 再确认新增文件确实**在**包里（`files` 白名单按目录配，容易漏）：
 
 ```bash
-for f in scripts/health_check.py docs/HEALTH-CHECK.md cli.cjs; do
+for f in scripts/health_check.py docs/llms.txt cli.cjs dist/bin/weflow-cli.js resources/panel/index.html; do
   grep -qF "$f" /tmp/packlist.txt && echo "✓ $f" || echo "✗ 缺失 $f"
 done
 ```
+
+再确认主包没把源码与平台原生库带回去（应当无输出）：
+
+```bash
+grep -E "^[^ ]+ (src/|bin/|mcp-server/|resources/wcdb/)|dist/.*\.(map|d\.ts)$" /tmp/packlist.txt
+```
+
+平台包单独验：`cd packages/wcdb-win32-x64 && npm pack --dry-run`，应只含 `resources/wcdb/**`、`README.md`、`LICENSE`。
 
 ## 已知坑
 

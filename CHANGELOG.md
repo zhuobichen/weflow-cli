@@ -38,6 +38,8 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 
 - **工程完善 WP1–WP2（D-278/D-279）** 文档分层：`DECISIONS` 按百位分卷（主文件留核心原则索引 + D-201 起活跃卷）、`CHANGELOG` 根目录只留 1.30.0+、`AGENT_EXPERIMENTS` 只留结论与进行中、`OPERATIONS` 根页缩为导航并按场景分卷到 `docs/ops/`、`PROJECT_STATE` 重写为当前态快照、历史路线稿移入 `docs/archive/`，并加行数上限与聚合守卫；决策/文档/macOS 守卫与命令面扫描跟随新目录。CI 新增 `windows-latest` 核心子集 job 与三份平台依赖锁文件（Win `sqlcipher3-wheels` / Linux `sqlcipher3-binary` / macOS `sqlcipher3` + `cryptography 41.0.7`），`setup`、CI、Release 统一从锁文件安装，`requirements.txt` 保留为总表；依赖声明测试与 workflow 守卫同步。运行时行为零改动。
 
+- **npm 发布包瘦身与 WCDB 可选平台包（WP3，D-280）** 主包不再打包 `src/`、`bin/`、`mcp-server/` 源码、`dist` 的 `.d.ts`/`.map`、维护者长文与未引用素材；README 引用的图片与运行期资源（`scripts/`、`resources/{js,key,panel,wechat-emoji}`、`skills/`、`docs/llms.txt`）保留。14 MB Windows x64 WCDB 原生库移到可选平台包 `@weflow-cli/wcdb-win32-x64`（`os: win32`、`cpu: x64`，由主包 `optionalDependencies` 携带，`release.yml` 先发平台包再发主包）；`getDllPath()` 自动从可选包解析并保留旧布局/`WCDB_DLL_PATH` 回退；非 Windows 安装不再下载该原生库。`npm pack` 实测 6.37 MB / 571 文件（改造前 16.31 MB / 1246 文件，-60.9%）；空目录全局安装后 CLI `--help`、`check --json`、`capabilities --json` 与 MCP 47 工具握手通过。
+
 ## 1.39.0
 
 > 验证过的微信：**4.2.1.11**（`WECHAT_VERIFIED`）。本版为交互年报与年报统计覆盖修复，主要使用合成数据验证，未增加新的客户端版本验证，沿用上一版基线。

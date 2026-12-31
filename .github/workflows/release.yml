@@ -63,9 +63,11 @@ jobs:
           const p = JSON.parse(fs.readFileSync('package.json', 'utf8'));
           const l = JSON.parse(fs.readFileSync('package-lock.json', 'utf8'));
           const s = JSON.parse(fs.readFileSync('server.json', 'utf8'));
+          const w = JSON.parse(fs.readFileSync('packages/wcdb-win32-x64/package.json', 'utf8'));
           const want = process.argv[1];
           const got = { pkg: p.version, lock: l.version, lockRoot: l.packages && l.packages[''] && l.packages[''].version,
-                        server: s.version, serverPkg: s.packages && s.packages[0] && s.packages[0].version };
+                        server: s.version, serverPkg: s.packages && s.packages[0] && s.packages[0].version,
+                        wcdb: w.version };
           if (Object.values(got).some(v => v !== want)) {
             console.error('version mismatch (want ' + want + ')', got);
             process.exit(1);
@@ -82,6 +84,37 @@ jobs:
         run: python -m pytest test/ -q
       - name: Pack check (must be clean)
         run: npm pack --dry-run
+      - name: Publish platform package to npm (Windows WCDB, only tag push or publish=true)
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          if [ "$PUBLISH" = "true" ]; then
+            CODE=""
+            for attempt in 1 2 3; do
+              CODE=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 30 "https://registry.npmjs.org/@weflow-cli%2fwcdb-win32-x64/$VERSION" || true)
+              if [ "$CODE" = "200" ] || [ "$CODE" = "404" ]; then
+                break
+              fi
+              echo "registry check attempt $attempt for @weflow-cli/wcdb-win32-x64@$VERSION returned '$CODE'; retrying..."
+              sleep 5
+            done
+            if [ "$CODE" = "200" ]; then
+              echo "@weflow-cli/wcdb-win32-x64@$VERSION already published; skipping platform package publish"
+            elif [ "$CODE" = "404" ]; then
+              if [ -z "$NODE_AUTH_TOKEN" ]; then
+                echo "::error::NPM_TOKEN secret is required to publish"
+                exit 1
+              fi
+              npm publish --workspace @weflow-cli/wcdb-win32-x64 --access public
+            else
+              echo "::error::registry check failed for @weflow-cli/wcdb-win32-x64@$VERSION (http: $CODE); refusing to publish without a definite 404"
+              exit 1
+            fi
+          else
+            echo "dry-run: not publishing platform package (push a v* tag, or workflow_dispatch with publish=true)"
+          fi
       - name: Publish to npm (only tag push or publish=true)
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

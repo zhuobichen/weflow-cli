@@ -182,7 +182,7 @@ test('cursor-probe rejects out-of-range sampling bounds', () => {
 // ── WCDB 兜底说明必须按平台说（2026-12-05 真机）───────────────────────────
 //
 // 真机上 `sync cursor-probe` 报 "connect4x 的最后兜底是 WCDB API"，而同一台机器的运行
-// 日志里刚说过 "darwin 上没有 WCDB 原生服务"——仓库里 `resources/wcdb/` 只有 `win32/`。
+// 日志里刚说过 "darwin 上没有 WCDB 原生服务"——可选平台包 `@weflow-cli/wcdb-win32-x64` 只有 Windows x64。
 // 两句话自相矛盾，会把排查方向带偏：用户会以为自己只是没走通 WCDB，其实是这条路在
 // 这个平台上根本不存在。
 

@@ -1,0 +1,25 @@
+{
+  "name": "@weflow-cli/wcdb-win32-x64",
+  "version": "1.40.0",
+  "description": "Windows x64 native WCDB runtime for weflow-cli (optional platform package).",
+  "license": "MIT",
+  "os": [
+    "win32"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "files": [
+    "resources/wcdb/**",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zhuobichen/weflow-cli.git",
+    "directory": "packages/wcdb-win32-x64"
+  }
+}

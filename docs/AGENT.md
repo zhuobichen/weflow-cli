@@ -279,6 +279,6 @@ npx tsx scripts/agent_cli_probe.ts --json             # 每行一个对象，便
 
 ## 架构图
 
-![weflow-cli Agent architecture](./images/weflow-agent-architecture.png)
+![weflow-cli Agent architecture](https://raw.githubusercontent.com/zhuobichen/weflow-cli/master/docs/images/weflow-agent-architecture.png)
 
-模块与文字以可维护源 [weflow-agent-architecture.html](./images/weflow-agent-architecture.html) 为准（改它后截图生成 PNG，文字 100% 准确）。
+模块与文字以可维护源 [weflow-agent-architecture.html](https://github.com/zhuobichen/weflow-cli/blob/master/docs/images/weflow-agent-architecture.html) 为准（改它后截图生成 PNG，文字 100% 准确）。这两份源文件在仓库里；npm 发布包不再内置该图的副本（WP3 瘦身）。

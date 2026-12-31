@@ -90,7 +90,9 @@ test('dist/ 里不许有源码已经不存在的陈旧编译产物', () => {
 
 test('README 引用的本地图片都进包', () => {
   const packed = packedPaths()
-  const imageRef = /!\[[^\]]*\]\(([^)]+)\)|<img[^>]*?src=["']([^"']+)["']/gi
+  // 也扫 `<source srcset>` 与指向图片的 `<a href>`：README 头图用 `<picture>` 按深浅色切换，
+  // 只扫 `![]()` 与 `<img src>` 会漏掉 hero-dark.png（WP3 实测踩到）。
+  const imageRef = /!\[[^\]]*\]\(([^)]+)\)|<img[^>]*?src=["']([^"']+)["']|<source[^>]*?srcset=["']([^"']+)["']|<a[^>]*?href=["']([^"']+\.(?:png|jpe?g|gif|webp|svg))["']/gi
   const broken: string[] = []
   let found = 0
   for (const name of ['README.md', 'README.en.md']) {
@@ -100,7 +102,7 @@ test('README 引用的本地图片都进包', () => {
       .replace(/```[\s\S]*?```/g, '')
       .replace(/`[^`\n]*`/g, '')
     for (const match of text.matchAll(imageRef)) {
-      const target = (match[1] ?? match[2] ?? '').split(' ')[0].trim()
+      const target = (match[1] ?? match[2] ?? match[3] ?? match[4] ?? '').split(' ')[0].trim()
       if (!target || /^(https?:|data:|#|\/\/)/.test(target)) continue
       found += 1
       const local = target.split('#')[0].replace(/^\.?\//, '')
@@ -110,4 +112,62 @@ test('README 引用的本地图片都进包', () => {
   // 同样先挡假绿：正则或文件名一旦对不上，`broken` 会是空，而"没有坏的"看着像通过。
   assert.ok(found > 0, '两份 README 里的本地图片一个都没扫到，判据本身坏了')
   assert.deepEqual(broken, [], `README 引用的图片不在包里，npm 页面上是裂图：${broken.join('、')}`)
+})
+
+test('运行期必需资产在包里；源码、WCDB 原生库与源码映射不在（WP3 瘦身）', () => {
+  const packed = packedPaths()
+  // 正向：这些缺一个都会让安装后的用户报错或功能残废（不是"看着整洁"的断言）
+  const required = [
+    'cli.cjs',
+    'mcp-entry.mjs',
+    'dist/bin/weflow-cli.js',
+    'dist/mcp-server/index.js',
+    'scripts/data/wechat_emoji.json',
+    'scripts/data/annual_report_rich.html',
+    'resources/panel/index.html',
+    'resources/panel/mascot.png',
+    'resources/js/graph3d/three.min.js',
+    'resources/js/marked.min.js',
+    'resources/wechat-emoji/666.png',
+    'resources/key/win32/x64/wx_key.dll',
+    'docs/llms.txt',
+    'skills/weflow-cli/SKILL.md',
+    'server.json',
+    'requirements-lock-win.txt',
+    'requirements-lock-linux.txt',
+    'requirements-lock-macos.txt',
+  ]
+  const missing = required.filter(file => !packed.has(file))
+  assert.deepEqual(missing, [], `这些运行期必需资产不在 npm 包里：${missing.join('、')}`)
+
+  // 反向：原始源码（dist 已编译）、WCDB 原生库（拆到 @weflow-cli/wcdb-win32-x64）、
+  // dist 的 .d.ts/.map 不应再进主包 —— 它们只增重，不被运行时加载。
+  const forbiddenPrefixes = ['src/', 'bin/', 'mcp-server/', 'resources/wcdb/']
+  const leaked = [...packed].filter(file => forbiddenPrefixes.some(prefix => file.startsWith(prefix)))
+  assert.deepEqual(leaked, [], `这些不该进主包：${leaked.slice(0, 10).join('、')}`)
+  const distExtras = [...packed].filter(file => file.startsWith('dist/') && /\.(?:map|d\.ts)$/.test(file))
+  assert.deepEqual(distExtras, [], `dist/ 下不该带源码映射或类型声明：${distExtras.slice(0, 6).join('、')}`)
+  // 源码映射扫空时也不能是"pack 清单为空"的假绿
+  assert.ok([...packed].filter(file => file.startsWith('dist/') && file.endsWith('.js')).length > 30,
+    'dist/ 的 .js 数量异常少，pack 清单可能没读到')
+})
+
+test('WCDB 原生库拆到可选平台包：主包不声明宽泛 resources/，子包版本与主包一致', () => {
+  const root = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as any
+  const sub = JSON.parse(readFileSync(join(ROOT, 'packages', 'wcdb-win32-x64', 'package.json'), 'utf8')) as any
+  assert.equal(sub.name, '@weflow-cli/wcdb-win32-x64')
+  assert.equal(sub.version, root.version, '平台包版本必须与主包同步')
+  assert.deepEqual(sub.os, ['win32'])
+  assert.deepEqual(sub.cpu, ['x64'])
+  assert.ok(sub.files.includes('resources/wcdb/**'), '平台包 files 应包含 resources/wcdb/**')
+  assert.equal(root.optionalDependencies?.['@weflow-cli/wcdb-win32-x64'], root.version,
+    '主包 optionalDependencies 应声明平台包并钉到同版本')
+  assert.deepEqual(root.workspaces, ['packages/*'], 'npm workspaces 应链接本地平台包（本地/CI 安装）')
+  assert.ok(!root.files.some((f: string) => f === 'resources/' || f.startsWith('resources/wcdb')),
+    '主包 files 不应再整体包含 resources/ 或 resources/wcdb')
+  for (const dll of ['WCDB.dll', 'wcdb_api.dll', 'SDL2.dll', 'msvcp140.dll', 'vcruntime140.dll']) {
+    const p = join(ROOT, 'packages', 'wcdb-win32-x64', 'resources', 'wcdb', 'win32', 'x64', dll)
+    assert.ok(existsSync(p), `平台包缺 ${dll}`)
+  }
+  assert.ok(!existsSync(join(ROOT, 'resources', 'wcdb')), '主包目录里不应再保留 resources/wcdb')
 })

@@ -200,3 +200,23 @@ test('三份平台锁文件存在且都已钉版本', () => {
     }
   }
 })
+
+test('release.yml：平台包 WCDB 与主包同版本、同 token 门、可重复发布时跳过（WP3）', () => {
+  const release = read('.github/workflows/release.yml').replace(/\r\n/g, '\n')
+  const pkg = JSON.parse(read('package.json'))
+  const sub = JSON.parse(read('packages/wcdb-win32-x64/package.json'))
+  assert.equal(sub.name, '@weflow-cli/wcdb-win32-x64')
+  assert.equal(sub.version, pkg.version, '平台包版本必须与主包同步')
+  // 版本核对脚本必须把平台包纳入（不然只核主包会漏掉漂移）
+  assert.match(release, /packages\/wcdb-win32-x64\/package\.json/, 'release.yml 的版本核对应读取平台包 version')
+  // 平台包先于主包发布；已发布过则跳过；非 404 不盲发
+  const platformStep = release.indexOf('Publish platform package to npm')
+  const rootStep = release.indexOf('Publish to npm (only tag push')
+  assert.ok(platformStep > 0 && rootStep > platformStep, '应先发布平台包再发布主包')
+  const seg = release.slice(platformStep, rootStep)
+  assert.match(seg, /npm publish --workspace @weflow-cli\/wcdb-win32-x64 --access public/)
+  assert.match(seg, /@weflow-cli\/wcdb-win32-x64@\$VERSION already published; skipping/)
+  assert.match(seg, /refusing to publish without a definite 404/)
+  assert.match(seg, /secrets\.NPM_TOKEN/)
+  assert.equal(/npm_[A-Za-z0-9]{20,}/.test(seg), false, '不能硬编码 npm token')
+})

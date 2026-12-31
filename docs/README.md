@@ -46,4 +46,6 @@
   归档历史见 [docs/archive/](./archive/)（含旧 CHANGELOG、`NEXT_ACTIONS.md`、JEV/DeepSeek 历史施工稿、Agent 实验过程）。
 - 路线类文档都是**维护者向**，入门不必看：`plan.md`（当前路线）/ `IMPLEMENTATION_PLAN.md`（近期可执行计划）/
   `ROADMAP.md`（改进草案）；历史行动建议与施工稿已移入 [docs/archive/](./archive/)，旧链接已更新。
+- **npm 发布包**只带用户文档、README 引用的图片与运行期资产（`scripts/`、`resources/`、`dist/`、`skills/`、`docs/llms.txt` 等）；
+  标 🔧 的维护者长文（DECISIONS、TESTING、RELEASING、ROADMAP、ARCHIVE 等）与 `docs/decisions/` 仅仓库提供，链接在 GitHub 上有效（WP3 瘦身）。
 - 回到项目门面：[README](../README.md) · [English](../README.en.md)。

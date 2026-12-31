@@ -9,7 +9,7 @@
 | `brand/source.png` | 2174×723 RGBA | 源图：新蓝发吉祥物 + 终端气泡（`>_` + 青色光标）+ `weflow-cli` 字标；透明底。由维护者提供，不含个人数据 |
 | `hero-light.png` | 2174×723 RGBA | README 浅色头图：源图原样（深海军蓝 `weflow` + 亮蓝 `-cli`），透明底；按 600px 宽展示 |
 | `hero-dark.png` | 2174×723 RGBA | README 暗色头图：`weflow` 改为 `#f2f6ff`、`-cli` 改为 `#6fa1ff`，吉祥物背后加一层很淡的浅色光晕（避免深色墨线融进暗色页面）；透明底 |
-| `../../../logo.png`（仓库根） | 1024×1024 RGBA | 方形 Logo：只保留吉祥物、发夹、终端气泡、青色光标与星光；去掉右侧字标；按源图 alpha 区域独立构图居中，不拉伸、不硬裁 |
+| `../../../logo.png`（仓库根，仅仓库保留，不进 npm 包） | 1024×1024 RGBA | 方形 Logo：只保留吉祥物、发夹、终端气泡、青色光标与星光；去掉右侧字标；按源图 alpha 区域独立构图居中，不拉伸、不硬裁。README 已改用 hero 图，该文件不再被 npm 包或运行时引用（WP3） |
 | `icon-bubble.svg` | 128×128 矢量 | 极简小图标：**仅**终端气泡 + 白色 `>` + 青色 `_`，无吉祥物/文字；用于 32/64/128px 小尺寸与 favicon 类场景 |
 
 README 用 `<picture>` 自动切换浅/暗：`prefers-color-scheme: dark` 选 `hero-dark.png`，否则 `hero-light.png`，并设 `width="600"`；GitHub 会按容器宽度缩放，移动端自适应。
