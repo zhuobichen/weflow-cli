@@ -49,7 +49,7 @@ Node 原生层 src/core/                    Python 工作流 scripts/
 | `src/panel/` | 本机面板的入口：回环 HTTP 服务（`127.0.0.1:8766`，每进程一个随机 token，写 `~/.weflow-cli/assistant_endpoint.json`）、Electron/Edge 启动决策、CLI 侧客户端。 |
 | `scripts/` | 129 个 Python 工作流（约 2.8 万行）：NT 数据读取与解密、知识卡（文章 / 聊天 / 收藏 / 自写笔记）、概念页编译与体检、日报与报告、搜索与 RAG、图谱页面、判断层与评测。 公共件拆到 `scripts/common/`（`formatting.py` / `paths.py` / `io_atomic.py`），`_utils.py` 保留 re-export 兼容层（WP4）；重型脚本仍在原路径（保持外部脚本与 CLI 调用兼容）。 |
 | `mcp-server/` | 用**两种传输**暴露受控工具：stdio（默认）与 Streamable HTTP（`--http`，回环 `127.0.0.1:8790`，强制 Bearer token，含 DNS-rebinding 防护）。两种传输的工具表相同。 |
-| `test/` | Node 和 Python 回归测试（389 个文件：219 TS / 170 Python），优先使用合成数据。 |
+| `test/` | Node 和 Python 回归测试（391 个文件：220 TS / 171 Python），优先使用合成数据。 |
 | `resources/` | 随主包发布的只读资源：Electron 面板应用与吉祥物素材、`wx_key` 原生 DLL、`js/graph3d`（2D/3D 图谱页面用的库，版本与许可记在同目录 `NOTICE.txt`）。WCDB 原生库已移到可选平台包 `packages/wcdb-win32-x64/`（见 layout-v3）。 |
 
 ## 主要数据流

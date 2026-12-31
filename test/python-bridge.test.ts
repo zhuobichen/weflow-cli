@@ -126,3 +126,42 @@ test('parseJsonFrom tolerates junk before the JSON and refuses junk alone', () =
   // 别被骗：只有一半的 JSON 不算
   assert.equal(parseJsonFrom('{"a":1').ok, false)
 })
+
+test('真实 runner：超时返回可读错误，并收掉 Python 起的孙进程（WP5）', async () => {
+  const { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { setTimeout: delay } = await import('node:timers/promises')
+  const dir = mkdtempSync(join(tmpdir(), 'weflow-bridge-tree-'))
+  const pidFile = join(dir, 'child.pid')
+  const script = join(dir, 'spawn_slow.py')
+  // 前面的用例装了假 runner；这条要真起 Python 进程
+  setScriptRunner(null)
+  writeFileSync(script, [
+    'import subprocess, sys, time',
+    'p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])',
+    'open(sys.argv[1], "w").write(str(p.pid))',
+    'time.sleep(60)',
+  ].join('\n'))
+  try {
+    const started = Date.now()
+    const res = await bridge.runPythonScriptAt(script, [pidFile], { timeoutMs: 1200 })
+    assert.equal(res.ok, false)
+    assert.match(res.error ?? '', /超时/)
+    assert.ok(Date.now() - started < 15000, '超时应及时返回，不能等子进程自己结束')
+    let pid = 0
+    for (let i = 0; i < 40 && !pid; i++) {
+      await delay(100)
+      if (existsSync(pidFile)) pid = Number(readFileSync(pidFile, 'utf8').trim())
+    }
+    assert.ok(pid > 0, '子进程应已记下 pid')
+    let alive = true
+    for (let i = 0; i < 40; i++) {
+      try { process.kill(pid, 0); alive = true } catch { alive = false; break }
+      await delay(100)
+    }
+    assert.equal(alive, false, '孙进程应随超时被清理（Windows taskkill /T 或 POSIX 进程组）')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

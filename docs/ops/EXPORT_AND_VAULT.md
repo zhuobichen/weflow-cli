@@ -331,6 +331,7 @@ weflow-cli search "..." --line all         # 两条线一起（默认只搜文�
 
 - 返回里 `score` 仍是相似度（含义没变），重排的分数在 `rerankScore`。
 - **返回里的 `vector` 字段告诉你这次到底走没走向量**：`{"used": true/false, "fallback": null/<原因>}`。
+  另有可选的顶层 `meta`（WP5，纯增量）：`{vectorUsed, reranked, degraded, degradeReason}`——`vectorUsed` 表示这次真的走向量，`reranked` 表示重排确实成功（不是只尝试过），`degraded` 为任一降级时为真，`degradeReason` 给出原因（无降级时为 `null`）。既有 `vector` / `rerank` / `results` 字段与排序不变；向量索引冷查询改用只读 `mmap`，返回后释放文件句柄。
   `used: false` 时 `fallback` 会写明原因（embedding 上游失败 / numpy 不可用 / embedding 为空或全零…）——
   这条以前没有，于是"只搜到关键词结果"和"关键词结果就长这样"在输出里一模一样。
   `hybrid` 的含义**没变**（"融合开关是开的"），两者要一起读。

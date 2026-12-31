@@ -13,7 +13,7 @@
  * 3. **失败要说清是什么失败**：退出码、还是没有 JSON、还是超时——三者分开报，别都变成
  *    "执行失败"。
  */
-import { spawn } from 'node:child_process'
+import { spawn, execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { resolvePackageRoot } from '../utils/packageRoot.js'
 import { createPythonProcessEnv } from '../utils/pythonProcessEnv.js'
@@ -41,6 +41,30 @@ export interface JsonResult<T> {
 
 const DEFAULT_TIMEOUT_MS = 30_000
 
+/**
+ * 超时/取消时连**整棵子进程树**一起收掉（WP5）。
+ *
+ * 只 `child.kill()` 在 Windows 上只杀直接子进程；若 Python 脚本又起了子进程
+ * （例如检索/语音的转码子进程），它们会继续占着文件句柄或管道，让宿主的 timeout
+ * 形同虚设。`taskkill /T /F` 按 PID 杀整棵树；其余平台退化为 SIGKILL。
+ */
+function killChildTree(child: any): void {
+  if (process.platform !== 'win32' && child?.pid) {
+    // POSIX：子进程以 detached 启动（自成进程组），负 PID 可一次性收掉整组孙进程。
+    try { process.kill(-child.pid, 'SIGKILL') } catch { /* 组不存在时退回单进程 kill */ }
+  }
+  if (process.platform === 'win32' && child?.pid) {
+    try {
+      // 同步跑完再杀父进程：taskkill 需要父还活着才能枚举子进程树；先 child.kill 会让
+      // 孙进程变孤儿（实测：异步 taskkill + 立即 kill 后孙进程仍活着）。
+      execFileSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
+        windowsHide: true, stdio: 'ignore', timeout: 5000,
+      })
+    } catch { /* taskkill 不可用时仍兜底 child.kill */ }
+  }
+  try { child?.kill?.('SIGKILL') } catch { /* 进程已退出 */ }
+}
+
 function realRunner(scriptPath: string, args: string[],
                     options: { timeoutMs: number; stdin?: string; env?: Record<string, string> }): Promise<ScriptRun> {
   return new Promise((resolve, reject) => {
@@ -48,7 +72,11 @@ function realRunner(scriptPath: string, args: string[],
       windowsHide: true,
       // 用户输入走**环境变量**而不是 argv：这是仓库写进测试的隐私纪律（进程列表里看不到正文）
       env: createPythonProcessEnv(options.env ?? {}),
-      stdio: ['pipe', 'pipe', 'pipe'],
+      // 没有 stdin 输入时直接用 'ignore'（等价 /dev/null）：脚本在管道模式下读 stdin 不会挂死，
+      // 也少一条由父进程持有的管道句柄（WP5 统一桥接约定）。
+      stdio: [options.stdin === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+      // POSIX 上自建进程组，超时能连孙进程一起收掉；Windows 用 taskkill /T。
+      detached: process.platform !== 'win32',
     })
     let stdout = ''
     let stderr = ''
@@ -56,12 +84,13 @@ function realRunner(scriptPath: string, args: string[],
     const timer = setTimeout(() => {
       if (settled) return
       settled = true
-      child.kill()
+      killChildTree(child)
       reject(new Error(`脚本超时（${options.timeoutMs}ms）`))
     }, options.timeoutMs)
 
-    child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString() })
-    child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString() })
+    // stdio 的 stdout/stderr 恒为 pipe（只有 stdin 可能为 ignore），非空断言即可
+    child.stdout!.on('data', (chunk: Buffer) => { stdout += chunk.toString() })
+    child.stderr!.on('data', (chunk: Buffer) => { stderr += chunk.toString() })
     child.on('error', (error) => {
       if (settled) return
       settled = true
@@ -74,8 +103,7 @@ function realRunner(scriptPath: string, args: string[],
       clearTimeout(timer)
       resolve({ stdout, stderr, code })
     })
-    if (options.stdin !== undefined) child.stdin.end(options.stdin)
-    else child.stdin.end()
+    if (options.stdin !== undefined && child.stdin) child.stdin.end(options.stdin)
   })
 }
 

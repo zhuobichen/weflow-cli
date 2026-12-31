@@ -219,6 +219,7 @@ scripts/
 ```
 bin/
   weflow-cli.ts            218 行：import/installPromptCancelGuard/program 初始化 → 按原顺序注册 57 个域 → 全局处理
+  cliErrorSurface.ts       机器模式(--json)进程级 JSON 错误兜底（WP5，必须是入口第一个 import）
   cliRuntime.ts            跨域 helper（resolveAiKey / 管线临时文件 / runConfirmedPythonMutation / tryReadWeFlowKey /
                            scanKeysViaMemory / applyScannedKeys / runPythonCmd / runPython / CLI_VERSION）
   cliMenu.ts               交互菜单（showInteractiveMenu(program) / runMenuArgv / formatMenuDate）

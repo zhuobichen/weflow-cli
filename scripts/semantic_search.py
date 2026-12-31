@@ -629,6 +629,27 @@ def merge_page_chunks(pages, chunk_chars=1200):
 
 # ====== Index Operations ======
 
+def load_vectors_for_update(path):
+    """增量更新前读旧向量：只读 mmap 打开后**立刻拷进内存并关句柄**（WP5）。
+
+    为什么要拷贝而不是一直持有 memmap：`_save_index` 会 `os.replace` 覆盖 vectors.npy；
+    Windows 上旧文件的映射句柄没释放时替换会失败（PermissionError）。索引更新不是冷查询
+    热路径，拷一次内存的代价可接受；冷查询那条路仍在 search() 里直接用只读 mmap。
+    """
+    np = require_numpy()
+    mm = np.load(path, mmap_mode='r')
+    try:
+        return np.array(mm, dtype=np.float32)
+    finally:
+        handle = getattr(mm, '_mmap', None)
+        if handle is not None:
+            try:
+                handle.close()
+            except Exception:
+                pass
+        del mm
+
+
 def _save_index(base_vectors, base_meta, pairs):
     index_dir()
     """把「旧索引 + 这一批已经嵌好的」写出去，供中途落盘与收尾共用。
@@ -790,7 +811,7 @@ def _build_embed_and_write(api_key, items, new_items, existing_ids, full,
 
     # 旧索引先读进来：增量时它是底，中途落盘与收尾都要以它开头。
     if VECTORS_FILE.exists() and not full:
-        base_vectors = np.load(VECTORS_FILE)
+        base_vectors = load_vectors_for_update(VECTORS_FILE)
         base_meta = json.loads(META_FILE.read_text(encoding='utf-8'))
     else:
         base_vectors = np.empty((0, EMBEDDING_DIM), dtype=np.float32)
@@ -953,6 +974,32 @@ RERANK_STATE = {'provider': None, 'degraded': False, 'error': None, 'scored': 0}
 # "静默只搜关键词"，而返回里照样写着 `hybrid: true` —— 这是最难看出来的一种失效，
 # 也让所有"快慢/好坏"的对比都可能落在不同路径上（2026-10-18 审阅时确认）。
 VECTOR_STATE = {'used': False, 'fallback': None, 'counts': None}
+
+def build_degrade_meta():
+    """可选的降级元信息（WP5）：让调用方分清"检索/重排是否真的生效"。
+
+    纯增量：现有 `vector` / `rerank` / `results` 字段与排序逻辑都不变。
+    - vectorUsed: 这次是否真的走了向量路径；
+    - reranked: 是否真的由判断/LLM 重排成功（不是"尝试过"）；
+    - degraded: 向量或重排任一发生降级/未生效时为真；
+    - degradeReason: 降级原因（无降级时为 None）。
+    """
+    vector_used = bool(VECTOR_STATE.get('used'))
+    rerank = RERANK_STATE or {}
+    rerank_degraded = bool(rerank.get('degraded'))
+    reranked = bool(rerank.get('provider')) and not rerank_degraded and bool(rerank.get('scored'))
+    reasons = []
+    if not vector_used:
+        reasons.append(str(VECTOR_STATE.get('fallback') or 'vector_unavailable'))
+    if rerank_degraded:
+        reasons.append('rerank:%s' % (rerank.get('error') or 'degraded'))
+    return {
+        'vectorUsed': vector_used,
+        'reranked': reranked,
+        'degraded': bool(reasons),
+        'degradeReason': '; '.join(reasons) if reasons else None,
+    }
+
 
 _RERANK_LLM_RUBRIC = (
     '给每条候选打 0-100 分，判据是**它是否直接回答了问题**（"话题相近"不算）：'
@@ -1803,6 +1850,18 @@ def _meta_visible(item, state):
     return visibility_mod.is_visible(str(tid), state)
 
 
+def release_vectors(*arrays):
+    """显式关闭只读 memmap 的底层句柄（WP5，Windows 上尤其重要）。"""
+    for arr in arrays:
+        mm = getattr(arr, '_mmap', None)
+        if mm is not None:
+            try:
+                mm.close()
+            except Exception:
+                pass
+
+
+
 def search(
            query: str, api_key: str, top_k: int = 10, rerank_results: bool = True,
            line: str = 'all', hybrid: bool = True, from_source: str = None,
@@ -1829,7 +1888,12 @@ def search(
     if VECTORS_FILE.exists() and META_FILE.exists():
         try:
             np = require_numpy()
-            vectors = np.load(VECTORS_FILE)
+            # WP5：万级向量索引冷查询用只读 mmap，不再把整个 vectors.npy 读进内存。
+            # 本函数只做 np.dot / 切片 / mmr_select（后者 np.asarray 拷贝所需行），
+            # 返回的 results 是纯 dict（不持有视图），函数返回后 memmap 随局部变量释放，
+            # 不会在 Windows 上长期占住文件句柄。
+            vectors = np.load(VECTORS_FILE, mmap_mode='r')
+            vectors_base = vectors
             meta = json.loads(META_FILE.read_text(encoding='utf-8'))
             # meta 与 vectors 的行数必须一致 —— 中途被杀、或两份文件新旧不一，都可能不一样。
             # 不一致时**按少的那个截断**：宁可少几条结果，也不能让下标越界，因为越界会被
@@ -1838,7 +1902,7 @@ def search(
             if rows < len(meta):
                 meta = meta[:rows]
             elif rows < int(vectors.shape[0]):
-                vectors = vectors[:rows]
+                vectors = np.array(vectors[:rows], dtype=np.float32)
             # 顺手把每线条数算掉：`main()` 原来会再解析一遍同一份 meta（69 + 56 ms/次）
             vis_meta = [m for m in meta if _meta_visible(m, vis_state)] if vis_active else meta
             VECTOR_STATE['counts'] = _counts_from_meta(vis_meta)
@@ -1866,6 +1930,7 @@ def search(
                         in_scope = in_scope & by_id
                     if not in_scope.any():
                         # 一条都没有：**说出来**（是这条线/这个号在索引里没有记录，不是"没命中"）
+                        release_vectors(vectors_base, vectors)
                         return []
                     similarities = np.where(in_scope, similarities, -np.inf)
                     in_scope_mask = in_scope
@@ -1911,6 +1976,7 @@ def search(
                 # 分块索引：同一篇只留最高分那块（见 collapse_chunks）
                 if any(r.get('parent') for r in results):
                     results = collapse_chunks(results, top_k)
+                release_vectors(vectors_base, vectors)
                 return results[:top_k]
         except Exception as error:
             # **显式降级**，原因留下来。原来是裸 `except: pass`：向量路径任何异常都会变成
@@ -1944,6 +2010,7 @@ def search(
         results = mmr_select(results, vectors, top_k)
     for _item in results:                 # `_row` 只是内部用的，别漏进输出
         _item.pop('_row', None)
+    release_vectors(locals().get('vectors_base'), vectors)
     return results[:top_k]
 
 
@@ -2157,6 +2224,8 @@ def main():
                 # 与"关键词结果就是这样"在返回里长得一模一样。
                 'vector': {'used': VECTOR_STATE['used'], 'fallback': VECTOR_STATE['fallback']},
                 'rerank': dict(RERANK_STATE),
+                # WP5 可选降级元信息：只增字段，不改上面既有字段/排序
+                'meta': build_degrade_meta(),
                 'from': args.from_source,
                 'dedup': not args.no_dedup,
                 'withText': args.with_text,

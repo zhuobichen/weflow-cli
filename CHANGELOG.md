@@ -42,6 +42,7 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 
 - **CLI 与核心模块结构治理（WP4，D-281）** `bin/weflow-cli.ts` 从 7,851 行降至 218 行：83 个内联命令按域迁入 `bin/commands/`（共 57 个域文件），跨域 helper 到 `cliRuntime.ts`，交互菜单到 `cliMenu.ts`；命令树、参数与 `--help` 输出与拆分前逐字节一致。`src/core/wcdbCore.ts` 按层拆为 `wcdbBinding/wcdbQuery/wcdbMedia/wcdbCompat`，`src/services/assistantService.ts` 拆为 `assistantContext/assistantLoop/assistantService`，对外导入路径（`WcdbCore`、`AssistantService`、`toApiMessages` 等）保持不变。`scripts/_utils.py` 的纯格式化/概念路径/frontmatter 公共件拆到 `scripts/common/`，`_utils.py` 保留 re-export 兼容层（未破坏现有脚本与测试的 monkeypatch 语义）。
 
+- **Python 桥接与语义检索冷启动优化（WP5，D-282）** 统一桥接加固：无 stdin 输入时子进程 stdin 直接忽略、超时同步 `taskkill /T /F`（POSIX 进程组）清理整棵子进程树；语义检索向量冷查询改用只读 `mmap` 并在返回/增量替换前关闭句柄（41 MB / 万级向量合成测试：整份读入 17.3 ms → mmap 6.5 ms，Top-10 排序一致），返回新增可选 `meta: {vectorUsed, reranked, degraded, degradeReason}`（既有字段与排序不变）；机器模式（`--json`）新增进程级错误兜底：输出目录不可写等启动/异步异常也输出整份 `OUTPUT_UNWRITABLE`/`INTERNAL_ERROR` JSON 且不回显绝对路径，人类模式不变；补充未初始化/库不可读/外部服务不可用/输出不可写/交互不可用五类 `--json` 失败回归。
 
 ## 1.39.0
 

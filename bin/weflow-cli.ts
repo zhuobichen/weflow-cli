@@ -4,6 +4,8 @@
  * 全局 --json/输出格式归一化与交互菜单/解析兜底。业务命令在 bin/commands/*.ts，
  * 跨域 helper 在 bin/cliRuntime.ts，交互菜单在 bin/cliMenu.ts。
  */
+// 必须是第一个 import：在命令模块求值前装好机器模式 JSON 错误兜底（WP5，见该文件说明）
+import './cliErrorSurface.js'
 import { Command } from 'commander'
 import chalk from 'chalk'
 import {
