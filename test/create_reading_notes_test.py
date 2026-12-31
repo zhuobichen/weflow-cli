@@ -196,8 +196,16 @@ class VaultLayoutAgreementTests(unittest.TestCase):
 
     ROOT = Path(__file__).resolve().parents[1]
 
+    def cli_source(self):
+        """CLI 源码全量（入口 + 命令域）：WP4 后 `init` 的 dirs/布局在 bin/commands/init.ts。"""
+        parts = [(self.ROOT / 'bin' / 'weflow-cli.ts').read_text(encoding='utf-8')]
+        cmd_dir = self.ROOT / 'bin' / 'commands'
+        if cmd_dir.is_dir():
+            parts += [p.read_text(encoding='utf-8') for p in sorted(cmd_dir.glob('*.ts'))]
+        return '\n'.join(parts)
+
     def cli_dirs(self):
-        text = (self.ROOT / 'bin' / 'weflow-cli.ts').read_text(encoding='utf-8')
+        text = self.cli_source()
         start = text.index('const dirs = [')
         end = text.index(']', start)
         import re as _re
@@ -216,7 +224,7 @@ class VaultLayoutAgreementTests(unittest.TestCase):
     def test_附件目录只有一个名字(self):
         # `app.json` 的 attachmentFolderPath 曾经写 `Assets`，而布局里建的是 `_attachments`
         # ——附件会被放进一个不存在的目录。这个字面量当时只出现一次，是个孤例。
-        text = (self.ROOT / 'bin' / 'weflow-cli.ts').read_text(encoding='utf-8')
+        text = self.cli_source()
         import re as _re
         declared = _re.search(r"attachmentFolderPath:\s*'([^']+)'", text)
         self.assertIsNotNone(declared, '读不到 attachmentFolderPath')
