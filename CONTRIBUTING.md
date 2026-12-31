@@ -14,9 +14,11 @@ For security-sensitive reports, use the process in [SECURITY.md](./SECURITY.md) 
 git clone https://github.com/zhuobichen/weflow-cli.git
 cd weflow-cli
 npm install
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-lock-win.txt
 npm run build
 ```
+
+Use the platform lock file for Python dependencies: `requirements-lock-win.txt` on Windows, `requirements-lock-linux.txt` on Linux, `requirements-lock-macos.txt` on macOS. `weflow-cli setup`, CI and Release share these files; `requirements.txt` is the unpinned summary table. When adding or changing a dependency, update `requirements.txt` and all three lock files, then run `python -m pytest test/dependency_declared_test.py`.
 
 Use `npm run dev -- <command>` while developing. Run `npm run build` before opening a pull request.
 

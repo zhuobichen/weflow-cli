@@ -15,9 +15,12 @@ git clone https://github.com/zhuobichen/weflow-cli.git
 cd weflow-cli
 npm install
 npm run build
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-lock-win.txt
 weflow-cli check
 ```
+
+依赖安装与平台有关：Windows 用 `requirements-lock-win.txt`，Linux 用 `requirements-lock-linux.txt`，macOS 用 `requirements-lock-macos.txt`。
+`weflow-cli setup`、CI 与 Release 都读同一份平台锁文件（版本已钉死）；`requirements.txt` 是依赖总表（说明 + 人工安装参考），不要把平台包名硬编码到别处。
 
 开发时使用源码入口：
 
@@ -59,7 +62,15 @@ Node CLI 会调用当前 PATH 中的 Python。若安装了多个 Python，必须
 ```powershell
 python --version
 python -c "import sqlcipher3, cryptography, html2text, zstandard; print('OK')"
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-lock-win.txt
+```
+
+推荐直接用 `weflow-cli setup` 管理 `~/.weflow-cli/venv`：它会按当前平台选锁文件（Windows 用 `sqlcipher3-wheels`，Linux 用 `sqlcipher3-binary`，macOS 钉 `sqlcipher3==0.6.5` + `cryptography==41.0.7`）。查看将要安装的内容用 `weflow-cli setup --dry-run --json`。手工安装时按平台换成对应锁文件即可：
+
+```powershell
+python -m pip install -r requirements-lock-win.txt       # Windows
+python3 -m pip install -r requirements-lock-linux.txt    # Linux
+python3 -m pip install -r requirements-lock-macos.txt    # macOS
 ```
 
 旧版 3.x 数据另装：

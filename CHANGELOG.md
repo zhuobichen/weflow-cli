@@ -36,6 +36,8 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 - **旧功能重审（A–F，D-267，agent-v1.3.1）** 交互菜单 21 项不再空操作：选择转公开 argv 执行（sessions 直接/菜单各 1 次），会话名与正文经 `--` 传递，取消退出 130；单人提取待办无等价范围时明确拒绝且不扫全库；不补 `--yes`，无自身确认门的助手/阅读器/日报/初始化先确认。MCP 写文件清单由注解派生，含 `export_chat` 与 `topic_scan`。`ask` 明确消费判据：`success`/退出码只代表命令执行，`verdict=unimplemented`+`answer:null` 表示未实现（给 `note/suggest`），`answered+verified+citations` 才算有证据，`insufficient` 表示无足够证据；`search_knowledge` 把未配置（没查）/执行失败/0 命中/命中分开说，不再把没查过写成「语义索引里也没找到」（`agent-v1.3.1`）。README 中英改为按任务入口（安装→一次查清→复核承诺→持续跟进→深度功能），`docs/COMMANDS.md` 增加结果判据/隐私分组/全量入口索引，`docs/AGENT.md` 工具表补漏并区分静态/动态/MCP；`--help` 增加选路示例；新增文档/契约守卫与合成演示转录（未上传/未发布）。
 - **读取可见性补漏与名单管理**（issue #31，D-250）补齐富导出、单图/单附件、待办/聊天月报、未映射会话与 `chat_notes` 导入的 `readVisibility` 过滤；`whitelist/blacklist add` 的名称解析与 `readVisibility` 解耦，修复黑白名单冲突、双视图分歧、`rm` 判定、重复/空白条目与 Bot 会话 ID，黑名单双视图取并集（PR #33/#34）。
 
+- **工程完善 WP1–WP2（D-278/D-279）** 文档分层：`DECISIONS` 按百位分卷（主文件留核心原则索引 + D-201 起活跃卷）、`CHANGELOG` 根目录只留 1.30.0+、`AGENT_EXPERIMENTS` 只留结论与进行中、`OPERATIONS` 根页缩为导航并按场景分卷到 `docs/ops/`、`PROJECT_STATE` 重写为当前态快照、历史路线稿移入 `docs/archive/`，并加行数上限与聚合守卫；决策/文档/macOS 守卫与命令面扫描跟随新目录。CI 新增 `windows-latest` 核心子集 job 与三份平台依赖锁文件（Win `sqlcipher3-wheels` / Linux `sqlcipher3-binary` / macOS `sqlcipher3` + `cryptography 41.0.7`），`setup`、CI、Release 统一从锁文件安装，`requirements.txt` 保留为总表；依赖声明测试与 workflow 守卫同步。运行时行为零改动。
+
 ## 1.39.0
 
 > 验证过的微信：**4.2.1.11**（`WECHAT_VERIFIED`）。本版为交互年报与年报统计覆盖修复，主要使用合成数据验证，未增加新的客户端版本验证，沿用上一版基线。

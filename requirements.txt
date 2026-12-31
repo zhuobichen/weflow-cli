@@ -1,3 +1,9 @@
+# 依赖总表（说明 + 供人工 `pip install -r requirements.txt` 时参考）。
+# 实际安装请优先用平台锁文件（`weflow-cli setup` 与 CI / Release 都读它，版本已钉死）：
+#   Windows → requirements-lock-win.txt（sqlcipher3-wheels）
+#   Linux   → requirements-lock-linux.txt（sqlcipher3-binary，预编译轮）
+#   macOS   → requirements-lock-macos.txt（sqlcipher3，cryptography==41.0.7）
+# 三份锁文件必须覆盖下面每个包；改依赖时两边一起改，并跑 test/dependency_declared_test.py。
 # Required by `weflow-cli check` and the standard Windows 4.x workflow.
 sqlcipher3
 pymem

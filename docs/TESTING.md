@@ -32,6 +32,8 @@
 - Windows 默认 `python`，其他系统默认 `python3`。可用 `PYTHON` 指定解释器可执行文件，建议先激活虚拟环境，让既有用例启动的子进程也能从 PATH 找到它。执行器向子进程传临时 HOME / USERPROFILE 并去掉 WEFLOW_ 前缀和 _API_KEY 后缀的变量。仍需遵守下方的环境纪律。
 - 汇报区分局部、完整、未运行、失败和跳过。UI 用例检查 DOM 交互和资源契约，视觉效果还要看真实窗口。
 
+CI（`.github/workflows/ci.yml`）在两类环境上跑：ubuntu 的 `node`/`python` 全量、`release-consistency`、`linux-write-path`，以及 `macos` 与 `windows` 的平台 job。`windows` 跑核心子集（Windows 路径/子进程/`--json` 错误面/文件原子替换/打包内容/setup 计划 + 不依赖真实微信进程的 Python 逻辑与合成夹具），全量仍在 ubuntu；子集清单以 workflow 为准。所有 job 的 Python 依赖都从 `requirements-lock-{linux,macos,win}.txt` 安装，与 `weflow-cli setup` 共用同一份锁文件（WP2）。
+
 ## 一条硬规则
 
 **结论只能来自与结论相匹配的环境。** 在维护者机器上跑通（或跑不通）只证明"这台机器上如此"，

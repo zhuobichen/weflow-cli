@@ -65,7 +65,7 @@ scripts/key_cache.py         # 密钥缓存
 除这 6 个文件外还需要（**不在仓库里，随机器**）：
 
 - Python ≥ 3.10
-- `pip install -r requirements.txt`（`sqlcipher3` 必须；`zstandard` 用于压缩消息、`pymem` 只给内存扫描用）
+- `pip install -r requirements-lock-win.txt`（Windows；Linux/macOS 换 `requirements-lock-linux.txt` / `requirements-lock-macos.txt`；`requirements.txt` 是未钉版本的总表。`sqlcipher3` 必须；`zstandard` 用于压缩消息、`pymem` 只给内存扫描用）
 
 **代价说明（诚实版）**：拷快照意味着你**不会**自动拿到后续修复（例如 4.2.x 的密钥派生、
 引用回复截断、朋友圈解析）。旧快照在 4.2.x 上多半已经读不出库。所以推荐顺序仍是

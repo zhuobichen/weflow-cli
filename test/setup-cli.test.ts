@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { parseRequirements, planSetup, resolvePackages, runSetup } from '../src/services/setupVenv.js'
+import { lockFileForPlatform, parseRequirements, planSetup, resolvePackages, runSetup } from '../src/services/setupVenv.js'
 import {
   clearPythonCommandCache, getPythonCommand, managedVenvPython, orderCandidates,
   pythonEnvFingerprint, reprobePythonCommand, resolvePythonCommand,
@@ -48,25 +48,57 @@ test('setup previews the plan without touching anything', () => {
     assert.equal(body.venvExists, false)
     assert.equal(body.readsLocalData, false)
     assert.equal(body.network, true)
-    assert.ok(body.requirementFiles.includes('requirements.txt'))
+    assert.ok(body.requirementFiles.includes(lockFileForPlatform(process.platform)))
 
-    // The package list comes from requirements.txt with comments stripped.
-    assert.ok(body.packages.includes('zstandard'))
-    assert.ok(body.packages.includes('cryptography'))
+    // The package list comes from the platform lock file, with pinned versions.
+    assert.ok(body.packages.some((p: string) => p.startsWith('zstandard==')))
+    assert.ok(body.packages.some((p: string) => p.startsWith('cryptography==')))
     assert.ok(!body.packages.some((p: string) => p.startsWith('#')))
-    // The Windows substitution is stated, and actually applied.
+    // The platform lock choice is stated in substitutions.
     if (process.platform === 'win32') {
-      assert.ok(body.packages.includes('sqlcipher3-wheels'))
-      assert.ok(!body.packages.includes('sqlcipher3'))
+      assert.ok(body.packages.some((p: string) => p.startsWith('sqlcipher3-wheels==')))
+      assert.ok(!body.packages.some((p: string) => p.startsWith('sqlcipher3==')))
       assert.equal(body.substitutions.length, 1)
     } else {
-      assert.ok(body.packages.includes('sqlcipher3'))
-      // 非 Windows 会省略 Windows 专用的 pymem，并在 substitutions 里说明
-      assert.ok(!body.packages.includes('pymem'))
+      assert.ok(body.packages.some((p: string) => p.startsWith('sqlcipher3-binary==') || p.startsWith('sqlcipher3==')))
+      // 非 Windows 锁文件不含 Windows 专用的 pymem
+      assert.ok(!body.packages.some((p: string) => p.startsWith('pymem')))
       assert.equal(body.substitutions.length, 1)
-      assert.match(String(body.substitutions[0]), /pymem/)
+      assert.match(String(body.substitutions[0]), /requirements-lock-/)
     }
   })
+})
+
+test('setup 计划与平台锁定文件一致（三平台：版本钉死、包名与文件逐项相同）', async () => {
+  const real = process.platform
+  try {
+    for (const platform of ['win32', 'darwin', 'linux']) {
+      Object.defineProperty(process, 'platform', { value: platform, configurable: true })
+      const plan = await planSetup({})
+      const lock = lockFileForPlatform(platform)
+      const names = parseRequirements(readFileSync(join(process.cwd(), lock), 'utf8'))
+      assert.deepEqual(plan.requirementFiles, [lock], `${platform} 应只读平台锁文件`)
+      assert.deepEqual(plan.packages, names, `${platform} 的安装清单应等于 ${lock}`)
+      for (const pkg of names) {
+        assert.match(pkg, /^[A-Za-z0-9_.-]+==[0-9][^\s]*$/, `${lock} 有未钉死版本的条目：${pkg}`)
+      }
+      assert.ok(names.some(p => p.startsWith('cryptography==')), `${lock} 缺 cryptography`)
+      assert.ok(names.some(p => p.startsWith('zstandard==')), `${lock} 缺 zstandard`)
+      if (platform === 'win32') {
+        assert.ok(names.some(p => p.startsWith('sqlcipher3-wheels==')), 'Windows 锁文件应使用 sqlcipher3-wheels')
+        assert.ok(names.some(p => p.startsWith('pymem==')), 'Windows 锁文件应保留 pymem')
+      } else if (platform === 'linux') {
+        assert.ok(names.some(p => p.startsWith('sqlcipher3-binary==')), 'Linux 锁文件应使用 sqlcipher3-binary')
+        assert.ok(!names.some(p => p.startsWith('pymem')), 'Linux 锁文件不应含 Windows 专用 pymem')
+      } else {
+        assert.ok(names.some(p => p.startsWith('sqlcipher3==')), 'macOS 锁文件应使用 sqlcipher3')
+        assert.ok(!names.some(p => p.startsWith('pymem')), 'macOS 锁文件不应含 Windows 专用 pymem')
+        assert.ok(names.includes('cryptography==41.0.7'), 'macOS 锁文件应钉 cryptography 41.0.7（<42）')
+      }
+    }
+  } finally {
+    Object.defineProperty(process, 'platform', { value: real, configurable: true })
+  }
 })
 
 test('setup requires --yes for machine execution, and --non-interactive cannot bypass it', () => {

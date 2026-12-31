@@ -142,8 +142,11 @@ python3 scripts/pipeline.py --date 2026-11-01 --articles-json /path/to/articles.
 ## 依赖：先装齐 requirements
 
 ```bash
-pip install -r requirements.txt        # 或 python -m pip install --user -r requirements.txt
+pip install -r requirements-lock-linux.txt   # Linux 平台锁文件；或 python -m pip install --user -r requirements-lock-linux.txt
 ```
+
+更推荐直接跑 `weflow-cli setup`：它按平台选同一份锁文件并建 `~/.weflow-cli/venv`。锁文件里
+`sqlcipher3-binary` 是预编译轮，不需要系统 `libsqlcipher-dev`；`requirements.txt` 只是未钉版本的依赖总表。
 
 `requirements.txt` 里的跨平台硬依赖：`sqlcipher3`、`zstandard`、`cryptography`、
 `pycryptodome`、`html2text`、`numpy`、`pillow`、`requests`。
@@ -346,7 +349,7 @@ Linux 上文件属主/权限比 Windows 更容易踩。这两类错误被刻意�
         安装: pip install zstandard   （或 python -m pip install --user zstandard）
 ```
 
-按 `requirements.txt` 装齐依赖即可避免。
+按平台锁文件（`requirements-lock-linux.txt`）或 `requirements.txt` 装齐依赖即可避免。
 
 
 ## 相关文档

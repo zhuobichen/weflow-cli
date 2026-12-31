@@ -24,6 +24,30 @@ const execFileAsync = promisify(execFile)
 
 export const VENV_DIR = join(homedir(), '.weflow-cli', 'venv')
 
+/**
+ * 三平台依赖锁定文件（WP2）。`setup` 与 CI / Release 都读同一份，按平台选；
+ * 版本来自已实测组合（见各文件头注释），不再把平台特判散落在代码里。
+ */
+export const PLATFORM_LOCK_FILES: Record<string, string> = {
+  win32: 'requirements-lock-win.txt',
+  darwin: 'requirements-lock-macos.txt',
+  linux: 'requirements-lock-linux.txt',
+}
+
+export function lockFileForPlatform(platform: string): string {
+  return PLATFORM_LOCK_FILES[platform] ?? PLATFORM_LOCK_FILES.linux
+}
+
+function platformLockNote(platform: string, lockFile: string): string {
+  if (platform === 'win32') {
+    return `平台锁文件 ${lockFile}：sqlcipher3-wheels（Windows 预编译轮，import 名同为 sqlcipher3）`
+  }
+  if (platform === 'darwin') {
+    return `平台锁文件 ${lockFile}：sqlcipher3==0.6.5 + cryptography==41.0.7（macOS 兼容轮；旧 Python 需 <42）`
+  }
+  return `平台锁文件 ${lockFile}：sqlcipher3-binary==0.6.0（预编译轮，无需系统 libsqlcipher；x86_64）`
+}
+
 export interface SetupPlan {
   venvDir: string
   venvPython: string
@@ -129,7 +153,10 @@ export async function planSetup(opts: {
   with3x?: boolean
 } = {}): Promise<SetupPlan> {
   const pkgRoot = resolvePackageRoot(import.meta.url)
-  const files = ['requirements.txt']
+  // WP2：安装清单来自平台锁文件（不再从 requirements.txt 现推 + 代码里做名称替换）。
+  // requirements.txt 仍保留为“依赖总表/说明”，三份 lock 是 setup/CI 的共同事实源。
+  const lockFile = lockFileForPlatform(process.platform)
+  const files = [lockFile]
   if (opts.with3x) files.push('requirements-3x.txt')
   if (opts.withVoice) files.push('requirements-voice.txt')
 
@@ -137,23 +164,18 @@ export async function planSetup(opts: {
   for (const f of files) {
     names.push(...parseRequirements(readFileSync(join(pkgRoot, f), 'utf-8')))
   }
-  const { packages, substitutions } = resolvePackages([...new Set(names)], process.platform)
+  const packages = [...new Set(names)]
+  const substitutions = [platformLockNote(process.platform, lockFile)]
   const { creator } = await findCreator()
   const venvPython = process.platform === 'win32'
     ? join(VENV_DIR, 'Scripts', 'python.exe')
     : join(VENV_DIR, 'bin', 'python')
 
   const warnings: string[] = []
-  if (packages.includes('sqlcipher3')) {
-    // 真机（2026-12-05，macOS Ventura + 系统 Python 3.9）实测：`sqlcipher3` 在 macOS
-    // 没有任何可装的轮子，必须先有 brew 的 C 库，否则这一条 pip 会以"找不到 sqlcipher.h"
-    // 失败，而整条 setup 也就停在那里。装之前就提醒，比让他等两分钟再失败好。
-    if (process.platform === 'darwin') {
-      // 2026-12-05 真机：sqlcipher3 在 macOS 上能直接装（0.6.5 带 darwin .so），不需要 brew。
-      warnings.push('macOS 上 `cryptography` 会被钉到 <42（最新版没有 cp39 轮子、要 Rust 编译），其余照常')
-    } else if (process.platform === 'linux') {
-      warnings.push('Linux 装 sqlcipher3 前要先 `sudo apt install libsqlcipher-dev`（或发行版对应包），否则这一条会失败')
-    }
+  if (process.platform === 'darwin') {
+    warnings.push('macOS 锁文件把 `cryptography` 钉在 41.0.7（<42；最新版在旧 Python 上没有轮子、要 Rust 编译），其余照常')
+  } else if (process.platform === 'linux') {
+    warnings.push('Linux 锁文件使用 `sqlcipher3-binary==0.6.0`（x86_64 预编译轮，无需系统 libsqlcipher）；非 x86_64 请先自行安装 sqlcipher3 或改锁文件')
   }
 
   return {

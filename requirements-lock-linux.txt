@@ -1,0 +1,13 @@
+# 平台锁定（Linux x86_64）：2026-12-31 与 CI ubuntu-latest / Python 3.11 对齐的组合。
+# 由 `weflow-cli setup` 与 CI（ci.yml 的 node/python/linux-write-path、release.yml）共用。
+# sqlcipher3-binary：预编译轮，装它不需要系统 libsqlcipher-dev（setup 不再要求 apt 装 C 库）。
+sqlcipher3-binary==0.6.0
+cryptography==44.0.3
+html2text==2025.4.15
+zstandard==0.23.0
+scrapling==0.4.11
+numpy==2.3.5
+pycryptodome==3.23.0
+pillow==10.4.0
+requests==2.34.2
+pyzipper==0.4.0

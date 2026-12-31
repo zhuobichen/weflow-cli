@@ -163,3 +163,40 @@ test('CI 的 python job 在 Python 测试前构建 dist（check_readme_commands_
   assert.match(job, /npm run build/)
   assert.ok(job.indexOf('npm run build') < job.indexOf('python tests'), 'dist 必须在 python tests 之前构建')
 })
+
+test('CI / Release 依赖安装走平台锁文件；CI 有 windows job（WP2）', () => {
+  const ci = read('.github/workflows/ci.yml').replace(/\r\n/g, '\n')
+  const release = read('.github/workflows/release.yml').replace(/\r\n/g, '\n')
+  // 三个平台锁文件都必须被 CI 用到，Release 用 Linux 锁文件；手写包名清单会随用例/上游漂移。
+  assert.match(ci, /pip install --quiet -r requirements-lock-linux\.txt/, 'ubuntu job 应装 Linux 锁文件')
+  assert.match(ci, /pip install --quiet -r requirements-lock-macos\.txt/, 'macos job 应装 macOS 锁文件')
+  assert.match(ci, /pip install --quiet -r requirements-lock-win\.txt/, 'windows job 应装 Windows 锁文件')
+  assert.match(release, /pip install --quiet -r requirements-lock-linux\.txt/, 'Release 应装 Linux 锁文件')
+  // windows job：runs-on windows-latest、先 build 再跑核心 Node/Python 子集。
+  const start = ci.indexOf('\n  windows:\n')
+  const end = ci.indexOf('\n  python:\n', start)
+  assert.ok(start >= 0 && end > start, '没找到 ci.yml 的 windows job')
+  const job = ci.slice(start, end)
+  assert.match(job, /runs-on: windows-latest/)
+  assert.match(job, /actions\/setup-node@v7/)
+  assert.match(job, /actions\/setup-python@v7/)
+  assert.match(job, /npm ci/)
+  assert.match(job, /npm run build/)
+  assert.ok(job.indexOf('npm run build') < job.indexOf('node --import tsx --test'), 'Node 测试前应先构建')
+  assert.match(job, /node --import tsx --test[\s\S]*help-startup\.test\.ts/)
+  assert.match(job, /python -m pytest -q[\s\S]*dependency_declared_test\.py/)
+  // 防假绿：windows job 不能是 continue-on-error 的空壳
+  assert.doesNotMatch(job, /continue-on-error:\s*true/)
+})
+
+test('三份平台锁文件存在且都已钉版本', () => {
+  for (const file of ['requirements-lock-win.txt', 'requirements-lock-linux.txt', 'requirements-lock-macos.txt']) {
+    assert.ok(existsSync(join(root, file)), `缺 ${file}`)
+    const lines = read(file).replace(/\r\n/g, '\n').split('\n')
+      .map(l => l.trim()).filter(l => l && !l.startsWith('#'))
+    assert.ok(lines.length >= 10, `${file} 只解析到 ${lines.length} 个包`)
+    for (const line of lines) {
+      assert.match(line, /^[A-Za-z0-9_.-]+==[0-9][A-Za-z0-9_.-]*$/, `${file} 里这行没钉版本：${line}`)
+    }
+  }
+})

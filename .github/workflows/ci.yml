@@ -21,14 +21,11 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
-      # The end-to-end acceptance suite builds a synthetic encrypted NT store,
-      # which needs sqlcipher3; `check --json` readiness also treats zstandard
-      # as a core dependency (it decodes compressed message content). Both are
-      # prebuilt wheels, avoiding an OpenSSL build. Marked non-fatal on purpose:
-      # if they cannot install, synthetic suites skip with a printed reason
-      # rather than failing the whole job on a dependency it does not control.
-      - run: python -m pip install --quiet sqlcipher3-binary zstandard pillow
-        continue-on-error: true
+      # 依赖与 `weflow-cli setup` 共用同一份平台锁文件（WP2）：Linux 用
+      # sqlcipher3-binary 预编译轮（端到端验收要建合成加密库，`check --json` 也要
+      # zstandard / pillow），不再各 job 手写包名。锁文件装不上就是锁文件/网络出了问题，
+      # 直接报红比静默跳过好（版本已钉死，不再受上游漂移影响）。
+      - run: python -m pip install --quiet -r requirements-lock-linux.txt
       - run: npm ci
       - run: npm run build
       # README 的命令面是**用户先发现漂移**的地方（1.5.0：照 README 敲 `init --path` 得到
@@ -60,6 +57,67 @@ jobs:
             echo "::warning::有测试没跑：$line"
           done || true
 
+  # Windows 是主战场（微信 4.x 读取、密钥捕获、npm 全局安装都在 Windows 上），但以前 CI
+  # 只有 ubuntu + macos：盘符/反斜杠、`npm.cmd` 子进程、`py.exe` 启动器、文件原子替换、
+  # CLI `--json` 退出码这些 Windows 专属路径一直没人拦（WP2）。
+  #
+  # 这里跑**核心子集**（非全量，全量在 node/python job）：路径处理、CLI --json 与错误面、
+  # 本地 HTTP/MCP/面板、子进程超时/退出码、文件原子替换、打包内容、setup 计划，
+  # 以及不依赖真实微信进程的 Python 逻辑/合成夹具测试。子集 2026-12-31 在本机 Windows 11 +
+  # Python 3.11 用同一命令实测通过；依赖来自与 `setup` 共用的 `requirements-lock-win.txt`。
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22.13'
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      # Windows 锁文件用 sqlcipher3-wheels（Windows 没有 sqlcipher3-binary 的轮子）。
+      - run: python -m pip install --quiet -r requirements-lock-win.txt pytest
+      - run: npm ci
+      - run: npm run build
+      - name: Windows 核心 Node 测试
+        run: >-
+          node --import tsx --test
+          test/help-startup.test.ts
+          test/json-error-surface.test.ts
+          test/json-surface.test.ts
+          test/local-http.test.ts
+          test/mcp-http.test.ts
+          test/panel-server.test.ts
+          test/panel-endpoint.test.ts
+          test/http-api.test.ts
+          test/atomic-write.test.ts
+          test/pack-contents.test.ts
+          test/package-root.test.ts
+          test/setup-cli.test.ts
+          test/output-root.test.ts
+          test/output-setup-receipt.test.ts
+          test/python-bridge.test.ts
+          test/cli-helpers-split.test.ts
+          test/no-console-windows.test.ts
+      - name: Windows 核心 Python 测试
+        run: >-
+          python -m pytest -q
+          test/dependency_declared_test.py
+          test/daily_reader_security_test.py
+          test/daily_reader_state_test.py
+          test/daily_reader_test.py
+          test/daily_reader_cover_test.py
+          test/fav_notes_test.py
+          test/archive_zip_test.py
+          test/daily_articles_merge_test.py
+          test/daily_images_cleanup_test.py
+          test/output_root_test.py
+          test/script_stdout_encoding_test.py
+          test/export_markdown_test.py
+
   python:
     runs-on: ubuntu-latest
     steps:
@@ -73,21 +131,18 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '22.13'
-      # 装测试真正 import 的那些。这份清单曾经是 "zstandard + pycryptodome" 两个, 并写着
-      # "requirements.txt 其余部分对这两个测试文件都不是必需的" —— 那句话随用例增长过期了:
-      # `backfill_articles_test` / `bonds_test` 现在 import sqlcipher3, `knowledge_line_scope_test`
-      # import numpy, 两者都在 requirements.txt 里。缺了它们不是"跳过"而是整批 collection error,
-      # 所以这里必须装齐(用 sqlcipher3-binary: 预编译 wheel, 不必就地编 OpenSSL)。
-      # cryptography 是 requirements.txt 里的运行时依赖，wechat_emoticon 的用例要在
-      # **干净子进程**里 import 它；CI 漏装会让那条用例报红（2026-11-01 实测）。
-      - run: python -m pip install --quiet zstandard pycryptodome numpy sqlcipher3-binary cryptography pillow
+      # 测试真正 import 的依赖统一来自平台锁文件（WP2）：以前这里手写清单，随用例增长
+      # 一次次漏包（`backfill_articles_test` / `bonds_test` 要 sqlcipher3，`knowledge_line_scope_test`
+      # 要 numpy，wechat_emoticon 的干净子进程要 cryptography）。缺包是整批 collection error，
+      # 所以装齐；再装 pytest（Release 的 Python 全量测试用它）。
+      - run: python -m pip install --quiet -r requirements-lock-linux.txt pytest
       - run: npm ci
       - run: npm run build
       - name: python tests
         # 与 node job 同一套路：**失败**与**跳过**都发成 annotation（日志本机读不到，annotation 能读）。
-        # 跳过尤其要发：这一层有两个静默缺口叠在一起 —— `sqlcipher3-binary` 的 install 标着
-        # `continue-on-error`（有意，别因自己控制不了的依赖让 job 挂），而缺 `sqlcipher3` / `zstandard`
-        # 的用例会 `skipTest` ⇒ 依赖装不上时那批覆盖**无声消失**，job 照样是绿的。发 warning，不失败。
+        # 跳过尤其要发：缺 `sqlcipher3` / `zstandard` 的用例会 `skipTest` ⇒ 依赖装不上时那批
+        # 覆盖**无声消失**，job 照样是绿的。锁文件安装本身现在是必需步骤，但测试里的条件
+        # 跳过仍可能发生（例如平台不支持的用例），所以继续把跳过发成 warning。
         run: |
           set -o pipefail
           python -m unittest discover -s test -p '*_test.py' -v 2>&1 | tee /tmp/weflow-pytest.log || {
@@ -141,7 +196,8 @@ jobs:
           python-version: '3.11'
       # zstandard 是解析订阅号消息体的硬依赖：缺它时 biz_daily 会把
       # "解析失败"当成"今天没有文章"（2026-11-01 在 CI 上实测踩到）。
-      - run: python -m pip install --quiet sqlcipher3-binary zstandard
+      # 与 setup / 其他 job 共用 Linux 平台锁文件（WP2）。
+      - run: python -m pip install --quiet -r requirements-lock-linux.txt
       - run: npm ci
       - run: npm run build
       - name: 包目录只读时，输出根必须回退到 HOME
@@ -272,7 +328,10 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
-      - run: python -m pip install --quiet sqlcipher3-binary
+      # macOS 有独立锁文件（sqlcipher3==0.6.5 + cryptography==41.0.7，旧 Python 兼容）。
+      # 这个 job 只验不依赖微信数据库的路径；macos-latest 是 arm64，若某个轮子缺失
+      # 仍不让 job 因环境依赖挂掉（真机行为需 Mac 用户验证，见 docs/MACOS.md）。
+      - run: python -m pip install --quiet -r requirements-lock-macos.txt
         continue-on-error: true
       - run: npm ci --no-audit --no-fund
       - run: npm run build

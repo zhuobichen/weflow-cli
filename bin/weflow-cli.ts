@@ -7247,6 +7247,7 @@ program
       if (!allOk) {
         console.log(chalk.yellow('\n⚠️  运行以下命令安装缺失依赖：'))
         if (process.platform === 'linux') {
+          console.log(chalk.gray('  推荐: pip3 install --user -r requirements-lock-linux.txt（或 weflow-cli setup；预编译轮无需系统 C 库）'))
           console.log(chalk.gray('  pip3 install --user sqlcipher3 html2text zstandard cryptography'))
           console.log(chalk.gray('  （sqlcipher3 编译需先: sudo apt install libsqlcipher-dev）'))
           // Ubuntu 23.04+ / Debian 12+ 把系统 Python 标成 externally-managed（PEP 668），
@@ -7257,9 +7258,11 @@ program
           // 真机实测（2026-12-05）：macOS 上 sqlcipher3 能直接 pip 装上，**不需要 brew**。
           // 之前装不上的真凶是同一批里的 cryptography（最新版要 Rust）导致 pip 整批回滚。
           console.log(chalk.gray('  推荐: weflow-cli setup   （自建 venv，macOS 上会把 cryptography 钉到 <42）'))
+          console.log(chalk.gray('  或:   pip install -r requirements-lock-macos.txt（与 setup 同一份平台锁文件）'))
           console.log(chalk.gray('  手工: python3 -m venv ~/.weflow-venv 然后 ~/.weflow-venv/bin/pip install'))
           console.log(chalk.gray('          sqlcipher3 html2text zstandard "cryptography<42"'))
         } else {
+          console.log(chalk.gray('  推荐: pip install -r requirements-lock-win.txt（或 weflow-cli setup）'))
           console.log(chalk.gray('  pip install sqlcipher3 html2text zstandard cryptography'))
         }
         // 同一个坑的另一半：包明明装进了别的环境。解释器选择会缓存（见 src/utils/python.ts），

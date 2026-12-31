@@ -93,10 +93,13 @@ def sqlcipher_install_hint(platform_name: str | None = None) -> str:
     if key == 'darwin':
         return ('请安装: 先 python3 -m venv ~/.weflow-venv，再 ~/.weflow-venv/bin/pip install '
                 'sqlcipher3 html2text zstandard "cryptography<42"'
-                '（macOS 上最新版 cryptography 要 Rust 编译；或用 weflow-cli setup 自动处理）')
+                '（macOS 上最新版 cryptography 要 Rust 编译；或用 weflow-cli setup 按 '
+                'requirements-lock-macos.txt 自动处理）')
     if key.startswith('linux'):
-        return '请安装: sudo apt install libsqlcipher-dev 后再 pip3 install --user sqlcipher3'
-    return '请安装: pip install sqlcipher3'
+        return ('请安装: 运行 weflow-cli setup（或 pip install -r requirements-lock-linux.txt，'
+                'sqlcipher3-binary 预编译轮无需系统 C 库）；手工装 sqlcipher3 才需要先 '
+                'sudo apt install libsqlcipher-dev 再 pip3 install --user sqlcipher3')
+    return '请安装: pip install -r requirements-lock-win.txt（或 pip install sqlcipher3）'
 
 
 def match_tools(articles: list[dict], top_n: int = 8) -> list[dict]:

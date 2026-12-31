@@ -110,15 +110,19 @@ export function sqlcipherInstallHint(platform: string = process.platform): strin
     // `cryptography` 最新版要 Rust、编译失败后 pip **整批一个都不装**。
     // 所以正确的指引是：用自带 venv 的 setup（它会钉 `cryptography<42`），别让人去装 brew。
     return 'macOS 上直接跑 `weflow-cli setup`：它建 `~/.weflow-cli/venv`、把 pip 升到最新、'
-      + '并且只在 macOS 上把 `cryptography` 钉到 42 以下（最新版没有 cp39 轮子、会去编 Rust 然后失败）。'
+      + '并按平台锁文件 `requirements-lock-macos.txt` 安装（`cryptography` 钉到 42 以下：最新版没有 cp39 轮子、会去编 Rust 然后失败）。'
       + '装完 `weflow-cli check` 复核。手工装时用：`python3 -m venv ~/.weflow-venv && '
-      + '~/.weflow-venv/bin/pip install sqlcipher3 html2text zstandard "cryptography<42"`。'
+      + '~/.weflow-venv/bin/pip install sqlcipher3 html2text zstandard "cryptography<42"`，'
+      + '或直接 `pip install -r requirements-lock-macos.txt`。'
   }
   if (platform === 'linux') {
-    return '先 `sudo apt install libsqlcipher-dev`（或发行版对应包），再 `pip3 install --user sqlcipher3`；'
+    return '推荐跑 `weflow-cli setup` 或 `pip install -r requirements-lock-linux.txt`：锁文件用 sqlcipher3-binary '
+      + '预编译轮，不需要系统 C 库；手工装 `pip install sqlcipher3` 时才要先 '
+      + '`sudo apt install libsqlcipher-dev`（或发行版对应包）；'
       + '新版 Debian/Ubuntu 若报 externally-managed-environment，改用 `python3 -m venv`。'
   }
-  return '运行 `pip install sqlcipher3`；Windows 上装的是预编译轮子，不需要自己编 OpenSSL。'
+  return '运行 `weflow-cli setup`（或 `pip install -r requirements-lock-win.txt`）；'
+    + '手工装用 `pip install sqlcipher3`——Windows 上装的是预编译轮子，不需要自己编 OpenSSL。'
 }
 
 /**

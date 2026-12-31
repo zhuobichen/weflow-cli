@@ -40,14 +40,15 @@
 - **本地 HTTP**：面板 8766、只读 API 8791、MCP HTTP 8790 只绑回环；共用 `src/core/localHttp.ts`（Host/Origin 防 DNS 重绑定、有界关闭、优雅关闭）；`daily-server` 8765 仅本机、`/proxy` 仅公众号图片域并固定公网 IP；直接启动 `fav_server.py` 可加 `--token`（默认关闭）。
 - **安全与边界**：不把数据库、密钥、token、wxid、聊天正文、导出/记忆、真实路径写入代码/文档/测试/Issue/提交；不实现客户端自动化、协议绕过或隐式提权；插件只能以独立进程 MCP 方式接入，无进程内插件加载器。
 - **Agent 版本**：`agentVersion` 独立于包版本（当前 1.4.0）；提示词/工具/记忆/守卫/编排行为变化必须 bump 并写 `AGENT_ITERATIONS.md` 与提交信息。
-- **依赖与运行环境**：Node >= 22.13.0；Python >= 3.10（3.11 为主力 CI）；`tsx` 4.23.18 起 Node 26 开发加载无 DEP0205 警告（D-277）。
+- **依赖与运行环境**：Node >= 22.13.0；Python >= 3.10（3.11 为主力 CI）；`tsx` 4.23.18 起 Node 26 开发加载无 DEP0205 警告（D-277）。Python 依赖由三份平台锁文件固定（`requirements-lock-win/linux/macos.txt`），`weflow-cli setup`、CI 与 Release 共用；CI 含 `windows-latest` 核心子集 job（D-279）。
 
 ## 5. 未发布改动摘要（相对 npm 1.39.0）
 
 - **1.40.0 源码标签（2026-12-31，c771d24）**：D-266–D-274 —— 品牌资产与 README 重构；内置日报阅读器 V2/V3 与日报邮件；旧功能重审（D-267）；harness V4（D-270/D-271）；Agent Harness 可靠性修复 A–F（D-272，agent-v1.4.0）；命令输出与读取可靠性修复 A–D（D-273）；本地 HTTP 服务治理与助手编排收拢（WP6，D-274，含 issue #35）。
-- **分支 `fix/star-kit-release-readme`（待并入 master）**：D-275 本地选测/完整回归；D-276 Node 22 SQLite 按需加载、README 预览入口、CI pillow；D-277 `tsx` 4.23.18（Node 26 警告修复）与 `AI_INTERFACE` MCP 能力说明校正。
+- **已并入本地 master（`03cf7e7` 起，未 push）**：D-275 本地选测/完整回归；D-276 Node 22 SQLite 按需加载、README 预览入口、CI pillow；D-277 `tsx` 4.23.18（Node 26 警告修复）与 `AI_INTERFACE` MCP 能力说明校正。
 - **发布阻塞**：v1.40.0 的 Release 运行 52798180085 在 TypeScript tests 失败（Node 22 SQLite 实验性警告）；分支修复已本地/独立审核验证，待决定 1.40.0 重打 tag 或发 1.40.1。
 - **WP1 文档分层归档（D-278）**：DECISIONS 按百位分卷、CHANGELOG/AGENT_EXPERIMENTS 归档、OPERATIONS 场景分卷、PROJECT_STATE 重写为当前态快照、历史路线稿移入 `docs/archive/`，并加行数上限与聚合守卫。
+- **WP2 Windows CI 与三平台依赖锁定（D-279）**：CI 新增 `windows-latest` job（核心 Node/Python 子集，本地 Windows 11 实测通过后写入）；新增 `requirements-lock-linux/win/macos.txt`，`setup`、CI、Release 统一从锁文件安装；`dependency_declared_test.py` 校验三份锁覆盖总表且版本一致，`release-workflow.test.ts` 钉住 workflow 走锁文件与 windows job 存在。
 - **工作树 WIP（用户既有，未提交）**：`src/services/localDaemon.ts`、`test/daemon-ipc.test.ts`（`py.exe → pyw.exe` 防 Windows Terminal 弹窗）。
 
 ## 相关文档

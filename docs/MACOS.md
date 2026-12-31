@@ -435,6 +435,12 @@ CLI 从来没有这个选项——照文档敲会得到 `error: unknown option '
 手工装的话只有一处平台差异：**macOS 上 `cryptography` 要钉在 42 以下**。
 
 ```bash
+python3 -m pip install -r requirements-lock-macos.txt   # 推荐：与 setup 共用的平台锁文件（sqlcipher3==0.6.5 + cryptography==41.0.7）
+```
+
+或按原来的手工方式：
+
+```bash
 python3 -m venv ~/.weflow-venv
 ~/.weflow-venv/bin/pip install sqlcipher3 html2text zstandard "cryptography<42"
 ```

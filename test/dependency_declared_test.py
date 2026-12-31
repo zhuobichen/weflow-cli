@@ -72,6 +72,50 @@ def read_requirements() -> set[str]:
     return declared
 
 
+# WP2：实际安装走三份平台锁文件（`weflow-cli setup` / CI / Release 共用），
+# requirements.txt 是依赖总表。三份锁文件必须覆盖总表里的每个包，并钉死版本。
+LOCK_FILES = {
+    'win32': 'requirements-lock-win.txt',
+    'linux': 'requirements-lock-linux.txt',
+    'darwin': 'requirements-lock-macos.txt',
+}
+# requirements.txt 的包名 → 各平台锁文件里实际安装的包名。
+# Windows 没有 sqlcipher3-binary 轮子、Linux 用 sqlcipher3-binary 预编译轮，import 名都还是 sqlcipher3。
+LOCK_PACKAGE_NAME = {
+    'sqlcipher3': {
+        'win32': 'sqlcipher3-wheels',
+        'linux': 'sqlcipher3-binary',
+        'darwin': 'sqlcipher3',
+    },
+}
+# 仅某个平台需要的包：不要求出现在其他平台锁文件里。
+WINDOWS_ONLY = {'pymem'}
+# 允许跨平台版本不同的包（键为 (platform, package)）；其余共用包在三份锁文件里版本必须一致。
+LOCK_VERSION_OVERRIDES = {
+    ('darwin', 'cryptography'): '41.0.7',  # macOS 旧 Python 3.9 需 <42 的 abi3 轮子（真机实测）
+}
+# 各平台装的是**不同的发行包**（见 LOCK_PACKAGE_NAME），版本号本来就不必相同。
+LOCK_VERSION_DIFFERS_BY_DESIGN = {'sqlcipher3'}
+
+
+def read_lock(rel_path: str) -> dict[str, str]:
+    """读平台锁文件 → {包名: 版本}；未钉版本、重复声明都直接报错。"""
+    pins: dict[str, str] = {}
+    path = ROOT / rel_path
+    for lineno, raw in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith('#'):
+            continue
+        if '==' not in line:
+            raise AssertionError(f'{rel_path}:{lineno} 没钉版本：{line}')
+        name, version = line.split('==', 1)
+        name = name.strip().lower()
+        if name in pins:
+            raise AssertionError(f'{rel_path}:{lineno} 重复声明 {name}')
+        pins[name] = version.strip()
+    return pins
+
+
 def collect_imports(source: str) -> set[str]:
     """返回源码里的顶层第三方导入名（去掉标准库与本地模块）。"""
     tree = ast.parse(source)
@@ -143,6 +187,54 @@ class DependencyDeclaredTests(unittest.TestCase):
             if pkg in self.declared or name.lower() in self.declared:
                 overlap.append(name)
         self.assertEqual(overlap, [], f'这些已经在 requirements.txt 里了，不该再进允许名单：{overlap}')
+
+    def test_platform_locks_cover_requirements_exactly(self):
+        """三平台锁文件必须覆盖 requirements.txt 的每个包（平台特判只在允许的映射里），不多不少。"""
+        locks = {platform: read_lock(rel) for platform, rel in LOCK_FILES.items()}
+        for platform, pins in locks.items():
+            expected = set()
+            for pkg in self.declared:
+                if pkg in WINDOWS_ONLY and platform != 'win32':
+                    continue
+                expected.add(LOCK_PACKAGE_NAME.get(pkg, {}).get(platform, pkg))
+            self.assertEqual(
+                set(pins), expected,
+                f'{LOCK_FILES[platform]} 与 requirements.txt 不一致：'
+                f'缺 {sorted(expected - set(pins))}，多 {sorted(set(pins) - expected)}')
+
+    def test_platform_locks_pin_versions_and_agree_across_platforms(self):
+        """共用包在三份锁里版本一致；平台特例（版本覆盖）必须显式登记且真的生效。"""
+        locks = {platform: read_lock(rel) for platform, rel in LOCK_FILES.items()}
+        # 反空扫：每份锁至少 10 个包、版本号非空
+        for platform, pins in locks.items():
+            self.assertGreaterEqual(len(pins), 10, f'{LOCK_FILES[platform]} 只读到 {len(pins)} 个包')
+            for name, version in pins.items():
+                self.assertRegex(version, r'^[0-9][A-Za-z0-9_.-]*$', f'{LOCK_FILES[platform]} 的 {name} 版本号异常：{version}')
+        # 映射后的同一逻辑包跨平台版本比对
+        logical: dict[str, dict[str, str]] = {}
+        for platform, pins in locks.items():
+            for pkg in self.declared:
+                if pkg in WINDOWS_ONLY and platform != 'win32':
+                    continue
+                actual = LOCK_PACKAGE_NAME.get(pkg, {}).get(platform, pkg)
+                logical.setdefault(pkg, {})[platform] = pins[actual]
+        for pkg, by_platform in logical.items():
+            if pkg in WINDOWS_ONLY or pkg in LOCK_VERSION_DIFFERS_BY_DESIGN:
+                continue
+            versions = set(by_platform.values())
+            if len(versions) == 1:
+                continue
+            # 版本不同时，每个偏离点都必须在 LOCK_VERSION_OVERRIDES 里登记，且与登记值一致
+            baseline = max(versions, key=list(by_platform.values()).count)
+            for platform, version in by_platform.items():
+                if version == baseline:
+                    continue
+                key = (platform, pkg)
+                self.assertIn(
+                    key, LOCK_VERSION_OVERRIDES,
+                    f'{pkg} 在 {platform} 锁文件里是 {version}，与其他平台 {baseline} 不同且未登记原因')
+                self.assertEqual(version, LOCK_VERSION_OVERRIDES[key],
+                                 f'{key} 的平台覆盖值与锁文件不一致')
 
 
 if __name__ == '__main__':
