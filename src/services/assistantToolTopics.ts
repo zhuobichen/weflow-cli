@@ -132,7 +132,7 @@ export async function readTopicToolResult(args: Record<string, any>): Promise<{ 
   }
   const t: TopicDetail = r.data.topic || {}
   const all = Array.isArray(t.items) ? t.items : []
-  const filtered = newOnly ? all.filter(it => it.read === false) : all
+  const filtered = newOnly ? all.filter(it => it.read === false || it.read == null) : all
   const shown = filtered.slice(0, limit)
   const countBySource = new Map<string, number>()
   for (const it of filtered) {
@@ -167,19 +167,24 @@ export async function readTopicToolResult(args: Record<string, any>): Promise<{ 
       read: it.read === true,
     })),
   }
-  // 文本版逐字保持原样（旧客户端/助手提示词都不受影响）
+  // 限定结论为已收录的可见内容。预览不消费未读，扫描时间也不保证所有来源成功。
   const head = `专题「${t.name}」（${t.id}）[${t.status}] · 共 ${t.total} 条，未读 ${t.newCount} 条`
     + ` · 上次扫描 ${t.lastScanAt || '从未'}`
+    + (shown.length < filtered.length ? ` · 仅展示 ${shown.length}/${filtered.length} 条` : '')
   if (!shown.length) {
     return {
       text: `${head}\n${newOnly
-        ? '（没有未读——自上次查看以来没有新增；可以 topic_scan 看看有没有新内容进来）'
-        : '（这个专题还没有内容；先 topic_scan）'}`,
+        ? '（当前已收录的可见内容没有未读，近期是否有新增仍需核实）'
+        : '（在当前可见索引中，这个专题还没有内容，近期变化仍需核实）'}`,
       structured,
     }
   }
   const lines = shown.map((it, i) => {
-    const when = it.when ? new Date(it.when * 1000).toISOString().slice(0, 16).replace('T', ' ') : '?'
+    // 与 scripts/topic_space.py 的固定 UTC+8 一致，避免午夜前后被误判到前一天。
+    const date = new Date((Number(it.when) + 8 * 3600) * 1000)
+    const when = Number(it.when) > 0 && Number.isFinite(date.getTime())
+      ? date.toISOString().slice(0, 16).replace('T', ' ') + ' UTC+08:00'
+      : '?'
     const text = String(it.text || '').replace(/\s+/g, ' ').slice(0, 180)
     return `${i + 1}. [${it.source}] ${when} ${String(it.title || '').slice(0, 60)}`
       + (text ? `\n   ${text}` : '')

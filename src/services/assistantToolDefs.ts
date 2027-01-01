@@ -735,7 +735,7 @@ export const TOOL_DEFS: ToolDef[] = [
     function: {
       name: 'list_topics',
       description: '列出用户的「专题」——围绕一件正在推进的事（比赛/论文/求职等）建立的本地空间；'
-        + '返回 id、名称、状态、条数与未读（自上次查看以来）数量。'
+        + '返回 id、名称、状态、条数与当前未读数量。'
         + '用户问"我有哪些专题""我最近在忙的事"或想了解某个专题时先看这个；专题可跨聊天/公众号/收藏/待办。',
       parameters: { type: 'object', properties: {} },
     },
@@ -761,12 +761,12 @@ export const TOOL_DEFS: ToolDef[] = [
       name: 'get_topic',
       description: '读一个专题的内容：按时间倒序返回条目（来源 chat/article/todo/favorite、时间、标题、摘要、'
         + '关联原因 why）。只读，不改已读状态。'
-        + '要回答"我的某件事最近有什么进展"：先 topic_scan，再调本工具 new_only=true 看自上次查看以来的新增。',
+        + '预览先读已有索引，未读可以重复出现。不要从未读数推断近期变化。用户明确要求更新时再用 topic_scan，它会写入本地专题文件。',
       parameters: {
         type: 'object',
         properties: {
           topic: { type: 'string', description: '专题名或 id' },
-          new_only: { type: 'boolean', description: '只看未读（自上次查看以来）' },
+          new_only: { type: 'boolean', description: '只看当前未读，重复预览保留未读' },
           limit: { type: 'number', description: '最多返回多少条（默认 30，上限 100）' },
         },
         required: ['topic'],

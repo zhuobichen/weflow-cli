@@ -39,7 +39,7 @@
 - **确认门与退出码**：有副作用的机器调用先 `--dry-run --json` 预览再 `--yes`/`confirm:true`；退出码 `0` 成功、`1` 运行失败、`2` 命令未执行、`130` 用户取消。`--json` 只增字段不删/不改语义。
 - **本地 HTTP**：面板 8766、只读 API 8791、MCP HTTP 8790 只绑回环；共用 `src/core/localHttp.ts`（Host/Origin 防 DNS 重绑定、有界关闭、优雅关闭）；`daily-server` 8765 仅本机、`/proxy` 仅公众号图片域并固定公网 IP；直接启动 `fav_server.py` 可加 `--token`（默认关闭）。
 - **安全与边界**：不把数据库、密钥、token、wxid、聊天正文、导出/记忆、真实路径写入代码/文档/测试/Issue/提交；不实现客户端自动化、协议绕过或隐式提权；插件只能以独立进程 MCP 方式接入，无进程内插件加载器。
-- **Agent 版本**：`agentVersion` 独立于包版本（当前 1.6.0）；提示词/工具/记忆/守卫/编排行为变化必须 bump 并写 `AGENT_ITERATIONS.md` 与提交信息。
+- **Agent 版本**：`agentVersion` 独立于包版本（当前 1.6.1）；提示词/工具/记忆/守卫/编排行为变化必须 bump 并写 `AGENT_ITERATIONS.md` 与提交信息。
 - **依赖与运行环境**：Node **>= 24.0.0**（Node 24 LTS，维护至 2028-04-30；CI 主 job `node` 为 Node 24 全量，**Node 26 为非阻塞前瞻子集**；**Node 22 上游 EOL 2027-04-30，经负责人指示已于 2027-01-01 提前退出支持**——WF27-11 提前执行；最后验证版本 22.13.1 / 22.22.1，最后支持 Node 22 的发布是 1.40.2；安装脚本/Release/Docker 均 Node 24；push 后 CI run 53096107189 9/9 jobs 全绿（Node 24 在 ubuntu/windows/macos 全量通过））；Python **>= 3.11**（**3.12 为主用/推荐**，CI 的 `python`/`windows`/`linux-write-path`/`macos` 与 Release 主用 3.12；**3.13 已测 Windows/Linux 原生依赖，CI 为非阻塞预览（push 后 CI run 53006697231 已通过）**；3.11 为旧环境、保留 `python311-legacy`，上游 2027-10 结束维护后按 WF27-22 退出步骤退出；3.10 自 2026-10-01 结束上游维护且锁文件 `numpy==2.3.5` 要求 ≥3.11，已不支持）；`tsx` 4.23.18 起 Node 26 开发加载无 DEP0205 警告（D-277）。Python 依赖由三份平台锁文件固定（`requirements-lock-win/linux/macos.txt`），`weflow-cli setup`、CI 与 Release 共用；CI 含 `windows-latest` 核心子集 job（D-279）、Node 24 主用 / Node 26 前瞻 / Python 3.12 主用 / 3.11 旧环境 / 3.13 预览（D-286、D-296、D-300）。
 
 ## 5. 1.40.x 改动摘要（1.40.2 已发布；其后 D-283–D-301 已推送 master，未打 tag / 未发下一版本）

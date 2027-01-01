@@ -2102,3 +2102,26 @@ test('topic 工具：list_topics / topic_scan / get_topic 的渲染与过滤', a
   assert.doesNotMatch(got, /\[article\]/, 'new_only 只给未读条目')
   assert.match(await run('get_topic', { topic: '数学建模', limit: 0 }), /参数错误/)
 })
+
+test('专题预览不把没有未读解释成近期没有新增', async () => {
+  stubScript(JSON.stringify({ success: true, topic: {
+    id: 'lab', name: '测试', total: 0, newCount: 0, items: [],
+  } }))
+  const got = await run('get_topic', { topic: 'lab', new_only: true })
+  assert.match(got, /从未/)
+  assert.match(got, /当前已收录的可见内容没有未读/)
+  assert.doesNotMatch(got, /没有新增|先 topic_scan/)
+})
+
+test('专题预览与 Python 对齐旧读态、固定时区和条数上限', async () => {
+  stubScript(JSON.stringify({ success: true, topic: {
+    id: 'lab', name: '测试', total: 2, newCount: 2, items: [
+      { source: 'todo', title: '跨年', when: 1767197100, read: null },
+      { source: 'todo', title: '次条', when: 1767197099, read: false },
+    ],
+  } }))
+  const got = await run('get_topic', { topic: 'lab', new_only: true, limit: 1 })
+  assert.match(got, /仅展示 1\/2 条/)
+  assert.match(got, /2026-01-01 00:05 UTC\+08:00 跨年/)
+  assert.doesNotMatch(got, /次条/)
+})
