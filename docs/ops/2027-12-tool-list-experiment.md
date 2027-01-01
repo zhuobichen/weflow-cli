@@ -238,7 +238,7 @@
 - **快照范围**：只从 legacy 默认握手实际提取一次 47 项；modern/auto/pin 同为 47 项依据既有 `test/mcp-dual-era.test.ts` 与 `docs/MCP.md`，本轮未重复提取；`tools-full.json` 为冻结快照，后续工具增删不会自动更新（重取并重跑校验由后续维护负责）。
 - **候选 8 项未确认**：来自计划建议，不是产品默认清单/开关；若负责人调整，需同步改包并重跑校验。
 - **证据强度**：n=3/题为技术重复，不是显著性检验；不同宿主不合并；时延受宿主/网络影响；token 可获取性取决于宿主。
-- **既有守卫影响（待集成处理）**：新增 `test/tool-list-exp-contract.test.ts` 后，`test/architecture-counts.test.ts` 因 `ARCHITECTURE.md` 仍写 230 TS 测试而磁盘为 231 而失败；`docs-guards`、`readme-counts` 通过。按允许写入范围本轮未改 `ARCHITECTURE.md`，集成时更新计数或移除新增测试（见 §4.8）。
+- **既有守卫影响（集成时已处理）**：新增 `test/tool-list-exp-contract.test.ts` 后，`test/architecture-counts.test.ts` 因 `ARCHITECTURE.md` 仍写 230 TS 测试而磁盘为 231 而失败；`docs-guards`、`readme-counts` 通过。按当时的允许写入范围本轮未改 `ARCHITECTURE.md`；集成时已同步为 407 文件（231 TS / 176 Python）并保留契约测试（6/6）；`budget.md` 已补交（`.gitignore` 放行 `examples/tool-list-exp/*.md`）；CI run `53102758505` 9/9 jobs success。
 - **未做**：未改产品代码、未新增精简清单入口、未改现有测试/`package.json`/`README`/tracker/`PROJECT_STATE`/`DECISIONS`、未 git add/commit/push、未联网发布、未用真实数据。
 
 ## 5. 建议 tracker 状态与下一步
@@ -252,7 +252,7 @@
 3. 预检（零模型调用）：验证 H1/H2 的 A/B 实际加载策略与 B 可构造性；物化并冻结 S1。
 4. 预算确认后按 §4 跑 pilot → 估算对照上限 → 第一批 → 判定 → 第二批确认 → 按决策表决定是否有限可选试点或保留完整清单。
 5. 真实运行后补结果表、复核记录与结论；在此之前，任何文档/汇报不得把本轮离线校验写成配对结果。
-6. 集成时先处理 §4.8 的既有守卫：更新 `ARCHITECTURE.md` 的 `test/` 文件数（230 TS → 231 TS，总数 406 → 407），或移除新增契约测试（harness 仍独立校验）。本轮因写入范围限制未改 `ARCHITECTURE.md`/tracker。
+6. **集成处理（2027-01-01 已完成）**：`ARCHITECTURE.md` 已同步为 407 文件（231 TS / 176 Python），新增契约测试保留（6/6）；`examples/tool-list-exp/budget.md` 已补交并加入 `.gitignore` 放行（`!examples/tool-list-exp/*.md`）；push 后 CI run `53102758505`（head `0476b12`）9/9 jobs success。
 
 ## 附录 A：47 个工具名（实际 `tools/list` 快照，`*` = 候选 8 项）
 
