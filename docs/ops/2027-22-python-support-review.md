@@ -116,14 +116,14 @@
 
 ### push 后 GitHub Actions CI 验证（2027-01-01）
 
-- push `master` 后 CI run `53006697231`（workflow CI，event push，head `3d53586`，2026-12-31T17:16Z 触发，5m18s，conclusion success）：**10/10 jobs success**——`node`、`node24`、`node26-preview`、`windows`、`python`（3.12 主 job）、`python311-legacy`（3.11）、`python313-preview`（3.13）、`release-consistency`、`linux-write-path`、`macos`。
+- push `master` 后 CI run `53006697231`（workflow CI，event push，head `3d53586`，2026-12-31T17:16Z 触发，5m18s，conclusion success）：**10/10 jobs success**——`node`、`node24`、`node26-preview`、`windows`、`python`（3.12 主 job）、`python311-legacy`（3.11）、`python313-preview`（3.13）、`release-consistency`、`linux-write-path`、`macos`。（2027-01-01 WF27-11 后 CI job 数变为 9：`node` 直接跑 Node 24 全量、旧 `node24` 对照并入；run `53096107189`（head `88b2bc4`）9/9 jobs 全绿。）
 - 闭合项：`python` 切 3.12 后全量、`python311-legacy` 3.11 全量、`python313-preview` 3.13 首次 Linux 运行、`windows`/`linux-write-path`/`macos` 切 3.12 后首次运行、Node 24/26-preview、release-consistency 均在 GitHub 托管 runner 通过。
 - 仍未验证：macOS 3.13 运行时/全量、真实微信数据、`requirements-voice.txt`/`requirements-3x.txt` 在 3.13；`python313-preview` 仍保持非阻塞（首跑通过后再观察稳定性）；Windows/Linux 本机与腾讯云全量数字仍作为对照证据保留。
 
 ## 5. 未验证项与边界（明确标注）
 
 - **macOS**：3.12/3.13 的安装、全量测试、回滚均为**未验证**（无真机；仅 wheel 可下载核对）。
-- **CI**：WF27-22 执行时未 push，首次 GitHub Actions 运行待验证；后续 push 后 CI run `53006697231`（head `3d53586`）10/10 jobs 全绿，已闭合（见 §4.4）。Linux/Windows 的 3.12/3.13 全量数字仍是本机与腾讯云 Ubuntu 24.04 实测；CI 只证明托管 runner 路径通过，不替代 macOS 真机/真实数据验证。
+- **CI**：WF27-22 执行时未 push，首次 GitHub Actions 运行待验证；后续 push 后 CI run `53006697231`（head `3d53586`）10/10 jobs 全绿，已闭合（见 §4.4）。Linux/Windows 的 3.12/3.13 全量数字仍是本机与腾讯云 Ubuntu 24.04 实测；CI 只证明托管 runner 路径通过，不替代 macOS 真机/真实数据验证；WF27-11 后 CI run 53096107189 9/9 jobs 全绿（job 数 10→9，node=Node 24 全量）。
 - **可选依赖**：`requirements-voice.txt`、`requirements-3x.txt` 未在 3.13 下验证；`scrapling` 仅 import 与全量测试覆盖，未做真实外部站点抓取。
 - **真实数据**：3.13 下只跑了合成加密库与合成夹具测试；未用真实微信数据库/密钥做 3.13 端到端（真实数据依赖用户本机，按约束不读取）。`pymem` 只验证 import，未做 3.13 + 真实微信进程内存读取。
 - **3.13 支持级别**：当前为“原生依赖已测 + CI 预览”，不是“全平台正式支持”；`python313-preview` 已在 Linux GitHub runner 通过，但 macOS 3.13 运行时、真实数据与可选依赖未验证，暂保持预览表述。
