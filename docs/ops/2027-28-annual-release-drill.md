@@ -87,18 +87,18 @@
 | 候选产物构建/打包/清洁安装/MCP/离线体验/回滚 | ✅ | 临时副本 `1.41.0-rc.1` 演练全部通过（§3–§5） |
 | 下一版本号与 CHANGELOG | ⬜ 未定稿（负责人） | 本地 34 提交包含新能力（MCP SDK v2/结构化结果/HTTP 双代等）与 Python 3.10 退出；建议 minor `1.41.0`，Python 3.10 不再支持须在 release notes 明示（是否按 major 由负责人定）；`CHANGELOG.md` 需新增 `## 1.41.0` 与 `验证过的微信` 行（`WECHAT_VERIFIED` 仍 4.2.1.11，本轮未验证新微信版本） |
 | npm 发布身份 | ❌ 未就绪 | `gh secret list` 为空 → `secrets.NPM_TOKEN` 未配置，release job 会报「NPM_TOKEN secret is required to publish」；或迁移 npm Trusted Publishing（OIDC：Node ≥22.14 + npm ≥11.5.1、`id-token: write`、npmjs Trusted Publisher、去 `NODE_AUTH_TOKEN`，见 D-293 / [2027-16](2027-16-recovery-and-release-identity.md)）；当前 release job Node 22.13 无 `id-token: write`，仅 mcp-registry job 有 OIDC；Node 22 退出待 WF27-11 |
-| 本地提交推送 | ⬜ 待负责人 | 本地 34 提交未 push；按仓库规则推送需负责人明确指示并先 squash |
+| 本地提交推送 | ✅（2027-01-01 后续） | 演练时 34 提交未 push；随后按负责人指示将 36 提交 squash 为 `3d53586` 并推送 `master`（未打 tag/未发版）；push 后 CI run 53006697231 **10/10 jobs 全绿** |
 | 负责人验收项 | ⬜ 未完成 | WF27-27（年报素材/手机/海报人工检查）、WF27-23（三平台真机复查）、WF27-25 等负责人任务未代做；发布前应确认这些对外材料/三平台结论与候选一致 |
 | MCP Registry 发布 | ✅ 机制就绪（OIDC job） | `mcp-registry` job 在 npm 版本可见后用 OIDC 发布；本次未触发；注意 Registry 版本以 `isLatest` 为准 |
 | 回滚路径 | ✅ 已演练 | 重装上一版 npm 包；候选 tarball 保留；平台包残留清理步骤见 §5 / RELEASING |
 
 **建议**：本轮演练达到「版本验收」的技术条件（版本位一致、候选包干净、实际安装与离线体验可用、回滚可逆、守卫通过）；但**不建议现在直接推 tag 发布**——需负责人先完成版本号/CHANGELOG 定稿、配置 `NPM_TOKEN` 或迁移 Trusted Publishing、决定 push/squash 本地 34 提交，并确认 WF27-27/WF27-23 等负责人项。建议候选号为 **`1.41.0`**（演练用的 `1.41.0-rc.1` 仅为临时号，不代表版本决定）。
 
-> **后续状态（2027-01-01）**：经负责人明确指示，D-283–D-299 的 36 个本地提交（`ac90220..feb48f1`）已 squash 为单个提交并推送到 `master`；**未打 tag、未发版**，发布仍 `1.40.2`。本文件其余内容保留演练当时快照（演练时未 push；`v1.40.2-34-g055e49f` 为当时 HEAD）。
+> **后续状态（2027-01-01）**：经负责人明确指示，D-283–D-299 的 36 个本地提交（`ac90220..feb48f1`）已 squash 为单个提交 `3d53586` 并推送到 `master`；**未打 tag、未发版**，发布仍 `1.40.2`。push 后 CI run `53006697231`（head `3d53586`，5m18s）**10/10 jobs 全绿**（node/node24/node26-preview/windows/python/python311-legacy/python313-preview/release-consistency/linux-write-path/macos）；Release workflow 未触发。本文件其余内容保留演练当时快照（演练时未 push；`v1.40.2-34-g055e49f` 为当时 HEAD）。
 
 ## 8. 未验证 / 边界
 
-- 未执行真正的 `git push`、`git tag`、`npm publish`、`gh release create`、MCP Registry 发布；未触发 GitHub Actions；`release.yml` 修改只经过本地静态检查/守卫测试与同字段演练脚本，未在 GitHub 托管 runner 实跑（WF27-28 只演练不发布）。
+- 演练当时未执行真正的 `git push`、`git tag`、`npm publish`、`gh release create`、MCP Registry 发布，也未触发 GitHub Actions；后续（2027-01-01）按负责人指示 squash 推送 `master`（`3d53586`，未打 tag/未发版），push 触发 CI run `53006697231` 10/10 jobs 全绿，**Release workflow 未触发**（仍只在 tag push / workflow_dispatch publish=true 时运行）；`release.yml` 本身未在 GitHub 托管 runner 实跑，只经本地守卫测试与同字段演练脚本验证。
 - 候选号 `1.41.0-rc.1` 仅在临时副本；仓库内版本号/CHANGELOG/server.json 未改。候选构建来自 `git archive HEAD`（已提交 055e49f），不含用户 WIP；实际发布时以负责人 push 后的提交为准。
 - 候选平台包未在 npm 上，主包安装时 optional 平台包不会被拉取；平台 tarball 单独安装与主包解析已在本机验证，未验证 `npm publish` 顺序后的真实 registry 安装（机制已由 release.yml 先平台包后主包；此前 D-293 已做过 1.40.2 真实 registry 安装演练）。
 - 仅 Windows 11 x64 + Node v24.24.0 + Python 3.11.9 演练；未在 macOS/Linux 做安装/回滚演练（D-293 的 Linux 安装/回滚见 2027-22 证据）；未使用真实微信数据（check 的 messageRead 探针未执行，离线年报用合成样例）。

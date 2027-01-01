@@ -8,9 +8,9 @@
 
 | 版本 | 状态 | 证据摘要 | 未验证 / 边界 |
 | --- | --- | --- | --- |
-| **3.13** | 原生依赖已测（Windows、Linux）；CI 预览 | **Windows 11 x64 + CPython 3.13.14** 干净 venv：安装 `requirements-lock-win.txt` 全部 11 个包；原生/关键依赖导入与 sqlcipher 加密库建表/读写往返通过；全量 pytest **2186 passed / 11 skipped / 0 failed**（129 subtests，139.88s）。**Linux Ubuntu 24.04 + CPython 3.13.14** 干净 venv：安装 `requirements-lock-linux.txt` 全部 10 个包；原生依赖导入与 sqlcipher 往返通过；全量 pytest **2162 passed / 11 skipped / 0 failed**（129 subtests，128.83s）。CI 新增 `python313-preview`（非阻塞，Linux 首次运行待 push 后验证） | **macOS 运行时与安装未验证**（仅核对锁文件 3.13 wheel 可下载）；`requirements-voice.txt` / `requirements-3x.txt` 可选依赖未在 3.13 下验证；真实微信数据与真实密钥提取未在 3.13 下跑（合成库/合成夹具） |
-| **3.12** | **主力 / 推荐** | **Windows 3.12.13** 干净 venv 全量 **2186 passed / 11 skipped / 0 failed**（112.66s）；**Linux 3.12.3** 干净 venv 全量 **2162 passed / 11 skipped / 0 failed**（146.62s）。CI 的 `python`（主 job）/`windows`/`linux-write-path`/`macos` 与 Release 主用 3.12；`REQUIRES.python`、README/SETUP/DOWNSTREAM 等统一推荐 3.12 | **macOS 3.12 运行时未验证**（仅 wheel 可下载）；CI 的 Linux/macOS 3.12 首次运行待 push 后验证；真实微信数据未在 3.12 下重跑（本轮用合成夹具/合成库） |
-| **3.11** | 旧环境，仍支持至 2027-10；已准备退出步骤 | **Windows 3.11.9** 全量 **2200 passed / 4 skipped / 0 failed**（113.83s；本机补齐可选依赖环境）；CI 保留 `python311-legacy` 全量回归；最低门槛已从 3.10 抬到 3.11（3.10 退出完成） | Linux 3.11 未单独跑（CI `python311-legacy` 首次运行待 push）；macOS 3.11 沿用 2026-12-05 真机记录 |
+| **3.13** | 原生依赖已测（Windows、Linux）；CI 预览 | **Windows 11 x64 + CPython 3.13.14** 干净 venv：安装 `requirements-lock-win.txt` 全部 11 个包；原生/关键依赖导入与 sqlcipher 加密库建表/读写往返通过；全量 pytest **2186 passed / 11 skipped / 0 failed**（129 subtests，139.88s）。**Linux Ubuntu 24.04 + CPython 3.13.14** 干净 venv：安装 `requirements-lock-linux.txt` 全部 10 个包；原生依赖导入与 sqlcipher 往返通过；全量 pytest **2162 passed / 11 skipped / 0 failed**（129 subtests，128.83s）。CI 新增 `python313-preview`（非阻塞；push 后 CI run 53006697231 首次 Linux 运行 success） | **macOS 运行时与安装未验证**（仅核对锁文件 3.13 wheel 可下载）；`requirements-voice.txt` / `requirements-3x.txt` 可选依赖未在 3.13 下验证；真实微信数据与真实密钥提取未在 3.13 下跑（合成库/合成夹具） |
+| **3.12** | **主力 / 推荐** | **Windows 3.12.13** 干净 venv 全量 **2186 passed / 11 skipped / 0 failed**（112.66s）；**Linux 3.12.3** 干净 venv 全量 **2162 passed / 11 skipped / 0 failed**（146.62s）。CI 的 `python`（主 job）/`windows`/`linux-write-path`/`macos` 与 Release 主用 3.12；`REQUIRES.python`、README/SETUP/DOWNSTREAM 等统一推荐 3.12 | **macOS 3.12 运行时未验证**（仅 wheel 可下载；CI `macos` job 仅覆盖不依赖微信客户端的路径，首跑已随 run 53006697231 通过）；真实微信数据未在 3.12 下重跑（本轮用合成夹具/合成库） |
+| **3.11** | 旧环境，仍支持至 2027-10；已准备退出步骤 | **Windows 3.11.9** 全量 **2200 passed / 4 skipped / 0 failed**（113.83s；本机补齐可选依赖环境）；CI 保留 `python311-legacy` 全量回归；最低门槛已从 3.10 抬到 3.11（3.10 退出完成） | Linux 3.11 未单独在本机跑（CI `python311-legacy` 首次运行已随 run 53006697231 通过）；macOS 3.11 沿用 2026-12-05 真机记录 |
 | **3.10** | **不支持（本轮退出）** | 上游 2026-10-01 已结束维护；锁文件 `numpy==2.3.5` 的 `Requires-Python` 为 `>=3.11`；用 pip 为 cp310/win_amd64 解析完整 Windows 锁实际失败：`No matching distribution found for numpy==2.3.5`。安装脚本与 `setup` 的最低门槛已从 3.10 改为 3.11，`MIN_PYTHON = {3, 11}` 是单一来源 | 无（已明确不支持） |
 
 **本轮代码改动**：
@@ -29,8 +29,8 @@
 - Windows：uv 管理的 CPython **3.12.13** + 干净 venv（只装 `requirements-lock-win.txt` + pytest），全量 pytest **2186 passed / 11 skipped / 0 failed**（129 subtests，112.66s）。
 - Linux：Ubuntu 24.04 系统 CPython **3.12.3** + 干净 venv（只装 `requirements-lock-linux.txt` + pytest），全量 pytest **2162 passed / 11 skipped / 0 failed**（129 subtests，146.62s）。
 - 3.11 与 3.12/3.13 的全量跳过项一致：干净锁环境未装 PyMuPDF、python-docx/openpyxl/xlrd、无 ffmpeg、symlink、真实微信数据等（11 项；Linux 收集到的平台专属用例数少于 Windows，所以 pass 总数是 2162 对 2186，均 0 failed）。
-- CI/Release：主用 job 全部切到 3.12；Linux 3.13 预览非阻塞，等 push 后首次 CI 结果再决定是否升为阻塞基线。
-- **边界**：Linux 3.12 已在真实 Linux 主机（腾讯云 Ubuntu 24.04）实测；CI 的 `macos` 3.12 与 `python313-preview` 首次运行仍待 push（本轮未 push）。
+- CI/Release：主用 job 全部切到 3.12；Linux 3.13 预览非阻塞；push 后首次 CI（run 53006697231，head 3d53586，2027-01-01）**10/10 jobs 全绿**，含 `python`（3.12）、`python311-legacy`、`python313-preview`、`windows`、`linux-write-path`、`macos`；`python313-preview` 首次 Linux 实跑通过，暂保持非阻塞（macOS 3.13 运行时未验证）。
+- **边界**：Linux 3.12 已在真实 Linux 主机（腾讯云 Ubuntu 24.04）实测；CI 的 `macos` 3.12 与 `python313-preview` 首次运行已在 push 后 CI run 53006697231 通过（macOS job 仅覆盖不依赖微信客户端路径，不等于 macOS 真机全量/3.13 运行时验证）。
 
 ## 2. 3.13 原生依赖与全量
 
@@ -86,8 +86,8 @@
 
 ### 3.3 macOS / 其他平台状态
 
-- **macOS**：无 Mac 真机可用。只核对 PyPI 元数据与 `pip download --only-binary --platform macosx_11_0_arm64`：`requirements-lock-macos.txt` 的全部包在 3.12 与 3.13 都有可解析 macOS 轮（含 `sqlcipher3==0.6.5`、`cryptography==41.0.7` abi3 轮）。**macOS 3.12/3.13 的真实安装、运行时、回滚均标未验证**；`macos` CI job 改为 3.12 后首次运行待 push。
-- **Linux 3.12/3.13**：已在腾讯云 Ubuntu 24.04 实测（见上）；`ubuntu-latest` CI 首次运行仍待 push。
+- **macOS**：无 Mac 真机可用。只核对 PyPI 元数据与 `pip download --only-binary --platform macosx_11_0_arm64`：`requirements-lock-macos.txt` 的全部包在 3.12 与 3.13 都有可解析 macOS 轮（含 `sqlcipher3==0.6.5`、`cryptography==41.0.7` abi3 轮）。**macOS 3.12/3.13 的真实安装、运行时、回滚均标未验证**；`macos` CI job 改为 3.12 后首次运行已随 CI run 53006697231 通过（仅不依赖微信客户端路径，不等于 macOS 真机全量）。
+- **Linux 3.12/3.13**：已在腾讯云 Ubuntu 24.04 实测（见上）；`ubuntu-latest` CI 首次运行已随 run 53006697231 通过（`python` 3.12 / `python311-legacy` / `python313-preview` 均 success）。
 - **3.10**：不支持（见 §0/§4）。
 
 ## 4. 3.10 退出（本轮完成）与 3.11 退出步骤（已准备）
@@ -114,11 +114,17 @@
 - 全量 Python（最终树，Windows）：3.13.14 **2186 passed / 11 skipped / 0 failed**；3.12.13 **2186 passed / 11 skipped / 0 failed**；3.11.9 **2200 passed / 4 skipped / 0 failed**。
 - 全量 Python（Linux Ubuntu 24.04，最终树）：3.13.14 **2162 passed / 11 skipped / 0 failed**（128.83s）；3.12.3 **2162 passed / 11 skipped / 0 failed**（146.62s）；差异来自平台专属用例收集数。
 
+### push 后 GitHub Actions CI 验证（2027-01-01）
+
+- push `master` 后 CI run `53006697231`（workflow CI，event push，head `3d53586`，2026-12-31T17:16Z 触发，5m18s，conclusion success）：**10/10 jobs success**——`node`、`node24`、`node26-preview`、`windows`、`python`（3.12 主 job）、`python311-legacy`（3.11）、`python313-preview`（3.13）、`release-consistency`、`linux-write-path`、`macos`。
+- 闭合项：`python` 切 3.12 后全量、`python311-legacy` 3.11 全量、`python313-preview` 3.13 首次 Linux 运行、`windows`/`linux-write-path`/`macos` 切 3.12 后首次运行、Node 24/26-preview、release-consistency 均在 GitHub 托管 runner 通过。
+- 仍未验证：macOS 3.13 运行时/全量、真实微信数据、`requirements-voice.txt`/`requirements-3x.txt` 在 3.13；`python313-preview` 仍保持非阻塞（首跑通过后再观察稳定性）；Windows/Linux 本机与腾讯云全量数字仍作为对照证据保留。
+
 ## 5. 未验证项与边界（明确标注）
 
 - **macOS**：3.12/3.13 的安装、全量测试、回滚均为**未验证**（无真机；仅 wheel 可下载核对）。
-- **CI**：本轮未 push，`python`（3.12 主 job）、`python311-legacy`、`python313-preview`、`windows`/`macos`/`linux-write-path` 改 3.12 后的首次 GitHub Actions 运行均待 push 验证；Linux 3.12/3.13 运行证据来自腾讯云 Ubuntu 24.04，而非 GitHub 托管 runner。
+- **CI**：WF27-22 执行时未 push，首次 GitHub Actions 运行待验证；后续 push 后 CI run `53006697231`（head `3d53586`）10/10 jobs 全绿，已闭合（见 §4.4）。Linux/Windows 的 3.12/3.13 全量数字仍是本机与腾讯云 Ubuntu 24.04 实测；CI 只证明托管 runner 路径通过，不替代 macOS 真机/真实数据验证。
 - **可选依赖**：`requirements-voice.txt`、`requirements-3x.txt` 未在 3.13 下验证；`scrapling` 仅 import 与全量测试覆盖，未做真实外部站点抓取。
 - **真实数据**：3.13 下只跑了合成加密库与合成夹具测试；未用真实微信数据库/密钥做 3.13 端到端（真实数据依赖用户本机，按约束不读取）。`pymem` 只验证 import，未做 3.13 + 真实微信进程内存读取。
-- **3.13 支持级别**：当前为“原生依赖已测 + CI 预览”，不是“全平台正式支持”；等 `python313-preview` 在 Linux/macOS 通过并补齐真实数据/可选依赖证据后再考虑升级表述。
+- **3.13 支持级别**：当前为“原生依赖已测 + CI 预览”，不是“全平台正式支持”；`python313-preview` 已在 Linux GitHub runner 通过，但 macOS 3.13 运行时、真实数据与可选依赖未验证，暂保持预览表述。
 - **负责人项**：WF27-23（三平台核心任务复查，负责人真机实测平台与日期）未代做；本文件不把维护 Agent 的 Windows/Linux 合成验证写成三平台真机复查结论。
