@@ -9,9 +9,10 @@
   <p><b>Preview without connecting WeChat</b>　<a href="#annual-report">Annual report</a>　·　<a href="./docs/images/daily-reader.png">Digest reader</a>　·　<a href="https://github.com/zhuobichen/weflow-cli/raw/refs/heads/master/docs/showcase/annual-report-sample.html">Interactive report · 6 themes</a>　·　<a href="./docs/showcase/export-readback-experiment.md">Synthetic export readback · 4 / 2 / 0 messages</a><br><sub>Fictional data. Save the interactive report link as an .html file, then open it in your browser.</sub></p>
 </div>
 
-**Two independent entry points**
+**Where to start**
 
 - **Have WeChat and want to connect an agent**: `npm install -g weflow-cli` → `weflow-cli setup` → `weflow-cli check --json` → `weflow-cli mcp-config`; details under [Connect an agent](#connect-an-agent).
+- **Prefer the built-in assistant?** Continue a question in the terminal or local panel. The same memory bucket can carry preferences and scenes across sessions. Check configuration locally with `weflow-cli agent --dry-run --json` and read the [entry guide](./docs/AGENT.md#入口与适用条件). This sends no question. Keep the output private because it contains identity details.
 - **No WeChat yet, just try the demo**: Python 3.11+ (3.12 recommended) and the source tree only — run `python examples/daily-reader.py` as described under "Try the reader without WeChat" (eight synthetic articles + demo digest).
 
 ## Connect an agent
@@ -234,7 +235,7 @@ Existing agents can use the CLI or MCP directly. The built-in assistant has **43
 
 **The built-in assistant is for "carry my preferences and continue the same question tomorrow".** The same memory bucket can be reused across `agent` (terminal entry), `panel` (local mode in harness) and a configured daemon; `agent` is a new process each time, so its quota and serial queue are not shared across processes. For a single record, one export or a fixed statistic, direct commands are easier to verify; if you already use DSH or another host, you do not need the built-in assistant — use CLI JSON or MCP from the first screen. Local data readiness, model availability, message-channel login and a running daemon are confirmed separately; see the [Agent guide](./docs/AGENT.md).
 
-Open **weflow-cli harness** with `weflow-cli panel`. It starts in local mode. Remote mode requires a separately running compatible bridge on this computer. Only the submitted question is forwarded. Drafts and transcripts stay separate in the current window.
+Preview startup with `weflow-cli panel --dry-run --json`. When ready, open **weflow-cli harness** with `weflow-cli panel --yes`. It starts in local mode. Remote mode requires a separately running compatible bridge on this computer. Only the submitted question is forwarded. Drafts and transcripts stay separate in the current window.
 
 ```bash
 weflow-cli agent --dry-run --json
@@ -243,7 +244,7 @@ weflow-cli assistant status
 weflow-cli mcp-config
 ```
 
-Evaluate `assistant start` only when you need a resident service (WeChat message channel, local panel/endpoint); preview it with `--dry-run`; actually starting it requires explicit `--yes`. Opening the local window with `panel` also requires explicit `--yes`. `--yes` confirms the current action; it is not a switch that skips every confirmation.
+Preview a resident service with `weflow-cli assistant start --dry-run --json`. Opening the panel may start a daemon that remains active after the window closes. Review the channel, allowlist and model settings first. Opening the panel and starting the daemon require `--yes` in `--json` mode. Plain text mode can run immediately. Confirmation applies to the current action only.
 
 **MCP permissions and network boundaries**: of the 47 tools, the ones that write local files are `wechat.export_chat` and `wechat.topic_scan`. Those that send content to cloud models and require `confirm:true` are `who_owes_reply`, `search_chats`, `search_semantic`, `draft_reply` (without `confirm` they return a preview only) and `search_knowledge` when its semantic fallback would call dashscope (without `confirm` it searches local concept pages only). `search_knowledge` sends the query word to dashscope when nothing matches locally and `dashscopeApiKey` is configured (MCP requires `confirm:true`); `fetch_article`, `search_public`, `read_favorite` and `get_weread` access the network. `readOnlyHint` is an MCP protocol hint, not a statement that a tool never uses the network. `wechat.get_topic` previews without consuming unread items; CLI `topic show --new` consumes them. `wechat.promises` and `wechat.leads` are hand-written MCP tools; the built-in assistant has no dedicated same-name tools, so use CLI `promises` or the implemented `ask` route for commitments.
 

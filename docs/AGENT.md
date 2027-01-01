@@ -8,20 +8,26 @@
 
 ## 入口与适用条件
 
+**先看保存范围。** 在内置对话里说「不要记」，会限制本轮长期事实写入。提问仍可能留在本机工作窗口与对话流水中，并作为同一身份后续提问的上下文交给所选模型。对不能留存的内容，请勿在此输入。
+
+用自己的宿主，直接选 CLI JSON 或 MCP。想让内置助手沿用偏好，先在本机看 `weflow-cli check --json` 和 `weflow-cli agent --dry-run --json`。不要分享原始输出。确认身份、数据范围和模型去向后，运行 `weflow-cli agent` 进入对话。只在终端提问，无需先登录消息通道。
+
+已有专题时，`weflow-cli topic show "专题名"` 可先在本地核对已收录内容。助手的 `get_topic` 预览保留未读，多次查看可能重复。`topic_scan` 会写本地文件。普通对话由模型选择工具，需要严格只读时请直接用前面的 `topic show` 命令，不加 `--new`。
+
 同一个助手服务可以从几个入口进；它们共享记忆与场景的**前提是记忆桶相同**，但运行载体、配额与队列并不相同。先分清四件分别就绪的事：
 
 | 要确认的事 | 看哪里 | 不等于 |
 | --- | --- | --- |
 | 本地数据可读 | `weflow-cli check --json` 的 `configuration.initialized` / `coverage` / `nextSteps` | 不等于模型可用，也不等于消息通道已登录 |
-| 模型可用 | `weflow-cli agent --dry-run --json` 的 `engine` / `engineReady`（云端 key 或本地推理） | 不等于数据可读，也不等于守护进程在跑 |
+| 模型配置可见 | `weflow-cli agent --dry-run --json` 的 `engine` / `engineReady`（云端 key 或本地推理） | 未实测鉴权、连通性或推理。JSON 预检退出 0 只表示已输出状态，仍须检查字段 |
 | 消息通道登录 | `weflow-cli assistant status --json` 的 `messageChannelLoggedIn`（与 `agent --dry-run` 的 `channelConfigured` 同源）；登录入口 `weflow-cli login-wechat` | 不等于本地读库就绪；默认拒绝所有来信，需白名单 |
 | 守护进程/本机入口在跑 | `weflow-cli assistant status`；面板看 `weflow-cli panel --status` | 不等于已经登录微信通道，也不等于引擎可用 |
 
 | 入口 | 怎么用 | 什么时候选它 | 共享与独立 | 前提与边界 |
 | --- | --- | --- | --- | --- |
 | `agent`（终端） | `weflow-cli agent "问题"`；不带 message 进交互；`--dry-run` 预检；`--json` 输出 `weflow-agent/v1` | 想在终端里接着昨天的话题问，或把同一件事拆成多轮 | 同桶时记忆、场景共享；**配额与串行队列按进程独立** | 调用 `AssistantService.ask()`；不起微信长轮询、不起面板端点，所以**没登录微信也能用**（只读本地库）；引擎、隐私档位与配置决定实际可用工具 |
-| `assistant`（守护进程） | `weflow-cli assistant status` / `log` / `trace` / `memory`；`start` / `run` 需显式确认 | 需要常驻：微信消息通道、本机面板/本机入口、持续接活 | 同一份记忆/场景（同桶）；配额与队列在单个服务进程内 | 启动是显式动作（先 `--dry-run`，真正启动用 `--yes`）；启动 ≠ 通道登录，通道登录另用 `login-wechat`；日志与记忆落在本机，注意留存 |
-| `panel`（本机窗口） | `weflow-cli panel --status` / `--dry-run` / `--ask`；打开窗口用 `--yes` | 不习惯终端，想在本机悬浮窗/窗口里问同一件事 | 与本机入口/守护进程同桶时共享记忆/场景 | `panel --ask` 需要本机入口已在运行（先 `assistant start`）；打开窗口会尝试启动守护进程；`--yes` 才真正打开 |
+| `assistant`（守护进程） | `weflow-cli assistant status` / `log` / `trace` / `memory`；`start --json` / `run` 需显式确认，文本 `start` 可直接启动 | 需要常驻：微信消息通道、本机面板/本机入口、持续接活 | 同一份记忆/场景（同桶）；配额与队列在单个服务进程内 | 启动是显式动作（先 `--dry-run`，真正启动用 `--yes`）；启动 ≠ 通道登录，通道登录另用 `login-wechat`；日志与记忆落在本机，注意留存 |
+| `panel`（本机窗口） | `weflow-cli panel --status` / `--dry-run` / `--ask`；打开窗口用 `--yes` | 不习惯终端，想在本机悬浮窗/窗口里问同一件事 | 与本机入口/守护进程同桶时共享记忆/场景 | `panel --ask` 需要本机入口已在运行（先 `assistant start`）；打开窗口会尝试启动守护进程；`--json` 下需 `--yes`，文本模式可直接启动，关闭窗口后守护进程可继续运行 |
 | 消息通道（微信 Bot） | `weflow-cli login-wechat` 扫码登录；`logout-wechat` 退出；`listen` 前台监听 | 想让助手在微信里收发消息 | 通道只是载体；答复仍走同一个助手服务与记忆桶 | 官方 iLink 长轮询；**默认拒绝所有来信**，需配白名单；登录、读库、模型可用是三件事；`send` 是独立的显式 CLI 命令，不在助手/MCP 工具面 |
 
 > **共享边界**：记忆（`bucket` 相同时）、场景跨进程共享（落磁盘）；每日配额计数与串行队列是服务实例的内存字段，不跨进程共享。`agent` 每次是新进程，从 0 起算；把两套 Agent 相互嵌套不会自动合并配额，也不会自动成为同一个记忆桶。**记忆桶隔离不等于数据源隔离**：共享的专题文件、知识库与本地库是否可见，要按现有可见性/授权范围另看。

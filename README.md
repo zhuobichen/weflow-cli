@@ -9,9 +9,10 @@
   <p><b>不接微信，先看效果</b>　<a href="#年度报告">年报封面</a>　·　<a href="./docs/images/daily-reader.png">日报实机截图</a>　·　<a href="https://github.com/zhuobichen/weflow-cli/raw/refs/heads/master/docs/showcase/annual-report-sample.html">交互年报 · 6 套版式</a>　·　<a href="./docs/showcase/export-readback-experiment.md">合成读取回读实验 · 4/2/0 条</a><br><sub>均为虚构数据。体验交互年报，请将链接另存为 .html 文件，再用浏览器打开。</sub></p>
 </div>
 
-**两条入口（互不依赖）**
+**从哪里开始**
 
 - **已有微信、要接入助手**：`npm install -g weflow-cli` → `weflow-cli setup` → `weflow-cli check --json` → `weflow-cli mcp-config`；细节见下方 [接入 Agent](#接入-agent)。
+- **想用内置助手**，可在终端或本机面板接着查同一件事。同一身份下可沿用偏好与场景。先在本机运行 `weflow-cli agent --dry-run --json` 检查配置，再看[如何开始](./docs/AGENT.md#入口与适用条件)。预检不提问，输出含身份信息，请勿公开粘贴。
 - **没有微信、先试样例**：只需 Python 3.11+（推荐 3.12）与源码，按「不接微信，试读内置阅读器」跑 `python examples/daily-reader.py`（8 篇虚构文章 + 演示日报）。
 
 ## 接入 Agent
@@ -233,7 +234,7 @@ weflow-cli topic show "专题名称" --new
 
 **内置助手适合“带着偏好、隔天继续查同一件事”**：同一记忆桶在 `agent`（终端入口）、`panel`（harness 的本机模式）与已配置守护进程之间可复用记忆与场景；`agent` 每次是新进程，配额与串行队列不跨进程共享。只查一条记录、一次导出或固定统计，直接用命令更容易复核；已经有 DSH 等宿主时不必再装内置助手，从上面的 CLI JSON 或 MCP 接入即可。本地数据就绪、模型可用、消息通道登录和守护进程运行是四件分别确认的事，详见 [Agent 指南](./docs/AGENT.md)。
 
-打开 `weflow-cli panel` 即可使用 **weflow-cli harness**。默认查询本机。选「远程」需要另行启动兼容的本机桥接服务，发送时只转发这次提问。两边的草稿和对话分别保留在当前窗口。
+先用 `weflow-cli panel --dry-run --json` 检查启动影响，确认后运行 `weflow-cli panel --yes` 打开 **weflow-cli harness**。默认查询本机。选「远程」需要另行启动兼容的本机桥接服务，发送时只转发这次提问。两边的草稿和对话分别保留在当前窗口。
 
 ```bash
 weflow-cli agent --dry-run --json
@@ -242,7 +243,7 @@ weflow-cli assistant status
 weflow-cli mcp-config
 ```
 
-要常驻（微信消息通道、本机面板/本机入口）时再评估 `assistant start`；它先 `--dry-run` 预览，真正启动需显式 `--yes`。`panel` 打开本机窗口同样以显式 `--yes` 确认。`--yes` 只表示对当前动作的确认，不是跳过所有确认的开关。
+需要常驻时先运行 `weflow-cli assistant start --dry-run --json`。打开面板可能启动守护进程，关闭窗口后进程仍可运行。请先核对消息通道、白名单和模型配置。打开面板和启动守护进程在 `--json` 模式下要求 `--yes`，普通文本模式可能直接执行。`--yes` 只确认当前动作。
 
 **MCP 的权限与联网边界**：47 个工具里，会写本地文件的是 `wechat.export_chat` 与 `wechat.topic_scan`；会把内容发给云端模型并要求 `confirm:true` 的是 `who_owes_reply`、`search_chats`、`search_semantic`、`draft_reply`（不传 `confirm` 只返回预览）；`search_knowledge` 在本地无命中且配置 `dashscopeApiKey` 时会向 dashscope 发查询词，**MCP 下同样需 `confirm:true`**（不传只查本地）；`fetch_article`、`search_public`、`read_favorite`、`get_weread` 会访问网络。`readOnlyHint` 只是 MCP 协议提示，不代表不联网。`wechat.get_topic` 预览不消费未读，CLI `topic show --new` 才消费；`wechat.promises` / `wechat.leads` 是 MCP 手写工具，内置助手没有同名专用工具，查承诺可用 CLI `promises` 或已实现的 `ask`。
 
