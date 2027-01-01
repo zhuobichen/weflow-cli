@@ -13,6 +13,7 @@
   3. `88198da` **T04**：`test(topics): 锁定待办旧快照与扫描缺口`（1 文件，+85；2 项新测试）
   4. 本次文档提交 **T00/T10/报告**（本文件 + [T00 基线记录](./2027-01-02-agent-handoff-baseline.md) + [T10 内部演练记录](./2027-01-02-agent-handoff-t10-rehearsal.md)）；分支 HEAD 见 `git log -1`。
 - 状态：**T00 ✅ / T01 ✅ / T03 ✅ / T04 ✅ / T10 ✅（仅内部无费演练记录；6 人正式试验仍未运行、保留待验证）**。T02、T05、T06–T09、T11、T12 未做。
+- 推送与 CI（2027-01-01）：4 个提交已推送 `origin/master`（`9dfb306..ff12bce`），主工作树 fast-forward 且 WIP 未动；CI run `53149551189`（head `ff12bce`，2027-01-01T14:08:24Z→14:13:21Z，4m57s）**9/9 jobs success**（node、node26-preview、windows、python、python311-legacy、python313-preview、release-consistency、linux-write-path、macos）；Release workflow 未触发，未打 tag、未发布（发布仍 1.40.2）。
 
 ## 1. 各任务交付与验证
 
@@ -82,7 +83,7 @@
 ## 3. 回退方式
 
 - 全部改动在本地分支 `review/weflow-agent-entry`，未推送；可按依赖倒序 `git revert`：`88198da`（T04 测试）→ `df8b443`（T03 02 补丁/版本）→ `559dddb`（T01 文档）→ 本次文档提交；未提交的独立试验可用 `git apply --reverse --check` 检查反向应用。**不要用 `reset --hard` 或清理主工作树已有文件**；主工作树保持 `9dfb306` + WIP 未动。
-- 合并前：本轮只跑定向与全量本地测试，未在 CI/其他平台验证；按仓库约定需在合并分支前补齐 CI 与完整平台验证。
+- 验证范围：推送前在 Windows 11 工作树跑定向、交接包 `final.list` 与全量 Node/Python；推送后 GitHub Actions CI run `53149551189` 9/9 jobs 全绿（含 ubuntu 全量 Node/Python 3.12、3.11、3.13、windows、macos、linux-write-path）。未做真实微信/真实模型/macOS 真机/6 人试验；T02/T05–T09/T11/T12 未做。
 
 ## 4. 两个待维护者评审的决策
 
