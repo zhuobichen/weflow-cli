@@ -806,6 +806,11 @@ class CrossYearRegressionTests(unittest.TestCase):
         self.assertEqual(data['presentation']['themes'],
                          ['warm-editorial', 'swiss-mono', 'linear-bento', 'precision-data', 'song-block', 'tanaka'])
         self.assertFalse(data['presentation']['privacy_default'])
+        # WF27-27：年份为截至 2027-01-01 的最新完整自然年 2026；合成数据说明与回仓库/统计口径入口在页内可见
+        self.assertEqual(data.get('year'), 2026, '公开样例应为 2026 年度（最新完整自然年）')
+        for needle in ('合成演示数据（非真实统计）', '不是真实微信统计', 'scripts/data/annual_report_sample.json',
+                       'github.com/zhuobichen/weflow-cli', 'weflow-cli 仓库', '统计口径'):
+            self.assertIn(needle, showcase, '公开样例缺少说明/回仓库入口: %s' % needle)
 
     def test_hidden_names_rich_html_still_embeds_data_and_warns(self):
         sample = json.loads((SCRIPTS / 'data' / 'annual_report_sample.json').read_text(encoding='utf-8'))

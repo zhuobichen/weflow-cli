@@ -1,0 +1,36 @@
+{
+  "schema": "weflow-tool-list-exp/reduced-tools/v1",
+  "status": "candidate-pending-owner-confirmation",
+  "label": "候选 8 项精简清单（待负责人确认；不是产品已支持的开关）",
+  "source": "weflow-cli-2027-plan/2027-plan.md「47 个工具，先试 8 个日常入口」（计划原文建议的短名；客户端配置用此处实际 tools/list 全名）",
+  "provenance": {
+    "planSection": "怎样让不同的助手更容易用对 > 47 个工具，先试 8 个日常入口",
+    "planGroups": [
+      { "group": "查会话与原话", "shortNames": ["list_sessions", "search_messages", "get_messages"] },
+      { "group": "查收藏与日报", "shortNames": ["search_favorites", "search_articles", "get_daily"] },
+      { "group": "继续专题", "shortNames": ["list_topics", "get_topic"] }
+    ],
+    "selectionBasis": "计划原文建议，按功能面覆盖日常只读入口；未做真实使用频率统计，不能宣称是高频工具排行。",
+    "allLocalReadOnly": true
+  },
+  "shortNames": [
+    "list_sessions",
+    "search_messages",
+    "get_messages",
+    "search_favorites",
+    "search_articles",
+    "get_daily",
+    "list_topics",
+    "get_topic"
+  ],
+  "fullNames": [
+    "wechat.list_sessions",
+    "wechat.search_messages",
+    "wechat.get_messages",
+    "wechat.search_favorites",
+    "wechat.search_articles",
+    "wechat.get_daily",
+    "wechat.list_topics",
+    "wechat.get_topic"
+  ]
+}

@@ -418,13 +418,14 @@ figcaption{display:flex;justify-content:space-between;text-transform:uppercase;f
 <main class="wrap" id="app">
   <noscript><p class="no-script">这份报告需要启用 JavaScript 才能渲染。数据已嵌入本文件，不联网。</p></noscript>
 </main>
-<footer class="footer"><span id="footerNote">数据来自本机微信记录 · 本地生成 · 不联网</span></footer>
+<footer class="footer"><span id="footerNote">数据来自本机微信记录 · 本地生成 · 不联网</span> · <a href="https://github.com/zhuobichen/weflow-cli" target="_blank" rel="noopener">weflow-cli 仓库</a> · <a href="https://github.com/zhuobichen/weflow-cli/blob/master/docs/ANNUAL_REPORT.md" target="_blank" rel="noopener">统计口径</a></footer>
 
 <div id="info" class="overlay" hidden>
   <div class="modal info-modal" role="dialog" aria-modal="true" aria-label="报告说明">
     <button type="button" class="close" id="infoClose" aria-label="关闭">×</button>
     <h2>关于这份报告</h2>
     <p>统计按所选账号、年份/区间和时区汇总；只覆盖本机可读记录。隐藏姓名只改变页面显示，原始 HTML 仍含嵌入数据；分享前请核对。</p>
+    <p class="small" id="infoDemo" hidden><b>合成演示数据（demo=true）：</b>本页不是真实微信统计，162 条消息、12 个活跃日等均为构造的示例值。数据源 <code>scripts/data/annual_report_sample.json</code>；统计口径与免安装生成命令见 <a href="https://github.com/zhuobichen/weflow-cli/blob/master/docs/ANNUAL_REPORT.md" target="_blank" rel="noopener">ANNUAL_REPORT.md</a>；回仓库：<a href="https://github.com/zhuobichen/weflow-cli" target="_blank" rel="noopener">github.com/zhuobichen/weflow-cli</a>。</p>
     <ul>
       <li>收发：按每个分片的 Name2Id 识别自己；没有 self id 时全部计入“发送方不明”，不猜。</li>
       <li>回复：同一会话 4 小时内换边样本，各用自己的有效样本数作分母；不能据此推断关系亲疏。</li>
@@ -976,7 +977,10 @@ figcaption{display:flex;justify-content:space-between;text-transform:uppercase;f
     $('app').innerHTML = chapterHtml(state.chapter) + (state.chapter === 'cover' ? '' : chapterFoot());
     const nav = $('chapterNav'), active = nav.querySelector('.active');
     nav.scrollLeft = active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2;
-    $('footerNote').textContent = '由 weflow-cli 生成 · ' + (D.scope?.tz || '+08:00') + ' · 本地报告，不联网';
+    $('footerNote').textContent = D.demo === true
+      ? '合成演示数据（非真实统计）· 本地生成 · 不联网'
+      : '由 weflow-cli 生成 · ' + (D.scope?.tz || '+08:00') + ' · 本地报告，不联网';
+    $('infoDemo').hidden = D.demo !== true;
     $('infoMeta').textContent = `范围：${D.scope?.mode || 'year'} ${D.scope?.mode === 'range' ? (D.scope.since || '') + ' ~ ' + (D.scope.until || '') : (D.year || '')} · 时区 ${D.scope?.tz || '+08:00'}`;
     paintPrints();
     drawAll();
@@ -1251,6 +1255,7 @@ figcaption{display:flex;justify-content:space-between;text-transform:uppercase;f
   window.addEventListener('resize', () => { drawAll(); if (state.poster) drawPoster(); });
   window.addEventListener('beforeprint', preparePrint);
   window.addEventListener('afterprint', restorePrint);
+  document.title = 'weflow-cli ' + (D.year || '') + (D.scope?.chat ? ' 双人年报' : ' 年度报告') + (D.demo === true ? ' · 模拟数据' : '');
   state.chapter = initialChapter();
   render();
 })();

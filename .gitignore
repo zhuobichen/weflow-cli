@@ -88,6 +88,7 @@ scripts/regen_wsl_keys.mjs
 !docs/archive/**/*.md
 !docs/ops/
 !docs/ops/**/*.md
+!docs/showcase/**/*.md
 !docs/decisions/
 !docs/decisions/**/*.md
 !docs/FUNCTIONAL-IMPROVEMENT-SPEC.md

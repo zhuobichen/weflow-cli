@@ -62,7 +62,7 @@ weflow-cli annual-report 2026 --template rich --stats-json output/annual-report-
 - **`rich` 版式**：页面**默认显示真实姓名**，顶部有姓名开关；故事卡和海报同样遵循隐私开关；海报每次打开默认沿用当前隐私状态（可独立勾选隐藏）。
 - **旧 CSS 主题**：CLI **默认显示真实姓名**；传 `--hide-names` 时在服务端把姓名替换为「联系人 01 / 公众号 01…」。
 - **重要边界**：`rich` 的原始 HTML 内嵌 JSON 仍含真实数据，隐藏开关只改变显示；旧 CSS 主题在隐藏模式下不把真名写进 HTML，但分享前仍应检查。不要把真实报告当作匿名样例发布。
-- **素材规则（2027-11 复核，WF27-26）**：对外只发**合成演示**（`docs/showcase/annual-report-sample.html`，内嵌 `demo: true`，统计与 `scripts/data/annual_report_sample.json` 一致）或**人工核对过的图片**；**隐藏姓名的真实 HTML 仍内嵌真实数据，不作为公开素材**。海报在本地 Canvas 生成，保存前人工检查预览（自动回归只覆盖 Canvas 绘制文本与隐私开关，真实手机/海报观感由负责人 WF27-27 人工检查）。
+- **素材规则（2027-11 复核，WF27-26；2027-01-01 验收更新，WF27-27）**：对外只发**合成演示**（`docs/showcase/annual-report-sample.html`，**2026 年度**，内嵌 `demo: true`，统计与 `scripts/data/annual_report_sample.json` 一致；页面品牌/标题/页脚/「说明」标注「模拟数据」「合成演示数据（非真实统计）」，并给出回仓库与统计口径入口）或**人工核对过的图片**；**隐藏姓名的真实 HTML 仍内嵌真实数据，不作为公开素材**。海报在本地 Canvas 生成，保存前人工检查预览（自动回归只覆盖 Canvas 绘制文本与隐私开关）。验收记录见 [docs/ops/2027-27-annual-report-material-review.md](./ops/2027-27-annual-report-material-review.md)。
 - 报告输出在本地 `output/`；不要提交、上传或公开含真实联系人的报告。
 
 ## 版式
@@ -88,7 +88,7 @@ node cli.cjs annual-report 2026 --template rich-ink --stats-json scripts/data/an
 
 - **旧主题（显式指定）**：`classic`/`minimal`/`dark` + `warm-editorial`/`swiss-mono`/`linear-bento`/`precision-data`/`song-block`/`tanaka`（来自设计工作台）。HTML 无外部 CDN（图表为内联 Canvas JS），可离线打开。默认不再走这里，但参数与输出保持不变。
 - **`rich`**：单文件**章节叙事**版式（Hash 路由；封面 / 年度肖像 / 年度节奏 / 聊天搭档 / 回复速度 / 表达方式 / 阅读与知识 / 更多维度 / 分享海报）。内置六套插画版式、隐私开关、故事模式（键盘 ←/→/Esc）、365 天日历热力、12 个月主角卡墙、7×24 热力、回复分布、类型占比、扩展卡片、词云/年度注记位、9:16 / 3:4 海报 Canvas 导出。**打印 / 存 PDF（整卷）**：点击或浏览器 Ctrl+P 时临时把封面到“更多年度维度”的全部章节按顺序铺成连续卷轴（跳过仅含操作按钮的分享章），单张长页卷轴（按内容高度动态设置 @page；不支持时回退 A4 连续流）、不强制按章分页，打印结束后恢复当前章节。CSP 禁止外部资源。
-- 合成样例：`docs/showcase/annual-report-sample.html`（数据来自 `scripts/data/annual_report_sample.json`，**非真实统计**）。
+- 合成样例：`docs/showcase/annual-report-sample.html`（**2026 年度**；数据来自 `scripts/data/annual_report_sample.json`，**非真实统计**；与当前模板/正式版 `--stats-json` 渲染结果同源，仓库内为 LF，Windows 命令行直接写出为 CRLF）。在源码目录可用 `node cli.cjs annual-report 2026 --stats-json scripts/data/annual_report_sample.json --skip-ai --yes --output <临时路径>.html` 免装复现同一份页面；统计口径见本文件，回仓库入口见页脚与「说明」。
 - 借鉴思路（**只借鉴信息架构/交互，不复用代码或资产**）：
   - wxkit：离线单文件、隐私开关、海报与校验、模板切换；
   - Feltron / 瑞士网格年报 / 杂志撞色数据页（设计工作台信息图库）：把数据当主角的排版，而不是“卡片堆”；

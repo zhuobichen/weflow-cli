@@ -6,7 +6,7 @@
   <h2>把微信数据接入你常用的 AI Agent</h2>
   <p>weflow-cli 是一套本地微信数据工具箱，支持 CLI、MCP 和 Agent Skill。<br>查询和导出聊天记录，整理收藏与朋友圈，阅读公众号日报，构建知识库，生成年度报告。</p>
   <p><a href="#接入-agent"><b>接入 Agent</b></a> · <a href="#安装与检查">安装</a> · <a href="./skills/weflow-cli/SKILL.md">Skill</a> · <a href="./docs/MCP.md">MCP</a> · <a href="./docs/README.md">文档</a> · <a href="./README.en.md">English</a></p>
-  <p><b>不接微信，先看效果</b>　<a href="#年度报告">年报封面</a>　·　<a href="./docs/images/daily-reader.png">日报实机截图</a>　·　<a href="https://github.com/zhuobichen/weflow-cli/raw/refs/heads/master/docs/showcase/annual-report-sample.html">交互年报 · 6 套版式</a><br><sub>均为虚构数据。体验交互年报，请将链接另存为 .html 文件，再用浏览器打开。</sub></p>
+  <p><b>不接微信，先看效果</b>　<a href="#年度报告">年报封面</a>　·　<a href="./docs/images/daily-reader.png">日报实机截图</a>　·　<a href="https://github.com/zhuobichen/weflow-cli/raw/refs/heads/master/docs/showcase/annual-report-sample.html">交互年报 · 6 套版式</a>　·　<a href="./docs/showcase/export-readback-experiment.md">合成读取回读实验 · 4/2/0 条</a><br><sub>均为虚构数据。体验交互年报，请将链接另存为 .html 文件，再用浏览器打开。</sub></p>
 </div>
 
 **两条入口（互不依赖）**

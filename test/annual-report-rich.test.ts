@@ -430,6 +430,36 @@ test('WF27-26：隐藏姓名只改变显示（原始 HTML 仍含数据并警示�
   assert.match(doc, /人工核对过的图片/)
 })
 
+test('WF27-27：公开样例的年份/合成数据说明与回仓库入口；正式版不冒充合成数据', () => {
+  const showcase = readFileSync(join(root, 'docs', 'showcase', 'annual-report-sample.html'), 'utf8')
+  const dom = boot(showcase)
+  const d = dom.window.document
+  assert.equal(d.title, 'weflow-cli 2026 年度报告 · 模拟数据')
+  assert.match(d.getElementById('brand')!.textContent!, /weflow-cli · 2026 年度报告 · 模拟数据/)
+  assert.match(d.getElementById('footerNote')!.textContent!, /合成演示数据（非真实统计）/)
+  assert.doesNotMatch(d.getElementById('footerNote')!.textContent!, /数据来自本机微信记录/, '合成样例页脚不得声称数据来自本机微信记录')
+  const footer = d.querySelector('.footer')!
+  assert.match(footer.innerHTML, /https:\/\/github\.com\/zhuobichen\/weflow-cli/, '页脚应给回仓库入口')
+  assert.match(footer.textContent!, /weflow-cli 仓库/)
+  assert.match(footer.textContent!, /统计口径/)
+  const infoDemo = d.getElementById('infoDemo')!
+  assert.equal(infoDemo.hasAttribute('hidden'), false, '合成演示说明应在「说明」里可见')
+  assert.match(infoDemo.textContent!, /不是真实微信统计/)
+  assert.match(infoDemo.textContent!, /scripts\/data\/annual_report_sample\.json/)
+  assert.match(infoDemo.textContent!, /github\.com\/zhuobichen\/weflow-cli/)
+  dom.window.close()
+
+  // 正式版（非 demo）：页脚仍是本机报告口径，合成说明保持隐藏
+  const realHtml = template.replace('__WEFLOW_REPORT_JSON__', JSON.stringify({ ...payload, demo: false }).replace(/</g, '\\u003c'))
+  const real = boot(realHtml)
+  const rd = real.window.document
+  assert.match(rd.getElementById('footerNote')!.textContent!, /由 weflow-cli 生成/)
+  assert.doesNotMatch(rd.getElementById('footerNote')!.textContent!, /合成演示数据/)
+  assert.equal(rd.getElementById('infoDemo')!.hasAttribute('hidden'), true)
+  assert.equal(rd.title, 'weflow-cli 2026 年度报告')
+  real.window.close()
+})
+
 test('WF27-26：移动端静态检查（viewport、媒体查询折叠、顶栏换行、触控高度、无外链资源）', () => {
   assert.match(template, /<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">/)
   assert.match(template, /@media\(max-width:860px\)\{[^}]*grid-column:span 12/, '窄屏应把卡片折叠成单列')
