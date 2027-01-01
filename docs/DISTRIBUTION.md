@@ -11,7 +11,7 @@
 | Registry 元数据 | `server.json` | 名称/版本/`packages[0]` 与 package.json/lock 同步；`transport: stdio`，参数 `mcp` |
 | 自动发布 job | `.github/workflows/release.yml` → `mcp-registry` | tag push 或 `workflow_dispatch` 且 `publish=true` 时，在 npm 发布后以 GitHub OIDC 发布 Registry；先等 npm `weflow-cli@<version>` 返回 200，验证 `mcpName`/版本一致；`mcp-publisher` 固定 `v1.8.42`，cosign 校验 Sigstore bundle（installer 固定 commit SHA） |
 | Glama 维护者声明 | `glama.json` | `{"$schema": ".../server.json", "maintainers": ["zhuobichen"]}` |
-| 容器入口 | `Dockerfile` | Node 22.13 bookworm-slim + Python3；`npm ci`/`npm run build`；装 `sqlcipher3-binary` 等运行时依赖；`ENTRYPOINT ["node", "mcp-entry.mjs"]`（stdio） |
+| 容器入口 | `Dockerfile` | Node 24 bookworm-slim + Python3；`npm ci`/`npm run build`；装 `sqlcipher3-binary` 等运行时依赖；`ENTRYPOINT ["node", "mcp-entry.mjs"]`（stdio） |
 | 容器忽略 | `.dockerignore` | 排除 `.git`、`node_modules`、`output`、模型/临时文件，避免把本地数据打进镜像 |
 
 ## 发布顺序（维护者批准后）

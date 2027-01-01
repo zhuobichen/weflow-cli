@@ -39,7 +39,7 @@
 
 ## 安装与检查
 
-使用本人已登录微信的电脑，准备 **Node.js 22.13+（推荐 24）和 Python 3.11+（推荐 3.12；3.13 已测 Windows 原生依赖）**（3.10 自 2026-10-01 已结束上游维护，且锁文件依赖 `numpy==2.3.5` 要求 Python ≥3.11，不再支持；3.11 是旧环境，上游 2027-10 结束维护后退出）。先看 [Windows、macOS、Linux 的实测范围](./docs/COMPATIBILITY.md)。
+使用本人已登录微信的电脑，准备 **Node.js 24+（Node 24 LTS；26 为 CI 前瞻）和 Python 3.11+（推荐 3.12；3.13 已测 Windows 原生依赖）**（Node 22 上游维护结束日 2027-04-30，经负责人指示已于 2027-01-01 提前退出支持，1.40.2 是最后支持 Node 22 的发布线；Python 3.10 自 2026-10-01 已结束上游维护，且锁文件依赖 `numpy==2.3.5` 要求 Python ≥3.11，不再支持；3.11 是旧环境，上游 2027-10 结束维护后退出）。先看 [Windows、macOS、Linux 的实测范围](./docs/COMPATIBILITY.md)。
 
 ```bash
 npm install -g weflow-cli

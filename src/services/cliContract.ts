@@ -73,7 +73,7 @@ export const CONTRACTS = {
 
 /** 运行时要求。下游装之前先看这一块，省一次失败的安装。 */
 export const REQUIRES = {
-  node: '>=22.13.0',
+  node: '>=24.0.0',
   python: '>=3.11（推荐 3.12；3.13 已测 Windows 原生依赖；NT/解密类命令需要；脚本不会自动装）',
   // **从 WECHAT_VERIFIED 取**，不手写：D-130 规定它是单一事实源（2026-12-08 审核指出的双源问题）。
   // `windowsAlsoReads` 是"也读得动"的旧版本，不是验证版本。

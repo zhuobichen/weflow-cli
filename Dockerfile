@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
-# 官方 MCP Registry / Glama 用的 stdio 镜像：Node 构建 CLI，Python 读取微信库。
+# 官方 MCP Registry / Glama 用的 stdio 镜像：Node 24（WF27-11 退出 Node 22 后的最低运行时）构建 CLI，Python 读取微信库。
 # 只提供本地 MCP 服务；不写入镜像任何微信数据、密钥或 wxid。
-FROM node:22.13-bookworm-slim
+FROM node:24-bookworm-slim
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONDONTWRITEBYTECODE=1 \

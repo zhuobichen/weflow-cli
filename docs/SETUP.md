@@ -4,7 +4,7 @@
 
 ## 前置条件
 
-- Windows 10/11 x64 是当前重点验证平台；Node.js 22.13+（推荐 24）、Python 3.11+（推荐 3.12；3.13 已测 Windows 原生依赖；3.10 已结束上游维护且锁文件要求 ≥3.11，不再支持）。
+- Windows 10/11 x64 是当前重点验证平台；Node.js 24+（Node 24 LTS；26 为 CI 前瞻；Node 22 上游 EOL 2027-04-30，经负责人指示已于 2027-01-01 提前退出支持）、Python 3.11+（推荐 3.12；3.13 已测 Windows 原生依赖；3.10 已结束上游维护且锁文件要求 ≥3.11，不再支持）。
 - 已安装并登录兼容的微信版本。微信数据库格式和平台行为可能随版本变化。
 - 足够的磁盘空间保存本地日报或导出副本。
 
@@ -98,6 +98,17 @@ python -m pip install -r requirements-3x.txt
 6. 回滚：若退出后 3.12 在某个平台出现阻塞，恢复上一版 npm 包（`npm i -g weflow-cli@<上一版本>`）即可；3.11 的兼容代码路径在 3.12 上仍可运行，不涉及数据格式迁移。
 
 完整证据（安装/回滚演练、wheel 与平台边界、未验证项）见 [2027-22-python-support-review.md](./ops/2027-22-python-support-review.md)。
+
+### Node 支持范围与 22 退出（2027-01 经负责人指示提前执行 WF27-11）
+
+| 版本 | 状态 | 说明 |
+| --- | --- | --- |
+| **24** | 最低支持 / 主力 | Node 24 LTS（上游维护至 2028-04-30）；`package.json` `engines.node >=24.0.0`；CI 主 job / 其余 job / Release / Docker / 安装脚本均 Node 24 |
+| **26** | 前瞻（非阻塞） | CI `node26-preview` 只跑 8 个启动/警告/MCP/产物相关文件（`continue-on-error`）；本机 Node 26.15.1 该子集 76/76（2026-12-31） |
+| **22** | **已提前退出**（2027-01-01 经负责人指示退出支持；上游 EOL 2027-04-30） | 最后验证版本 **22.13.1**（WF27-02 定向 8 文件 76/76；CI run 53006697231 中 Node 22 jobs 全绿）与 **22.22.1**（Linux 清洁 venv + 下游/回读运行）；最后支持 Node 22 的发布线是 **1.40.2**（`engines >=22.13.0`）；不再修安全更新或回归 |
+
+- **迁移（22 → 24）**：安装 Node 24（nodejs.org 或 `nvm install 24 && nvm use 24`），确认 `node -v` 为 v24.x；升级到新版本后 `npm i -g weflow-cli@latest`，命令与配置无需改；跑 `weflow-cli --version` 与 `weflow-cli check --json` 核对。
+- **回退**：如 Node 24 在目标平台出现阻塞，临时装回 Node 22.13.1 并 `npm i -g weflow-cli@1.40.2`（最后支持 Node 22 的发布）；Node 22 上游 EOL 2027-04-30 后不再有安全更新，仅作过渡，问题修复后尽快回 Node 24。证据见 [2027-11-node22-exit.md](./ops/2027-11-node22-exit.md)。
 
 ## 日报与阅读器
 

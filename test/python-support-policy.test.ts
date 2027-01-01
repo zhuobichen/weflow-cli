@@ -118,7 +118,7 @@ test('CI / Release：3.12 为主用、3.11 旧环境 job、3.13 非阻塞预览�
   assert.match(preview, /python -m unittest discover -s test -p '\*_test\.py'/)
 
   for (const [name, next] of [
-    ['node', 'node24'], ['node24', 'node26-preview'], ['node26-preview', 'windows'],
+    ['node', 'node26-preview'], ['node26-preview', 'windows'],
     ['windows', 'python'], ['linux-write-path', 'macos'],
   ] as const) {
     const seg = job(ci, name, next)

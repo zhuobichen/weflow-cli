@@ -81,7 +81,7 @@ weflow-cli dbkey --scan --json     # 机器可读
 
 | 依赖 | 用途 | 检查 |
 | --- | --- | --- |
-| Node.js 22.13+（推荐 24；26 前瞻） | CLI、MCP、构建 | `node --version` |
+| Node.js 24+（Node 24 LTS；26 前瞻；Node 22 上游 EOL 2027-04-30，已提前退出支持） | CLI、MCP、构建 | `node --version` |
 | Python 3.11+（推荐 3.12；3.13 已测 Windows 原生依赖；3.10 不再支持） | NT 数据、日报、阅读器 | `python --version` |
 | 平台锁文件（推荐） | 标准 4.x 工作流；`weflow-cli setup` / CI / Release 共用同一份 | Windows `python -m pip install -r requirements-lock-win.txt`；Linux / macOS 换对应文件 |
 | `requirements.txt` | 依赖总表（未钉版本，人工安装参考） | `python -m pip install -r requirements.txt` |

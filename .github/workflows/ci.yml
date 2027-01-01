@@ -9,15 +9,17 @@ on:
 jobs:
   # Node 与 Python 分开跑：以前合成一个 job，Node 侧一挂 Python 测试就完全
   # 不执行，Python 那边坏了几周也看不出来。
+  # Node 24 是当前最低支持与主力运行时（WF27-11：Node 22 于 2027-04-30 EOL，经负责人指示
+  # 于 2027-01-01 提前退出；engines >=24.0.0）。本 job 跑全量 npm test 并带失败/跳过 annotation；
+  # 原 `node24` 对照 job 已合并回这里，Node 26 由下方 `node26-preview` 非阻塞前瞻。
   node:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          # 必须 >=22.13.0: src/core/sqlcipherCore.ts 顶层 import 'node:sqlite',
-          # 该模块 22.5.0 才有、22.13.0 才不需要 --experimental-sqlite 标志。
-          node-version: '22.13'
+          # 最低 >=24.0.0（Node 24 LTS，维护到 2028-04-30）；node:sqlite 在 Node 24 已稳定。
+          node-version: '24'
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
@@ -56,35 +58,7 @@ jobs:
           grep -E '^ℹ skipped [1-9]|^# skip ' /tmp/weflow-test.log | head -20 | while IFS= read -r line; do
             echo "::warning::有测试没跑：$line"
           done || true
-  # Node 24 基线（2027-01，WF27-02）：Node 22 维护到 2027-04-30，24 是下一个 LTS 推荐候选。
-  # 与 node job（22.13）同提交、同锁文件、同全量 npm test，只换运行时；任何一边红都说明
-  # "只在旧版能过"或"新版有回归"。2026-12-31 本机 Windows 11 + Node v24.24.0 全量 1878 项：
-  # 1866 pass / 1 fail（daemon-ipc 既有 Windows 临时目录 EPERM）/ 11 skipped。
-  node24:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.12'
-      - run: python -m pip install --quiet -r requirements-lock-linux.txt
-      - run: npm ci
-      - run: npm run build
-      - name: npm test（Node 24 基线）
-        run: |
-          set -o pipefail
-          npm test 2>&1 | tee /tmp/weflow-test-node24.log || {
-            echo "::error::Node 24 基线 npm test 失败——失败用例名如下"
-            grep -E '^not ok [0-9]+ - |^# fail |^ℹ fail ' /tmp/weflow-test-node24.log | head -40 | while IFS= read -r line; do
-              echo "::error::$line"
-            done
-            exit 1
-          }
-
-  # Node 26 前瞻（2027-01，WF27-02）：非阻塞（continue-on-error），只跑与启动/警告/MCP/产物
+  # Node 26 前瞻（2027-01，WF27-02；WF27-11 后仍为非阻塞前瞻）：非阻塞（continue-on-error），只跑与启动/警告/MCP/产物
   # 强相关的 8 个文件（= 2027 执行包 evidence/runtime-test.csv 的同一组）。2026-12-31 在
   # Node v26.15.1（tsx 4.23.18）实测 8 文件 76/76 通过、stderr 无 DEP0205 / SQLite 警告。
   # 通过后再考虑升为阻塞 job 或提高推荐版本；失败只作前瞻信号，不拦主线。
@@ -133,7 +107,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: '22.13'
+          node-version: '24'
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
@@ -192,7 +166,7 @@ jobs:
       # 所以它在任何提交上都红；和 Release workflow 一样在 Python 测试前先 `npm ci && npm run build`。
       - uses: actions/setup-node@v7
         with:
-          node-version: '22.13'
+          node-version: '24'
       # 测试真正 import 的依赖统一来自平台锁文件（WP2）：以前这里手写清单，随用例增长
       # 一次次漏包（`backfill_articles_test` / `bonds_test` 要 sqlcipher3，`knowledge_line_scope_test`
       # 要 numpy，wechat_emoticon 的干净子进程要 cryptography）。缺包是整批 collection error，
@@ -229,7 +203,7 @@ jobs:
           python-version: '3.11'
       - uses: actions/setup-node@v7
         with:
-          node-version: '22.13'
+          node-version: '24'
       - run: python -m pip install --quiet -r requirements-lock-linux.txt pytest
       - run: npm ci
       - run: npm run build
@@ -250,7 +224,7 @@ jobs:
           python-version: '3.13'
       - uses: actions/setup-node@v7
         with:
-          node-version: '22.13'
+          node-version: '24'
       - run: python -m pip install --quiet -r requirements-lock-linux.txt pytest
       - run: npm ci
       - run: npm run build
@@ -264,7 +238,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: '22.13'
+          node-version: '24'
       - name: 版本号与锁文件必须一致
         run: |
           pkg=$(node -p "require('./package.json').version")
@@ -291,7 +265,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: '22.13'
+          node-version: '24'
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
@@ -427,7 +401,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: '22.13'
+          node-version: '24'
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'

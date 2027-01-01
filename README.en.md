@@ -40,7 +40,7 @@ Do not export files or change settings.
 
 ## Install and check
 
-Use a computer signed into your own WeChat account with **Node.js 22.13+ (Node 24 recommended) and Python 3.11+ (3.12 recommended; 3.13 native dependencies tested on Windows)** (Python 3.10 reached end of upstream maintenance on 2026-10-01 and is no longer supported because the locked `numpy==2.3.5` requires Python >=3.11; Python 3.11 is a legacy environment and exits after upstream maintenance ends in October 2027). Review [tested platforms](./docs/COMPATIBILITY.md) for Windows, macOS and Linux.
+Use a computer signed into your own WeChat account with **Node.js 24+ (Node 24 LTS; Node 26 previewed in CI) and Python 3.11+ (3.12 recommended; 3.13 native dependencies tested on Windows)** (Node 22's upstream maintenance ends on 2027-04-30; by maintainer decision it is dropped early on 2027-01-01 and no longer supported from this branch; 1.40.2 is the last release line supporting Node 22. Python 3.10 reached end of upstream maintenance on 2026-10-01 and is no longer supported because the locked `numpy==2.3.5` requires Python >=3.11; Python 3.11 is a legacy environment and exits after upstream maintenance ends in October 2027). Review [tested platforms](./docs/COMPATIBILITY.md) for Windows, macOS and Linux.
 
 ```bash
 npm install -g weflow-cli

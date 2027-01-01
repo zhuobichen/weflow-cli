@@ -20,7 +20,7 @@ npm install -g weflow-cli
 weflow-cli setup
 weflow-cli check --json
 
-Node.js >= 22.13 (24 recommended; 26 previewed in CI); Python 3.11+ is required for the data workflows (3.12 recommended; 3.13 native dependencies tested on Windows; 3.10 is no longer supported: upstream maintenance ended 2026-10-01 and the locked numpy 2.3.5 requires >=3.11; 3.11 is legacy and exits after upstream EOL in October 2027) (`weflow-cli setup` creates a private venv in `~/.weflow-cli/venv`). `check --json` shows `configuration.initialized`, `dependencies`, `coverage` and `nextSteps`; a successful command is not proof that data is readable.
+Node.js >= 24 (Node 24 LTS; 26 previewed in CI; Node 22 EOL 2027-04-30 and dropped early on 2027-01-01; 1.40.2 is the last release line supporting Node 22); Python 3.11+ is required for the data workflows (3.12 recommended; 3.13 native dependencies tested on Windows; 3.10 is no longer supported: upstream maintenance ended 2026-10-01 and the locked numpy 2.3.5 requires >=3.11; 3.11 is legacy and exits after upstream EOL in October 2027) (`weflow-cli setup` creates a private venv in `~/.weflow-cli/venv`). `check --json` shows `configuration.initialized`, `dependencies`, `coverage` and `nextSteps`; a successful command is not proof that data is readable.
 
 ## MCP server
 

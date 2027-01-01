@@ -1,5 +1,5 @@
 # weflow-cli 一键安装脚本（P2-1，Windows PowerShell）
-# 检查 Node >=22.13 与 Python >=3.11（推荐 3.12），从官方 npm 源安装，再运行 setup/check 并打印 MCP 配置与 Skill 入口。
+# 检查 Node >=24（Node 24 LTS；Node 22 上游 EOL 2027-04-30，已提前退出支持）与 Python >=3.11（推荐 3.12），从官方 npm 源安装，再运行 setup/check 并打印 MCP 配置与 Skill 入口。
 # 只从 registry.npmjs.org 安装；不下载/执行任何额外脚本。用法：powershell -ExecutionPolicy Bypass -File scripts/install.ps1 [-DryRun]
 param(
   [switch]$DryRun
@@ -20,9 +20,9 @@ function Fail([string]$Message) {
 }
 
 $node = Get-Command node -ErrorAction SilentlyContinue
-if (-not $node) { Fail '未找到 Node.js（需要 >=22.13）' }
-node -e "const [a,b]=process.versions.node.split('.').map(Number); process.exit((a>22)||(a===22&&b>=13)?0:1)"
-if ($LASTEXITCODE -ne 0) { Fail "Node.js 版本过低：$(node --version)（需要 >=22.13）" }
+if (-not $node) { Fail '未找到 Node.js（需要 >=24）' }
+node -e "const major=Number(process.versions.node.split('.')[0]); process.exit(major>=24?0:1)"
+if ($LASTEXITCODE -ne 0) { Fail "Node.js 版本过低：$(node --version)（需要 >=24；Node 22 上游 EOL 2027-04-30，已提前退出支持）" }
 
 $python = $null
 foreach ($candidate in @('python', 'python3', 'py')) {

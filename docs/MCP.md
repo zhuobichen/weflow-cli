@@ -360,4 +360,4 @@ is still an ordinary process running as you — review the code before trusting 
 | HTTP client gets 401 | The `Authorization: Bearer <token>` header is missing or wrong - it must be the token the server was started with. |
 | HTTP client cannot connect from another machine | Working as intended: the bind is loopback. Tunnel to it (`ssh -L 8790:127.0.0.1:8790 <host>`) rather than opening the port. |
 | No articles found | Generate a daily collection first, then confirm `output/biz-daily/` exists under `cwd`. |
-| Client cannot find `npx` | Configure an absolute Node.js command path or install Node.js 22.13+. |
+| Client cannot find `npx` | Configure an absolute Node.js command path or install Node.js 24+. |

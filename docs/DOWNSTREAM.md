@@ -16,7 +16,7 @@ GitHub 上有个同名 GUI 项目 **WeFlow（`hicccc77/WeFlow`，16k★）**，�
 
 | 项 | 要求 | 说明 |
 | --- | --- | --- |
-| Node.js | `>=22.13.0`（`package.json` 的 `engines` 写死；老 Node 会起不来） | CI 阻塞基线 22.13 + 24；Node 26 为非阻塞前瞻子集 |
+| Node.js | `>=24.0.0`（`package.json` 的 `engines` 写死；Node 22 上游 EOL 2027-04-30，经负责人指示已于 2027-01-01 提前退出支持，最后支持 Node 22 的发布是 1.40.2） | CI 主用 Node 24 全量；Node 26 为非阻塞前瞻子集 |
 | Python | **>= 3.11**（3.12 为主；3.13 已测 Windows 原生依赖，Linux/macOS 待 CI 验证；3.11 为旧环境，2027-10 上游结束后退出；3.10 不再支持） | 只有 NT 读取 / 解密类命令需要；脚本**不会**替你装；CI 主用 3.12 + 3.11 旧环境 + 3.13 预览 |
 | 微信客户端 | Windows 4.2.1.11（也读 4.1.15.56） | macOS 4.2.1 已实读；Linux 见 `docs/LINUX.md` |
 

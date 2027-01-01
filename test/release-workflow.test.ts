@@ -14,7 +14,10 @@ const read = (p: string) => readFileSync(join(root, p), 'utf8')
 test('install.sh：官方源、版本检查、setup/check、无下载/提权模式', () => {
   const text = read('scripts/install.sh')
   assert.match(text, /^#!\/usr\/bin\/env bash/)
-  assert.match(text, /22\.13/)
+  assert.match(text, /major>=24/, 'install.sh 的 Node 门槛应为 >=24（WF27-11）')
+  assert.match(text, /需要 >=24/, 'install.sh 的报错提示应写需要 >=24')
+  assert.doesNotMatch(text, /22\.13/, 'install.sh 不应再接受/宣传 Node 22.13（已 EOL 退出）')
+  assert.doesNotMatch(text, /\(a>22\)/, 'install.sh 不应保留旧的 Node 22 判断')
   assert.match(text, /\(3, 11\)|\(3,11\)/)
   assert.doesNotMatch(text, /\(3, 10\)|\(3,10\)/, '最低 Python 门槛已抬到 3.11（WF27-22）')
   assert.match(text, /3\.12/)
@@ -39,7 +42,10 @@ test('install.ps1：官方源、版本检查、无下载/执行表达式模式',
   const text = read('scripts/install.ps1')
   assert.match(text, /param\(\s*\[switch\]\$DryRun/)
   assert.match(text, /Get-Command node/)
-  assert.match(text, /22\.13/)
+  assert.match(text, /major>=24/, 'install.ps1 的 Node 门槛应为 >=24（WF27-11）')
+  assert.match(text, /需要 >=24/, 'install.ps1 的报错提示应写需要 >=24')
+  assert.doesNotMatch(text, /22\.13/, 'install.ps1 不应再接受/宣传 Node 22.13（已 EOL 退出）')
+  assert.doesNotMatch(text, /\(a>22\)/, 'install.ps1 不应保留旧的 Node 22 判断')
   assert.match(text, /\(3, 11\)/)
   assert.doesNotMatch(text, /\(3, 10\)/, '最低 Python 门槛已抬到 3.11（WF27-22）')
   assert.match(text, /3\.12/)
@@ -115,7 +121,8 @@ test('分发清单：npm mcpName 与 server.json 一致，glama/Dockerfile/MCP R
   const glama = JSON.parse(read('glama.json'))
   assert.ok(Array.isArray(glama.maintainers) && glama.maintainers.includes('zhuobichen'))
   const docker = read('Dockerfile')
-  assert.match(docker, /FROM node:22\.13/)
+  assert.match(docker, /FROM node:24(?:-|\b)/, 'Dockerfile 应使用 Node 24（WF27-11）')
+  assert.doesNotMatch(docker, /FROM node:22\.13/)
   assert.match(docker, /npm ci/)
   assert.match(docker, /npm run build/)
   assert.match(docker, /python3 -m pip install/)
@@ -168,7 +175,7 @@ test('CI 的 python job 在 Python 测试前构建 dist（check_readme_commands_
   assert.ok(job.indexOf('npm run build') < job.indexOf('python tests'), 'dist 必须在 python tests 之前构建')
 })
 
-test('CI 的 Node 24 基线、Node 26 前瞻与 Python 3.12 主用 / 3.11 旧环境 / 3.13 预览（WF27-02 / WF27-22）', () => {
+test('CI 的 Node 24 主力、Node 26 前瞻与 Python 3.12 主用 / 3.11 旧环境 / 3.13 预览（WF27-02 / WF27-11 / WF27-22）', () => {
   const ci = read('.github/workflows/ci.yml').replace(/\r\n/g, '\n')
   const job = (name: string, next: string) => {
     const start = ci.indexOf(`\n  ${name}:\n`)
@@ -176,15 +183,21 @@ test('CI 的 Node 24 基线、Node 26 前瞻与 Python 3.12 主用 / 3.11 旧环
     assert.ok(start >= 0 && end > start, `没找到 ci.yml 的 ${name} job 边界`)
     return ci.slice(start, end)
   }
-  // Node 24 基线：与 node（22.13）同提交、同全量 npm test，只换运行时；必须是阻塞 job。
-  const n24 = job('node24', 'node26-preview')
+  const release = read('.github/workflows/release.yml').replace(/\r\n/g, '\n')
+  // Node 24 主力（WF27-11）：Node 22 已退出，node job 直接跑 Node 24 全量 npm test，必须是阻塞 job。
+  const n24 = job('node', 'node26-preview')
   assert.match(n24, /runs-on: ubuntu-latest/)
   assert.match(n24, /node-version: '24'/)
   assert.match(n24, /npm ci/)
   assert.match(n24, /npm run build/)
-  assert.match(n24, /npm test/, 'Node 24 基线应跑全量 npm test（不是子集）')
-  assert.doesNotMatch(n24, /continue-on-error:\s*true/, 'Node 24 基线必须是阻塞 job，不能是 continue-on-error 空壳')
+  assert.match(n24, /npm test/, 'Node 24 主力应跑全量 npm test（不是子集）')
+  assert.doesNotMatch(n24, /continue-on-error:\s*true/, 'Node 24 主力必须是阻塞 job，不能是 continue-on-error 空壳')
   assert.doesNotMatch(n24, /requirements-lock-win\.txt/, 'ubuntu 上的 Node 24 job 应装 Linux 锁文件')
+  assert.doesNotMatch(ci, /\n  node24:\n/, 'WF27-11 后不再保留重复的 node24 对照 job')
+  assert.doesNotMatch(ci, /node-version: '22\.13'/, 'CI 不再使用 Node 22（已 EOL 退出）')
+  assert.doesNotMatch(ci, /node-version: '22'/, 'CI 不应再出现任何 Node 22 版本')
+  assert.match(release, /node-version: '24'/, 'Release 主用 Node 24（WF27-11）')
+  assert.doesNotMatch(release, /node-version: '22\.13'/, 'Release 不再使用 Node 22（已 EOL 退出）')
 
   // Node 26 前瞻：非阻塞，跑执行包 evidence/runtime-test.csv 的同一组 8 个文件。
   const n26 = job('node26-preview', 'windows')
@@ -216,7 +229,7 @@ test('CI 的 Node 24 基线、Node 26 前瞻与 Python 3.12 主用 / 3.11 旧环
   assert.match(p313, /python -m unittest discover -s test -p '\*_test\.py'/)
 
   // 其余带 Python 的 job 统一为 3.12（不再有 3.11 作为主用）。
-  for (const [name, next] of [['node', 'node24'], ['node24', 'node26-preview'], ['node26-preview', 'windows'],
+  for (const [name, next] of [['node', 'node26-preview'], ['node26-preview', 'windows'],
     ['windows', 'python'], ['linux-write-path', 'macos'], ['macos', '']] as const) {
     const seg = next ? job(name, next) : ci.slice(ci.indexOf('\n  macos:\n'))
     assert.match(seg, /python-version: '3\.12'/, `${name} job 的主用 Python 应为 3.12`)

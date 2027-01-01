@@ -37,7 +37,7 @@ weflow-cli check --json        # 体检：配置/密钥/数据通道是否还就
 
 ## 判断"我能不能升"的三个问题
 
-1. **Node 版本够吗**：`node -v` ≥ 22.13.0（`engines` 里写死）
+1. **Node 版本够吗**：`node -v` ≥ 24.0.0（`engines` 里写死；Node 22 上游 EOL 2027-04-30，已随 WF27-11 于 2027-01-01 提前退出支持）
 2. **我用的是 CLI 还是 MCP**：两者都只读同一份本地数据，升级后跑一次 `check --json` 即可
 3. **我读过哪个字段**：对着上表的"新增字段"一节看，只**加**的字段不会让你出错
 
@@ -67,6 +67,13 @@ weflow-cli check --json        # 体检：配置/密钥/数据通道是否还就
 已验证：两份离线样本在 Windows + Linux 的清洁目录由两个独立消费者与 `readback.py` 回读通过（仅合成数据；
 未安装历史 npm 版本生成真机旧导出，未在 macOS 运行消费者——这些组合不写成已验证）。完整证据见
 [`ops/2027-24-downstream-compat.md`](./ops/2027-24-downstream-compat.md)。
+
+## Node 22 → Node 24（WF27-11，2027-01 提前执行）
+
+- 最低支持 Node 从 22.13.0 升到 **24.0.0**（Node 24 LTS，维护至 2028-04-30）；Node 22 上游维护结束日 **2027-04-30**；经负责人指示已于 **2027-01-01** 提前退出支持。**最后支持 Node 22 的发布线是 1.40.2**（`engines >=22.13.0`）；最后验证版本 22.13.1 / 22.22.1。
+- 升级：安装 Node 24（nodejs.org 或 `nvm install 24 && nvm use 24`）→ `node -v` 确认 ≥ v24 → `npm i -g weflow-cli@latest`（或本地新包）→ 跑 `weflow-cli --version` 与 `weflow-cli check --json`。命令、配置与数据无需迁移。
+- 回退：如 Node 24 在目标平台阻塞，临时装回 Node 22.13.1 并 `npm i -g weflow-cli@1.40.2`；Node 22 上游 EOL 后不再有安全更新，仅作过渡，修好后尽快回 Node 24。证据见 [ops/2027-11-node22-exit.md](./ops/2027-11-node22-exit.md)。
+- 当前 CI 组合为 Node 24（阻塞全量）+ Node 26（非阻塞前瞻）；Node 22 不再进入 CI 或发布门禁。
 
 ## 遇到问题
 
