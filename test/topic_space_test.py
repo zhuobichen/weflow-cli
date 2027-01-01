@@ -236,5 +236,90 @@ class SourceMatcherTests(TempOutputMixin, unittest.TestCase):
         self.assertEqual(cands[0]['source'], 'todo')
 
 
+class TodoRescanSnapshotTests(TempOutputMixin, unittest.TestCase):
+    """T04：锁定同一 id 待办改期后的旧快照，以及来源失败时的扫描缺口。
+
+    对应 `weflow-agent-handoff/verification/rescan.py` 的两组现状复现：
+    1) 同一 id 的待办从 D1/pending 改为 D2/done，第二次扫描新增 0，存储仍是旧值；
+    2) 第三次扫描一个来源不可用，返回值带 errors、lastScanAt 仍更新，但磁盘不保存 errors。
+
+    这里钉住的是**当前缺口**，不是期望的最终行为；T05 实现待办现值回查与来源覆盖后，
+    应改写这些断言而不是删除它们。
+    """
+
+    def setUp(self):
+        super().setUp()
+        cfg = self.root / '.weflow-cli'
+        cfg.mkdir(parents=True, exist_ok=True)
+        self.todo = cfg / 'todos.json'
+        self._write_todo('D1', 'pending')
+        # 只保留真实待办适配器；其余三个来源用替身，不碰真实聊天/日报/收藏。
+        for name in ('_candidates_chat', '_candidates_articles', '_candidates_favorites'):
+            p = patch.object(ts, name, lambda topic: ([], None))
+            p.start()
+            self.addCleanup(p.stop)
+        home = patch.object(pathlib.Path, 'home', return_value=self.root)
+        home.start()
+        self.addCleanup(home.stop)
+
+    def _write_todo(self, deadline, state):
+        self.todo.write_text(json.dumps([
+            {'id': 'sample', 'task': 'lab', 'deadline': deadline, 'status': state,
+             'createdAt': 1767197100},
+        ], ensure_ascii=False), encoding='utf-8')
+
+    def _new_topic(self):
+        return {'id': 'lab', 'name': 'lab', 'keywords': ['lab'], 'items': [],
+                'status': 'active'}
+
+    def _on_disk(self):
+        return json.loads((ts.topics_root() / 'lab.json').read_text(encoding='utf-8'))
+
+    def test_same_id_todo_update_keeps_indexed_snapshot(self):
+        t = self._new_topic()
+        first = ts.scan_topic(t)
+        self.assertEqual(first['new'], 1)
+        self.assertEqual(t['items'][0]['ref'], {
+            'id': 'sample', 'deadline': 'D1', 'urgency': '', 'status': 'pending'})
+
+        # 待办源把同一 id 改期为 D2 且已完成。
+        self._write_todo('D2', 'done')
+        latest = ts._candidates_todos(t)[0][0]['ref']
+        self.assertEqual((latest['deadline'], latest['status']), ('D2', 'done'))
+
+        second = ts.scan_topic(t)
+        self.assertEqual([first['new'], second['new']], [1, 0],
+                         '同一 key 第二次扫描不应重复收录')
+        on_disk = self._on_disk()
+        indexed = on_disk['items'][0]['ref']
+        self.assertEqual(indexed, {
+            'id': 'sample', 'deadline': 'D1', 'urgency': '', 'status': 'pending'},
+            '收录时快照保持首次值；T05 之前不会回写同一 id 的现值')
+        self.assertNotEqual(latest, indexed,
+                            '当前缺口：重扫不更新旧快照，读专题不能当作待办现值')
+        self.assertEqual(on_disk['items'][0]['key'], 'todo:sample')
+
+    def test_source_error_is_reported_but_not_persisted_and_snapshot_kept(self):
+        t = self._new_topic()
+        first = ts.scan_topic(t)
+        self.assertEqual(first['new'], 1)
+        self.assertTrue(self._on_disk().get('lastScanAt'))
+
+        # 第四次来源失败：聊天适配器抛错/返回错误，其他来源为空。
+        with patch.object(ts, '_candidates_chat',
+                          lambda topic: ([], 'fixture-unavailable')):
+            third = ts.scan_topic(t)
+
+        self.assertTrue(third['errors'], '调用结果应带回来源错误')
+        self.assertTrue(any('fixture-unavailable' in e for e in third['errors']))
+        on_disk = self._on_disk()
+        self.assertEqual(on_disk['items'][0]['ref'], {
+            'id': 'sample', 'deadline': 'D1', 'urgency': '', 'status': 'pending'},
+            '来源失败不应清掉已有快照')
+        self.assertTrue(on_disk.get('lastScanAt'), '失败扫描仍会更新 lastScanAt')
+        self.assertFalse(on_disk.get('errors'),
+                         '当前缺口：errors 只在当次返回值里，磁盘不保留扫描缺口')
+
+
 if __name__ == '__main__':
     unittest.main()
