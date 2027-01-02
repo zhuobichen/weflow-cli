@@ -45,7 +45,7 @@ export const TOOL_DEFS: ToolDef[] = [
         properties: {
           contact: { type: 'string', description: '联系人显示名或备注名' },
           limit: { type: 'number', description: '消息条数, 默认20, 上限50' },
-          since: { type: 'string', description: '起点：2026-09-16 或相对写法 3d / 2w / 12h' },
+          since: { type: 'string', description: '起点：2026-09-16 或相对写法 30m / 12h / 3d / 2w' },
           until: { type: 'string', description: '终点（含当天）：2026-09-16' },
         },
         required: ['contact'],

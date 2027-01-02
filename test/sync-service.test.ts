@@ -10,6 +10,7 @@ import {
   dedupeMessages,
   deriveCoverage,
   messageIdentity,
+  messageTimeBounds,
   runSync,
 } from '../src/services/syncService.js'
 import type { ShardReport } from '../src/core/ntCore.js'
@@ -68,6 +69,29 @@ test('the same localId in two conversations is not the same identity', () => {
   const here = messageIdentity(SOURCE, TALKER, message(7, 100))
   const there = messageIdentity(SOURCE, 'wxid_synthetic_other', message(7, 100))
   assert.notEqual(here, there)
+})
+
+test('150k 条消息：时间极值用循环求（不再因 Math.max(...arr) 栈溢出），同步可完成', async () => {
+  const N = 150_000
+  const messages: Message[] = []
+  for (let i = 0; i < N; i++) messages.push(message(i + 1, 1_700_000_000 + i, String(i + 1)))
+  // 旧实现 `Math.max(...inWindow.map(...))` 在这个规模会抛 RangeError: Maximum call stack size exceeded。
+  const bounds = messageTimeBounds(messages)
+  assert.equal(bounds.newest, 1_700_000_000 + N - 1)
+  assert.equal(bounds.oldest, 1_700_000_000)
+  assert.deepEqual(messageTimeBounds([]), { newest: null, oldest: null })
+  await withStore(async (store) => {
+    const result = await runSync(TALKER, {
+      full: true, now: 1_700_200_000, write: false, store,
+      read: async () => ({ messages, shards: report() }),
+    })
+    assert.equal(result.success, true, result.code)
+    assert.equal(result.recordsRead, N)
+    assert.equal(result.recordsReturned, N)
+    assert.equal(result.coverage, 'complete')
+    assert.equal(result.state?.checkpoint.newestCreateTime, 1_700_000_000 + N - 1)
+    assert.equal(result.state?.checkpoint.overlapSeconds, 300)
+  })
 })
 
 test('dedupe keeps the first of each identity and counts the rest', () => {

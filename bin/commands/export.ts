@@ -213,7 +213,9 @@ export function registerExportCommands(program: Command): void {
           date: opts.date,
           from: opts.from,
           to: opts.to,
-          preserveDateForRichHtml: format === 'html',
+          // HTML 与 Markdown 都由 Python 侧按 `--date` 自己筛日期；转成 from/to 反而会被
+          // Markdown 入口拒绝（并给出"请用 --date"的自相矛盾提示）。
+          preserveDateForRichHtml: format === 'html' || format === 'md',
         })
         from = range.from
         to = range.to

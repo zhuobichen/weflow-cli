@@ -21,6 +21,11 @@ export type ExportContract = 'raw' | 'weflow-v1'
 export interface ExportResult {
   success: boolean
   path?: string
+  /**
+   * 本次导出的全部文件（分页 HTML 会产出多页）。`path` 仍是首个/主文件，
+   * 供只认单个路径的旧调用方使用；打包 ZIP 必须用这份清单，不能只打第一页。
+   */
+  files?: string[]
   count?: number
   error?: string
   /** Machine-readable failure code (e.g. EXPORT_COVERAGE_INCOMPLETE). */
@@ -308,6 +313,10 @@ export class ExportService {
    * JSONL 导出（生态调研 P0-5）：一行一条消息（与 raw json 的元素同形），支持
    * `--incremental`（检查点）/`--resume`（从检查点续传）/`--append`（无检查点追加）/
    * `--retry-media`（用媒体清单给已有行补 media）。
+   *
+   * `--retry-media` 单独使用时只改已有行，绝不把查询结果再追加一遍；若目录里有本次导出
+   * 的检查点，先校验文件仍是检查点记录的那一份，成功后同步更新检查点的文件摘要，
+   * 这样补完媒体还能继续 `--resume`。
    */
   async exportJsonl(talker: string, outputDir: string, opts: JsonlOptions = {}): Promise<JsonlExportResult> {
     try {
@@ -316,38 +325,50 @@ export class ExportService {
       const checkpointPath = jsonlCheckpointPath(dir, talker)
       const limit = opts.limit ?? 0
       const incremental = opts.incremental === true || opts.resume === true
+      // 单独补媒体（没配 --append/--incremental/--resume）：只补字段，不追加源消息。
+      const retryOnly = opts.retryMedia === true && !opts.append && !incremental
       if (incremental && limit > 0) {
         return { success: false, error: '--incremental/--resume 不能与 --limit 一起用（会跳过检查点之后的中间消息）；请去掉 --limit，或改用普通导出' }
       }
       const exists = existsSync(filePath)
       let checkpoint: JsonlCheckpoint | null = null
 
-      if (opts.resume) {
-        if (!existsSync(checkpointPath)) return { success: false, error: '没有可续传的检查点（先跑一次 --incremental）' }
-        if (!exists) return { success: false, error: '续传目标 .jsonl 不存在（检查点对应的文件已被删除）' }
+      if (opts.resume || (retryOnly && existsSync(checkpointPath))) {
+        if (opts.resume && !existsSync(checkpointPath)) return { success: false, error: '没有可续传的检查点（先跑一次 --incremental）' }
+        if (opts.resume && !exists) return { success: false, error: '续传目标 .jsonl 不存在（检查点对应的文件已被删除）' }
         try {
           checkpoint = JSON.parse(readFileSync(checkpointPath, 'utf8')) as JsonlCheckpoint
         } catch {
-          return { success: false, error: '检查点文件损坏，无法续传' }
+          return { success: false, error: opts.resume ? '检查点文件损坏，无法续传' : '检查点文件损坏，无法补媒体（未改动导出文件）' }
         }
         if (!checkpoint || checkpoint.schema !== 'weflow-export-jsonl/v1' || checkpoint.talker !== talker) {
-          return { success: false, error: '检查点与本次导出不匹配（会话/版本），无法续传' }
+          return { success: false, error: opts.resume ? '检查点与本次导出不匹配（会话/版本），无法续传' : '检查点与本次导出不匹配（会话/版本），无法补媒体（未改动导出文件）' }
         }
-        if ((checkpoint.from ?? undefined) !== (opts.from ?? undefined) || (checkpoint.to ?? undefined) !== (opts.to ?? undefined)) {
-          return { success: false, error: '续传的 from/to 与检查点不一致；要改范围请重新导出（或删除检查点）' }
+        if (opts.resume) {
+          if ((checkpoint.from ?? undefined) !== (opts.from ?? undefined) || (checkpoint.to ?? undefined) !== (opts.to ?? undefined)) {
+            return { success: false, error: '续传的 from/to 与检查点不一致；要改范围请重新导出（或删除检查点）' }
+          }
         }
-        if (sha256File(filePath) !== checkpoint.fileSha256) {
+        // 续传与补媒体都基于“文件仍是检查点记录的那一份”：sha 不符就不动文件。
+        if (opts.resume && sha256File(filePath) !== checkpoint.fileSha256) {
           return { success: false, error: '导出文件已被改动（sha256 与检查点不一致），无法续传' }
         }
+        if (!opts.resume && exists && sha256File(filePath) !== checkpoint.fileSha256) {
+          return { success: false, error: '导出文件已被改动（sha256 与检查点不一致），不补媒体（未改动导出文件）' }
+        }
+      }
+      if (retryOnly && !exists) {
+        return { success: false, error: `没有可补媒体的已有 JSONL 文件（${basename(filePath)}）；先用 --incremental/--append 导出再补` }
       }
       if (incremental && exists && !opts.resume) {
         return { success: false, error: '目标 .jsonl 已存在：用 --resume 从检查点续传，或换输出目录/删除旧文件' }
       }
 
-      const fetchFrom = checkpoint ? checkpoint.lastCreateTime : opts.from
+      const fetchFrom = checkpoint && !retryOnly ? checkpoint.lastCreateTime : opts.from
       const read = await readForExport(talker, limit, fetchFrom, opts.to)
       const meta = exportReadMeta(read, limit)
-      const messages = checkpoint ? filterIncrementalMessages(read.messages, talker, checkpoint) : read.messages
+      // 单独补媒体时不追加任何消息：查询只用于覆盖检查；已有行原样保留、只补 media 字段。
+      const messages = retryOnly ? [] : (checkpoint ? filterIncrementalMessages(read.messages, talker, checkpoint) : read.messages)
       const mediaMap = readMediaManifest(dir, talker)
 
       // Any explicit read failure (even with usable earlier pages) fails this
@@ -380,7 +401,9 @@ export class ExportService {
         text += lines.join('\n') + '\n'
         appended = messages.length
       }
-      if (!text) return { success: false, error: '未找到消息' }
+      if (!text) {
+        return { success: false, error: retryOnly ? '已有 JSONL 为空，没有可补媒体的行' : '未找到消息' }
+      }
 
       let retryMediaUpdated = 0
       if (opts.retryMedia) {
@@ -393,11 +416,14 @@ export class ExportService {
       // 供检查点写入失败时回滚主文件：失败的一次导出不应把上一次"主文件+检查点"成功组合
       // 留在半更新状态（主文件已变、检查点还是旧 sha，续传只会报校验失败）。
       const previousText: string | null = exists ? readFileSync(filePath, 'utf8') : null
-      // 旧文件在写失败时原样保留（检查点与主文件都走原子换入）。
-      writeFileAtomic(filePath, text, { fallbackOnBusy: false })
+      // 旧文件在写失败时原样保留（检查点与主文件都走原子换入）。内容没变（例如补媒体
+      // 没补到任何行）时不重写文件，避免无谓改动 mtime / 摘要。
+      const fileChanged = text !== (previousText ?? '')
+      if (fileChanged) writeFileAtomic(filePath, text, { fallbackOnBusy: false })
 
-      const digest = sha256File(filePath)
+      const digest = fileChanged ? sha256File(filePath) : (exists ? sha256File(filePath) : sha256File(filePath))
       let total = 0
+      let nextCheckpoint: JsonlCheckpoint | null = null
       if (incremental) {
         const prevCount = checkpoint?.count ?? 0
         total = prevCount + appended
@@ -409,15 +435,20 @@ export class ExportService {
           .map(m => messageIdentity(JSONL_SOURCE, talker, m))
         const keepPrevBoundary = prevLast === lastCreateTime ? prevBoundary : []
         const boundary = [...new Set([...keepPrevBoundary, ...newBoundary])]
-        const next: JsonlCheckpoint = {
+        nextCheckpoint = {
           schema: 'weflow-export-jsonl/v1', talker,
           ...(opts.from !== undefined ? { from: opts.from } : {}),
           ...(opts.to !== undefined ? { to: opts.to } : {}),
           lastCreateTime, boundary, count: total, fileSha256: digest,
         }
+      } else if (retryOnly && checkpoint && digest !== checkpoint.fileSha256) {
+        // 补媒体只改已有行：计数、边界、from/to 全部保持，只同步文件摘要，`--resume` 仍可续传。
+        nextCheckpoint = { ...checkpoint, fileSha256: digest }
+      }
+      if (nextCheckpoint) {
         try {
           mkdirSync(join(dir, '.checkpoints'), { recursive: true })
-          writeFileAtomic(checkpointPath, JSON.stringify(next, null, 2), { fallbackOnBusy: false })
+          writeFileAtomic(checkpointPath, JSON.stringify(nextCheckpoint, null, 2), { fallbackOnBusy: false })
         } catch (checkpointError) {
           // 主文件回滚到本次写入前的状态（原本不存在则删除），让"失败不覆盖上次成功文件"覆盖
           // 主文件+检查点这一对产物；回滚失败也不掩盖原始错误。
@@ -431,7 +462,7 @@ export class ExportService {
       return {
         success: true, path: filePath, count: appended, meta,
         ...(incremental ? { appended, total, fileSha256: digest } : {}),
-        ...(opts.retryMedia ? { retryMediaUpdated } : {}),
+        ...(opts.retryMedia ? { retryMediaUpdated, ...(nextCheckpoint ? { fileSha256: digest } : {}) } : {}),
       }
     } catch (error: any) {
       return { success: false, error: `JSONL 导出失败${error?.message ? `: ${String(error.message).slice(0, 120)}` : ''}` }
@@ -638,7 +669,8 @@ export class ExportService {
           if (result.success && result.files?.length > 0) {
             const total = Number(result.total)
             const meta = buildReadMeta({ shards: result.shards })
-            return { success: true, path: result.files[0], count: Number.isFinite(total) ? total : undefined,
+            const files: string[] = (Array.isArray(result.files) ? result.files : []).map((f: unknown) => String(f))
+            return { success: true, path: files[0], files, count: Number.isFinite(total) ? total : undefined,
                      media: result.media, meta }
           }
         } catch {}

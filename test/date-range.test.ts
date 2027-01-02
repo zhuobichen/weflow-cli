@@ -23,9 +23,20 @@ test('date range rejects invalid, conflicting, and reversed values', () => {
   assert.throws(() => resolveExportDateRange({ from: '2026-09-08', to: '2026-09-07' }), /不能晚于/)
 })
 
+test('rich HTML 与 Markdown 都把 --date 原样留给 Python 筛选（不再转成 from/to 后拒 Markdown）', () => {
+  for (const flag of [true]) {
+    assert.deepEqual(resolveExportDateRange({ date: '2026-09-07', preserveDateForRichHtml: flag }), {
+      from: undefined, to: undefined,
+    })
+  }
+  // 不保留日期的格式（json/txt 等）仍按本地自然日换算成起止秒。
+  const converted = resolveExportDateRange({ date: '2026-09-07', preserveDateForRichHtml: false })
+  assert.equal(converted.from, Math.floor(new Date(2026, 8, 7, 0, 0, 0, 0).getTime() / 1000))
+})
+
 // ------------------------------------------------- 助手用的时间表达式
 
-test('相对时间：3d / 2w / 12h / 裸数字', () => {
+test('相对时间：30m / 3d / 2w / 12h / 裸数字', () => {
   const now = new Date(2026, 8, 23, 15, 30).getTime()   // 2026-09-23 15:30 本地
   const day = (y: number, m: number, d: number) => Math.floor(new Date(y, m - 1, d).getTime() / 1000)
 
@@ -33,6 +44,13 @@ test('相对时间：3d / 2w / 12h / 裸数字', () => {
   assert.equal(resolveSince('2w', now), day(2026, 9, 9))
   assert.equal(resolveSince('3', now), day(2026, 9, 20), '裸数字按天算')
   assert.equal(resolveSince('12h', now), Math.floor((now - 12 * 3600_000) / 1000), '小时按精确时长')
+  // 命令帮助里举例的 30m：分钟与小时一样按精确时长，边界 = now - 30 分钟（向下取整到秒）。
+  assert.equal(resolveSince('30m', now), Math.floor((now - 30 * 60_000) / 1000))
+  assert.equal(resolveSince('30m', now), Math.floor(now / 1000) - 1800, '30 分钟边界精确到秒')
+  assert.equal(resolveSince('1m', now), Math.floor(now / 1000) - 60)
+  assert.equal(resolveSince('90m', now), Math.floor(now / 1000) - 5400)
+  assert.equal(resolveSince(' 30 m ', now), Math.floor(now / 1000) - 1800, '数字与单位间空格也认')
+  assert.equal(resolveSince('30m', now)! < resolveSince('29m', now)!, true)
 })
 
 test('绝对日期：本地零点；上界含当天', () => {

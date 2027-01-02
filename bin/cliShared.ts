@@ -10,7 +10,7 @@
  */
 import chalk from 'chalk'
 import { existsSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { getPythonCommand } from '../src/utils/python.js'
 import { createPythonProcessEnv, safeSubprocessError } from '../src/utils/pythonProcessEnv.js'
 import { resolvePackageRoot as resolvePackageRootFrom } from '../src/utils/packageRoot.js'
@@ -250,17 +250,34 @@ export async function runOneExport(
   }
   let zip: { path: string; entries: number; encrypted: boolean } | null = null
   if (opts.zip && result?.success) {
-    // 只打包本次产物：导出文件 + 同名的 _assets 目录 + 媒体报告。
+    // 只打包本次产物：本次导出的全部文件（分页 HTML 每一页）+ 同名的 _assets 目录 + 媒体报告。
     // 绝不打整个输出目录——那会把以前导出的别的会话一起带进去。
-    const outDir = join(opts.output)
-    const base = (result.path ? result.path.replace(/\\/g, '/').split('/').pop() ?? '' : '').replace(/\.[^.]+$/, '')
+    // 输出目录一律从实际产物路径推导：批量导出可能没传 -o（默认 ./output），
+    // 直接 join(opts.output) 会在 opts.output 为空时抛 TypeError，单会话 ZIP 直接失败。
+    const outputFiles: string[] = (Array.isArray(result.files) ? result.files : [])
+      .map((f: unknown) => String(f || '')).filter(Boolean)
+    const firstPath = String(result.path || outputFiles[0] || '')
+    if (!firstPath) return { result, zip: null, error: '没有可打包的产物' }
+    const outDir = dirname(firstPath)
+    const base = basename(firstPath).replace(/\.[^.]+$/, '')
+    // 分页 HTML 的文件名是 `<前缀>_part1..N.html`；同名资产/媒体报告/压缩包共用 `<前缀>`。
+    const stem = base.replace(/_part\d+$/, '')
     const includes: string[] = []
-    if (result.path && existsSync(result.path)) includes.push(result.path)
-    for (const cand of [join(outDir, `${base}_assets`), join(outDir, `${base}_media.json`)]) {
-      if (existsSync(cand)) includes.push(cand)
+    const addInclude = (p: string): void => {
+      if (p && existsSync(p) && !includes.includes(p)) includes.push(p)
     }
+    addInclude(firstPath)
+    for (const f of outputFiles) addInclude(f)
+    for (const cand of [
+      join(outDir, `${base}_assets`), join(outDir, `${stem}_assets`),
+      join(outDir, `${base}_media.json`), join(outDir, `${stem}_media.json`),
+    ]) {
+      addInclude(cand)
+    }
+    // md 的资产目录按会话（talker）命名，而 .md 按显示名命名，两者对不上，显式补上。
+    if (format === 'md') addInclude(join(outDir, `${talker}_assets`))
     if (includes.length === 0) return { result, zip: null, error: '没有可打包的产物' }
-    const zipPath = join(outDir, `${base}.zip`)
+    const zipPath = join(outDir, `${stem}.zip`)
     const argv = [join(resolvePackageRoot(), 'scripts', 'archive_zip.py'), '--out', zipPath]
     for (const inc of includes) argv.push('--src', inc)
     if (opts.password) argv.push('--password', String(opts.password))

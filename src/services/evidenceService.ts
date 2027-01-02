@@ -49,6 +49,13 @@ function safePackageName(talker: string): string {
 export function buildEvidenceManifest(talker: string, messages: Message[], caseNote = '', generatedAt = new Date().toISOString()): EvidenceManifest {
   const serialized = JSON.stringify(messages, null, 2)
   const timestamps = messages.map(message => message.createTime).filter(Number.isFinite)
+  // 循环求极值：证据包可能有十几万条消息，`Math.min/max(...timestamps)` 会栈溢出。
+  let first: number | null = null
+  let last: number | null = null
+  for (const t of timestamps) {
+    if (first === null || t < first) first = t
+    if (last === null || t > last) last = t
+  }
   return {
     schemaVersion: '1.0',
     generatedAt,
@@ -57,8 +64,8 @@ export function buildEvidenceManifest(talker: string, messages: Message[], caseN
     talker,
     caseNote: caseNote.trim().slice(0, 500),
     messageCount: messages.length,
-    firstMessageAt: timestamps.length ? isoTime(Math.min(...timestamps)) : null,
-    lastMessageAt: timestamps.length ? isoTime(Math.max(...timestamps)) : null,
+    firstMessageAt: first === null ? null : isoTime(first),
+    lastMessageAt: last === null ? null : isoTime(last),
     messageIds: messages.map(message => message.localId).filter(Number.isFinite),
     messagesSha256: sha256(serialized),
     notice: LEGAL_NOTICE,

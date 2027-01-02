@@ -97,7 +97,9 @@ test('恢复演练：合成导出复制到仓库外后全部可回读（新格�
       assert.equal(receipt.count, 4, `${f.name}: 导出回执应为 4 条`)
 
       // 只把本次导出的主文件复制到"仓库外"的另一个目录；原输出目录留在后面不再碰
-      const exported = readdirSync(outDir).filter(n => statSync(join(outDir, n)).isFile())
+      // 隐藏文件（`.weflow-export-owners.json` 同名冲突归属记录、`.checkpoints` 等）是内部元数据，
+      // 不是给人回读的消息导出产物；主文件从可见文件里挑。
+      const exported = readdirSync(outDir).filter(n => !n.startsWith('.') && statSync(join(outDir, n)).isFile())
       assert.ok(exported.length >= 1, `${f.name}: 应至少产出一个文件`)
       for (const name of exported) copyFileSync(join(outDir, name), join(copyDir, `${f.name}__${name}`))
       const copyOfMain = join(copyDir, `${f.name}__${exported[0]}`)

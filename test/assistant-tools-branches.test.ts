@@ -1224,7 +1224,7 @@ test('get_messages 看不懂的时间写成一句可读的参数错误，而不�
   svc.listSessions = async () => ([{ displayName: '甲', username: 'wxid_a' }])
   const out = await run('get_messages', { contact: '甲', since: '上周三' })
   assert.match(out, /时间看不懂/)
-  assert.match(out, /3d \/ 2w \/ 12h/, '要告诉它该怎么写')
+  assert.match(out, /30m \/ 12h \/ 3d \/ 2w/, '要告诉它该怎么写（含帮助里举例的 30m）')
 })
 
 // ------------------------------------------------- 名字不在最近会话里时查通讯录

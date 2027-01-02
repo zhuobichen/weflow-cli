@@ -5,6 +5,8 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
@@ -125,6 +127,65 @@ test('collectNewMessages：空窗保持 cursor（晚到消息仍可取）；talk
   await assert.rejects(() => collectNewMessages({ since: 0, limit: 0 }, { svc }), /limit/)
 })
 
+test('collectNewMessages：已知缺片 → READ_INCOMPLETE 不交付不推进；恢复后原游标两条各收到一次', async () => {
+  const good = (name: string) => ({ name, opened: true, hasTalkerTable: true, rowsForTalker: 1, reason: null })
+  const failed = (name: string) => ({ name, opened: false, hasTalkerTable: null, rowsForTalker: null, reason: 'OPEN_FAILED' })
+  const m1 = msg(1, 1000, '1'), m2 = msg(2, 1010, '2')
+  let shard0: any = good('message_0.db')
+  const shard1: any = good('message_1.db')
+  const msgs = [m1, m2]
+  const svc = {
+    async listSessions() { return [{ username: 'wxid_a', displayName: '联系人A', lastTimestamp: 1010 }] },
+    async getMessagesInRange() { return msgs },
+    async getMessagesInRangeDetailed() {
+      const items = [shard0, shard1]
+      return {
+        // 与真实后端一致：较早分片不可读时仍返回较新分片里的可读消息，并附带分片报告。
+        messages: msgs.filter(m => shard0.opened || m.localId === 2),
+        shards: { scanned: items.length, opened: items.filter(i => i.opened).length, failed: items.filter(i => !i.opened).length, items },
+        pagination: { limit: 0, offset: 0, returned: 1, mayHaveMore: false },
+      }
+    },
+  }
+  // 较早的一片不可读：普通读取会交付较新一条并推进游标；这里必须整轮拒绝、保留原游标。
+  shard0 = failed('message_0.db')
+  await assert.rejects(
+    () => collectNewMessages({ since: 1000, boundary: [] }, { svc: svc as any, now: () => 2000 }),
+    (err: any) => err?.code === 'READ_INCOMPLETE' && /覆盖未确认/.test(err.message)
+      && /重试/.test(err.message) && err.meta?.coverage === 'unverified',
+  )
+  // 恢复分片：原样传回原游标 → 两条都在。
+  shard0 = good('message_0.db')
+  const recovered = await collectNewMessages({ since: 1000, boundary: [] }, { svc: svc as any, now: () => 2000 })
+  assert.deepEqual(recovered.messages.map(m => m.localId), [1, 2])
+  assert.equal(recovered.coverage.shardReport, 'complete')
+  assert.deepEqual(recovered.coverage.warnings, [])
+  // 传回恢复后的游标 → 0 条：两条各收到一次。
+  const again = await collectNewMessages(
+    { since: recovered.cursor.since, boundary: recovered.cursor.boundary },
+    { svc: svc as any, now: () => 2000 },
+  )
+  assert.equal(again.count, 0)
+})
+
+test('collectNewMessages：提前截断同缺片一样保留游标；无分片报告的后端仍交付但单独标注', async () => {
+  const truncSvc = {
+    async listSessions() { return [{ username: 'wxid_a', displayName: 'A', lastTimestamp: 1000 }] },
+    async getMessagesInRange() { return [] },
+    async getMessagesInRangeDetailed() { return { messages: [msg(1, 1000)], truncatedEarly: true } },
+  }
+  await assert.rejects(
+    () => collectNewMessages({ since: 1000 }, { svc: truncSvc as any, now: () => 2000 }),
+    (err: any) => err?.code === 'READ_INCOMPLETE' && /RANGE_TRUNCATED_EARLY/.test(err.message),
+  )
+  // 旧后端没有分片报告：不因拿不到报告而失败，但结果里单独标注 unavailable。
+  const { svc } = stubService([{ username: 'wxid_a', displayName: 'A', lastTimestamp: 1000 }], { wxid_a: [msg(1, 1000)] })
+  const legacy = await collectNewMessages({ since: 1000 }, { svc, now: () => 2000 })
+  assert.equal(legacy.count, 1)
+  assert.equal(legacy.coverage.shardReport, 'unavailable')
+  assert.deepEqual(legacy.coverage.warnings, ['SHARD_REPORT_UNAVAILABLE'])
+})
+
 test('CLI：--since 解析失败在取数前返回 INVALID_ARGUMENT；help 有 new-messages', () => {
   const bad = spawnSync(process.execPath, ['--import', 'tsx', 'bin/weflow-cli.ts', 'new-messages', '--since', '不是日期', '--json'], {
     cwd: process.cwd(), encoding: 'utf8', timeout: 30_000,
@@ -158,5 +219,58 @@ test('live MCP：wechat.get_new_messages 在工具表里，坏 since 返回明�
     assert.match(text, /获取新消息失败/)
   } finally {
     await client.close()
+  }
+})
+
+test('live MCP：缺片时 get_new_messages 不交付并提示重试；恢复后同一 since 取全、传回游标 0 条', { timeout: 60_000 }, async () => {
+  const home = mkdtempSync(join(tmpdir(), 'weflow-mcp-newmsg-'))
+  const built = spawnSync('python', [
+    join(process.cwd(), 'test', 'fixtures', 'make_synthetic_nt.py'),
+    '--out', home, '--talker', 'wxid_synthetic_sender', '--per-shard', '2', '--shards', '2', '--json',
+  ], { cwd: process.cwd(), encoding: 'utf8' })
+  assert.equal(built.status, 0, `fixture build failed: ${built.stderr}`)
+  const shard1 = join(home, 'db_storage', 'message', 'message_1.db')
+  const original = readFileSync(shard1)
+  const d = new Date(1_700_000_000 * 1000)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const since = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+  const env: Record<string, string> = {}
+  for (const [k, v] of Object.entries(process.env)) if (v !== undefined) env[k] = v
+  Object.assign(env, { HOME: home, USERPROFILE: home, WEFLOW_DAEMON: '0', WEFLOW_WARMUP: '0' })
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: ['--import', 'tsx', join(process.cwd(), 'mcp-server', 'index.ts')],
+    stderr: 'pipe',
+    env,
+  })
+  const client = new Client({ name: 'weflow-new-messages-test', version: '1.0.0' })
+  try {
+    await client.connect(transport)
+    // 较早分片不可读：MCP 不能交付较新一条并让调用方推进游标。
+    writeFileSync(shard1, Buffer.from('deliberately unreadable synthetic fixture'))
+    const bad = await client.callTool({ name: 'wechat.get_new_messages', arguments: { since } })
+    const badText = String((bad.content[0] as any).text || '')
+    assert.match(badText, /获取新消息失败/)
+    assert.match(badText, /覆盖未确认/)
+    assert.match(badText, /重试/)
+    assert.equal(badText.includes('"messages"'), false, '缺片这一轮不能交付任何消息')
+
+    // 恢复分片：同一 since（原游标）重取 → 四条全在、分片报告齐全。
+    writeFileSync(shard1, original)
+    const ok = await client.callTool({ name: 'wechat.get_new_messages', arguments: { since } })
+    const parsed = JSON.parse(String((ok.content[0] as any).text || ''))
+    assert.equal(parsed.success, true)
+    assert.equal(parsed.count, 4)
+    assert.equal(parsed.coverage.shardReport, 'complete')
+    assert.deepEqual(parsed.messages.map((m: any) => m.localId), [1, 2, 101, 102])
+    // 传回游标 → 0 条：四条各收到一次。
+    const again = await client.callTool({ name: 'wechat.get_new_messages', arguments: { cursor: parsed.cursor } })
+    const againParsed = JSON.parse(String((again.content[0] as any).text || ''))
+    assert.equal(againParsed.success, true)
+    assert.equal(againParsed.count, 0)
+  } finally {
+    try { await client.close() } catch {}
+    writeFileSync(shard1, original)
+    rmSync(home, { recursive: true, force: true })
   }
 })

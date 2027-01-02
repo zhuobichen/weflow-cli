@@ -431,7 +431,8 @@ class FavHandler(SimpleHTTPRequestHandler):
             pass
 
     def _handle_fav_list(self):
-        favs = self._read_favs()
+        with self._fav_lock:
+            favs = self._read_favs()
         self._send_json(favs)
 
     def _handle_fav_toggle(self):
@@ -447,32 +448,33 @@ class FavHandler(SimpleHTTPRequestHandler):
             self.send_error(400, 'Missing id')
             return
 
-        favs = self._read_favs()
-        if article_id in favs:
-            favs.remove(article_id)
-            action = 'removed'
-        else:
-            favs.append(article_id)
-            action = 'added'
+        # 读-改-写必须在同一把锁内：两个标签页同时收藏时，先后读到同一旧值会把对方
+        # 刚写的条目覆盖掉。文件损坏则抛出（由 do_POST 回 500），原文件原样保留。
+        with self._fav_lock:
+            favs = self._read_favs()
+            if article_id in favs:
+                favs.remove(article_id)
+                action = 'removed'
+            else:
+                favs.append(article_id)
+                action = 'added'
 
-        self._write_favs(favs)
-        self._sync_folder(favs)
+            self._write_favs(favs)
+            self._sync_folder(favs)
         self._send_json({'ok': True, 'action': action, 'id': article_id, 'count': len(favs)})
 
     def _read_favs(self):
         fav_file = Path(self.date_dir) / '.fav_state.json'
-        if fav_file.exists():
-            try:
-                with open(fav_file, 'r', encoding='utf-8') as f:
-                    return json.load(f)
-            except Exception:
-                pass
-        return []
+        if not fav_file.exists():
+            return []
+        # 坏文件不能当空列表：保存时会把旧收藏全部抹掉。原样保留并让调用方失败。
+        data = json.loads(fav_file.read_text(encoding='utf-8'))
+        if not isinstance(data, list):
+            raise ValueError('invalid fav state')
+        return [str(x) for x in data]
 
     def _write_favs(self, favs):
-        fav_file = Path(self.date_dir) / '.fav_state.json'
-        with open(fav_file, 'w', encoding='utf-8') as f:
-            json.dump(favs, f, ensure_ascii=False, indent=2)
+        self._atomic_write_json(Path(self.date_dir) / '.fav_state.json', favs)
 
     def _sync_folder(self, favs):
         """实时同步 收藏/ 文件夹 — 添加/移除文章文件。"""
@@ -505,6 +507,9 @@ class FavHandler(SimpleHTTPRequestHandler):
 
     # 原页面使用 id 翻转。新版明确提交目标状态，重复请求不会把已读翻回未读。
     _read_lock = threading.Lock()
+    # 笔记与收藏也要锁：读-改-写不是原子的，并发保存会丢更新（且旧实现直接 open('w')）。
+    _notes_lock = threading.Lock()
+    _fav_lock = threading.Lock()
 
     def _read_run_state(self):
         path = Path(self.date_dir) / '.read_state.json'
@@ -515,15 +520,18 @@ class FavHandler(SimpleHTTPRequestHandler):
             raise ValueError('invalid read state')
         return state
 
-    def _write_run_state(self, state):
-        path = Path(self.date_dir) / '.read_state.json'
+    def _atomic_write_json(self, path, payload):
+        """同目录临时文件 + os.replace：写到一半失败不会把旧状态文件截成半截。"""
         tmp = tempfile.NamedTemporaryFile(mode='w', dir=path.parent, encoding='utf-8', delete=False)
         try:
             with tmp:
-                json.dump(state, tmp, ensure_ascii=False, indent=2)
+                json.dump(payload, tmp, ensure_ascii=False, indent=2)
             os.replace(tmp.name, path)
         finally:
             Path(tmp.name).unlink(missing_ok=True)
+
+    def _write_run_state(self, state):
+        self._atomic_write_json(Path(self.date_dir) / '.read_state.json', state)
 
     def _handle_read_list(self):
         with self._read_lock:
@@ -617,14 +625,16 @@ class FavHandler(SimpleHTTPRequestHandler):
 
     def _read_notes(self):
         f = self._notes_file()
-        if f.exists():
-            try: return json.loads(f.read_text(encoding='utf-8'))
-            except Exception as exc:
-                print(f'[WARN] 读取 {f} 失败，按空笔记处理: {exc}', file=sys.stderr)
-        return {}
+        if not f.exists():
+            return {}
+        # 坏文件不能按空笔记处理：下次保存会把旧笔记全部抹掉。原样保留并让调用方失败。
+        data = json.loads(f.read_text(encoding='utf-8'))
+        if not isinstance(data, dict):
+            raise ValueError('invalid notes state')
+        return data
 
     def _write_notes(self, notes):
-        self._notes_file().write_text(json.dumps(notes, ensure_ascii=False, indent=2), encoding='utf-8')
+        self._atomic_write_json(self._notes_file(), notes)
 
     def _handle_notes_get(self):
         """GET /api/notes?article=xxx → 返回该文章的所有笔记"""
@@ -635,7 +645,8 @@ class FavHandler(SimpleHTTPRequestHandler):
                 k, v = p.split('=', 1)
                 params[k] = v
         article_id = unquote(params.get('article', ''))
-        notes = self._read_notes()
+        with self._notes_lock:
+            notes = self._read_notes()
         if article_id:
             self._send_json(notes.get(article_id, []))
         else:
@@ -655,12 +666,13 @@ class FavHandler(SimpleHTTPRequestHandler):
             highlight_id = data.get('id', '')
             if not article_id or not highlight_id:
                 self.send_error(400); return
-            notes = self._read_notes()
-            if article_id in notes:
-                notes[article_id] = [h for h in notes[article_id] if h.get('id') != highlight_id]
-                if not notes[article_id]:
-                    del notes[article_id]
-                self._write_notes(notes)
+            with self._notes_lock:
+                notes = self._read_notes()
+                if article_id in notes:
+                    notes[article_id] = [h for h in notes[article_id] if h.get('id') != highlight_id]
+                    if not notes[article_id]:
+                        del notes[article_id]
+                    self._write_notes(notes)
             self._send_json({'ok': True})
         else:
             # POST /api/notes → add note
@@ -671,16 +683,18 @@ class FavHandler(SimpleHTTPRequestHandler):
                 self.send_error(400); return
             import uuid, time
             hid = uuid.uuid4().hex[:8]
-            notes = self._read_notes()
-            if article_id not in notes:
-                notes[article_id] = []
-            notes[article_id].append({
-                'id': hid,
-                'text': text,
-                'note': note,
-                'created': time.strftime('%Y-%m-%d %H:%M', time.localtime())
-            })
-            self._write_notes(notes)
+            # 锁内完成读取、修改、原子替换：并发保存不会丢更新；坏文件抛错、不落盘。
+            with self._notes_lock:
+                notes = self._read_notes()
+                if article_id not in notes:
+                    notes[article_id] = []
+                notes[article_id].append({
+                    'id': hid,
+                    'text': text,
+                    'note': note,
+                    'created': time.strftime('%Y-%m-%d %H:%M', time.localtime())
+                })
+                self._write_notes(notes)
             self._send_json({'ok': True, 'id': hid})
 
     def _send_json(self, data):

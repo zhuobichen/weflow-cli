@@ -2954,6 +2954,59 @@ def write_markdown(out_dir, file_prefix, formatted, assets_dir=''):
     _write_text_atomic(md_path, chr(10).join(lines))
     return md_path, len(manifest), written, assets_name
 
+EXPORT_OWNERS_FILE = '.weflow-export-owners.json'
+
+
+def _export_talker_tag(talker: str) -> str:
+    """稳定短标识：只由会话 id 决定，不落原始 wxid / 群 id。"""
+    return hashlib.sha1(str(talker or '').encode('utf-8')).hexdigest()[:10]
+
+
+def _load_export_owners(out_dir: str) -> dict:
+    try:
+        with open(os.path.join(out_dir, EXPORT_OWNERS_FILE), 'r', encoding='utf-8') as handle:
+            data = json.load(handle)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _save_export_owners(out_dir: str, owners: dict) -> None:
+    _write_json_atomic(os.path.join(out_dir, EXPORT_OWNERS_FILE), owners)
+
+
+def _export_prefix_artifacts_exist(out_dir: str, prefix: str) -> bool:
+    for name in (f'{prefix}.html', f'{prefix}.md', f'{prefix}_part1.html', f'{prefix}_media.json'):
+        if os.path.exists(os.path.join(out_dir, name)):
+            return True
+    return False
+
+
+def _resolve_output_prefix(out_dir: str, base: str, talker: str) -> str:
+    """同名显示名 ≠ 同一会话：冲突时追加由 talker 决定的稳定短标识。
+
+    输出目录里记一份 `<out>/.weflow-export-owners.json`（前缀 → talker 短标识）：
+    - 同一会话重复导出仍覆写自己的文件（前缀不变）；
+    - 不同会话撞名时改用 `<base>_<短标识>`，彼此不覆盖；
+    - 没有归属记录的旧文件按“可能属于别人”保守处理，不覆盖旧文件。
+    """
+    tag = _export_talker_tag(talker)
+    owners = _load_export_owners(out_dir)
+    prefix = base
+    owner = owners.get(prefix)
+    if isinstance(owner, str) and owner and owner != tag:
+        prefix = f'{base}_{tag}'
+    elif not owner and _export_prefix_artifacts_exist(out_dir, base):
+        prefix = f'{base}_{tag}'
+    if owners.get(prefix) not in (None, tag):
+        # 极短标识撞车（概率极低）：再加一段确定性后缀，仍不覆盖别人的文件。
+        extra = hashlib.sha1(str(talker or '').encode('utf-8')).hexdigest()[10:16]
+        prefix = f'{base}_{tag}_{extra}'
+    owners[prefix] = tag
+    _save_export_owners(out_dir, owners)
+    return prefix
+
+
 def main():
     import argparse
     parser = argparse.ArgumentParser(description='Export WeChat NT chat as HTML')
@@ -3103,15 +3156,19 @@ def main():
         messages = messages[-args.limit:]
 
     if not messages:
-        if args.date:
-            file_prefix = sanitize_filename(args.name or args.talker)
+        # 只有用户**明确选择 HTML**（format=html 且不是 --assets-only）时，才写“空日期页”。
+        # `--media` 的附件抽取（assets-only）与 md 都走不到 HTML 落盘：空日期时写空 HTML 会把
+        # 同目录里上一次导出、用户正留着的旧网页覆盖成空页（且命令随后仍以失败退出）。
+        if args.date and args.format == 'html' and not args.assets_only:
+            file_prefix = _resolve_output_prefix(
+                args.out, sanitize_filename(args.name or args.talker), args.talker)
             filepath = os.path.join(args.out, f'{file_prefix}.html')
             _write_text_atomic(filepath, build_empty_html(args.talker, args.date, args.name or args.talker))
             print(f"No messages found for {args.date}; wrote empty date-scoped page")
             emit({"success": True, "total": 0, "parts": 1, "files": [filepath], "shards": shard_report}, ensure_ascii=True)
             conn.close()
             return
-        print("No messages found!")
+        print(f"No messages found for {args.date}!" if args.date else "No messages found!")
         conn.close()
         sys.exit(1)
 
@@ -3191,8 +3248,10 @@ def main():
     _phase(f"formatting {len(messages)} msgs")
     print(f"Splitting into {parts} part(s) (~{per_part} messages each)...")
 
-    # Use display name for filename if provided, otherwise fallback to wxid
-    file_prefix = sanitize_filename(display_name) if display_name else args.talker.replace('@', '_').replace('/', '_')
+    # Use display name for filename if provided, otherwise fallback to wxid.
+    # 同名显示名不等于同一会话：冲突时追加由 talker 决定的稳定短标识，避免互相覆盖。
+    base_prefix = sanitize_filename(display_name) if display_name else args.talker.replace('@', '_').replace('/', '_')
+    file_prefix = _resolve_output_prefix(args.out, base_prefix, args.talker)
 
     if args.assets_only:
         # 只抽媒体：其它格式的 `--media` 会先跑这一步，再各自消费清单。

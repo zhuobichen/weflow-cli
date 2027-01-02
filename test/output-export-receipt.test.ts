@@ -209,3 +209,73 @@ test('A2 ZIP 成功对照：只报告本次 ZIP；未请求 ZIP 时不把旧 ZIP
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+function zipNames(zipPath: string): string[] {
+  const r = spawnSync(getPythonCommand(), [
+    '-c', 'import sys, zipfile; print("\\n".join(zipfile.ZipFile(sys.argv[1]).namelist()))', zipPath,
+  ], { encoding: 'utf8', windowsHide: true, timeout: 30_000 })
+  assert.equal(r.status, 0, r.stderr || r.stdout)
+  return r.stdout.split(/\r?\n/).map(s => s.trim()).filter(Boolean)
+}
+
+test('A2 分页 HTML ZIP：打包本次全部分页 + 媒体报告，不夹带旧页', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'weflow-export-zip-pages-'))
+  const outDir = join(dir, 'out')
+  mkdirSync(outDir, { recursive: true })
+  const pages = [1, 2, 3].map(n => join(outDir, `${TALKER}_part${n}.html`))
+  pages.forEach((p, i) => writeFileSync(p, `<p>page ${i + 1}</p>`, 'utf8'))
+  // 上次留下的旧页与别的会话：都不属于本次产物，不能被打进 ZIP。
+  writeFileSync(join(outDir, `${TALKER}_part4.html`), 'STALE PAGE', 'utf8')
+  writeFileSync(join(outDir, '旧会话.html'), 'OLD CONVERSATION', 'utf8')
+  const mediaReport = join(outDir, `${TALKER}_media.json`)
+  writeFileSync(mediaReport, '{}', 'utf8')
+  const saved = patchExportService({
+    exportHtml: async () => ({
+      success: true, path: pages[0], files: pages, count: 210, meta: { coverage: 'complete' },
+    }),
+  })
+  try {
+    const probe = spawnSync(getPythonCommand(), ['--version'], { encoding: 'utf8', windowsHide: true, timeout: 30_000 })
+    if (probe.status !== 0) return t.skip('本机没有可运行的 Python，跳过 ZIP 成功对照')
+    const one = await runOneExport(TALKER, 'html', { output: outDir, zip: true, json: true }, 0, undefined, undefined)
+    assert.equal(one.error, undefined, one.error)
+    assert.equal(one.result?.success, true)
+    assert.equal(one.result.path, pages[0], '主路径仍是首个文件（旧调用方兼容）')
+    assert.deepEqual(one.result.files, pages, '本次全部分页随结果传出')
+    assert.ok(one.zip, '分页 HTML 的 ZIP 应成功')
+    assert.equal(one.zip.path.replace(/\\/g, '/'), join(outDir, `${TALKER}.zip`).replace(/\\/g, '/'))
+    const names = zipNames(one.zip.path)
+    assert.deepEqual(names.sort(), [
+      `${TALKER}_media.json`, `${TALKER}_part1.html`, `${TALKER}_part2.html`, `${TALKER}_part3.html`,
+    ].sort(), '三页与媒体报告都在，旧页/旧会话不在')
+    assert.equal(one.zip.entries, 4)
+  } finally {
+    restore(saved)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('A2 省略 -o 时 ZIP 从实际产物路径取目录（批量默认目录不再因 opts.output 为空失败）', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'weflow-export-zip-defaultdir-'))
+  const outDir = join(dir, 'out')
+  mkdirSync(outDir, { recursive: true })
+  const mainPath = join(outDir, `${TALKER}_messages.json`)
+  writeFileSync(mainPath, '[]', 'utf8')
+  const saved = patchExportService({
+    exportJson: async () => ({ success: true, path: mainPath, count: 2, meta: { coverage: 'complete' } }),
+  })
+  try {
+    const probe = spawnSync(getPythonCommand(), ['--version'], { encoding: 'utf8', windowsHide: true, timeout: 30_000 })
+    if (probe.status !== 0) return t.skip('本机没有可运行的 Python，跳过 ZIP 成功对照')
+    // 关键：opts 里没有 output（批量导出未传 -o 的真实形态）。
+    const one = await runOneExport(TALKER, 'json', { zip: true, json: true }, 0, undefined, undefined)
+    assert.equal(one.error, undefined, one.error)
+    assert.ok(one.result?.success)
+    assert.ok(one.zip, '省略 -o 也应能打包')
+    assert.equal(one.zip.path.replace(/\\/g, '/'), join(outDir, `${TALKER}_messages.zip`).replace(/\\/g, '/'))
+    assert.deepEqual(zipNames(one.zip.path), [`${TALKER}_messages.json`])
+  } finally {
+    restore(saved)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

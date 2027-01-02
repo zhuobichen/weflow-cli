@@ -12,6 +12,8 @@ import { runPythonCliJson } from '../cliHelpers.js'
 interface TopicItem {
   key: string
   source: string
+  /** 在完整可见列表里的位置（与 dismiss 的序号一致；--new 过滤视图沿用完整列表序号）。 */
+  index?: number
   title?: string
   text?: string
   when?: number | null
@@ -79,7 +81,8 @@ function printTopic(t: TopicSummary, items: TopicItem[] | undefined, onlyNew: bo
   if (onlyNew) console.log(chalk.cyan(`  —— 自上次查看以来新增 ${(items || []).length} 条 ——`))
   for (const [i, it] of (items || []).entries()) {
     const mark = it.read === false || (onlyNew && it.read !== true) ? ' [新]' : ''
-    console.log(`  ${String(i + 1).padStart(3)}.${mark} [${SRC_LABEL[it.source] || it.source}] `
+    const num = typeof it.index === 'number' ? it.index : i + 1
+    console.log(`  ${String(num).padStart(3)}.${mark} [${SRC_LABEL[it.source] || it.source}] `
       + `${fmtWhen(it.when)} ${String(it.title || '').slice(0, 60)}`)
     if (it.text) console.log(chalk.gray(`        ${String(it.text).slice(0, 120)}`))
     console.log(chalk.gray(`        key=${it.key}  ${it.why || ''}`))
@@ -174,7 +177,7 @@ export function registerTopicCommands(program: Command): void {
 
   topic
     .command('dismiss <name> <item>')
-    .description('把一条关联标为"不重要"（移出并记下，之后扫描不再加回）；item 传 key 或 show 里的序号')
+    .description('把一条关联标为"不重要"（移出并记下，之后扫描不再加回）；item 传 key 或 show 里的序号（--new 视图沿用完整列表序号）')
     .option('--json', '输出 JSON')
     .action(async (name: string, item: string, opts: any) => {
       const p = await runPythonCliJson<{ success: boolean; topic: string; key: string }>(

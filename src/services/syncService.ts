@@ -107,6 +107,23 @@ export function dedupeMessages(
 }
 
 /**
+ * 时间极值用循环求，不用 `Math.max(...arr)`：十几万条消息时展开成实参会栈溢出
+ * （`RangeError: Maximum call stack size exceeded`），同步与 `sync verify` 都会挂。
+ */
+export function messageTimeBounds(
+  messages: Array<{ createTime?: unknown }>,
+): { newest: number | null; oldest: number | null } {
+  let newest: number | null = null
+  let oldest: number | null = null
+  for (const message of messages) {
+    const t = Number(message.createTime) || 0
+    if (newest === null || t > newest) newest = t
+    if (oldest === null || t < oldest) oldest = t
+  }
+  return { newest, oldest }
+}
+
+/**
  * Decide how much of the read we can stand behind.
  *
  * `partial` is the only value that must not be reported as success.
@@ -461,12 +478,7 @@ export async function runSync(talker: string, options: SyncRunOptions): Promise<
     ? unique
     : unique.filter(m => Number(m.createTime) >= (window.from as number))
 
-  const newestCreateTime = inWindow.length
-    ? Math.max(...inWindow.map(m => Number(m.createTime) || 0))
-    : null
-  const oldestCreateTime = inWindow.length
-    ? Math.min(...inWindow.map(m => Number(m.createTime) || 0))
-    : null
+  const { newest: newestCreateTime, oldest: oldestCreateTime } = messageTimeBounds(inWindow)
 
   const mayHaveMore = limit > 0 && read.messages.length >= limit
   const coverage = deriveCoverage({ shards: read.shards, mayHaveMore })
