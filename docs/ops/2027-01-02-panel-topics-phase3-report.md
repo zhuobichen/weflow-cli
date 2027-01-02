@@ -2,16 +2,17 @@
 
 > 交接包：`weflow-agent-phase3`（33 个文件，`SHA256SUMS` 33/33 通过，`checks/integrity.py`：`OK: 33 digests, local links and saved browser results`）。审阅基线：公开检查点 **`f144256`**（`f144256a242fdf2cdcb5032b1b8347b496d23cf6`，CLI 1.40.2、Agent 1.6.1）。执行日：2027-01-02。
 >
-> 工作方式：独立 git worktree（`weflow-panel-review`，分支 `review/weflow-agent-phase3`，从 `f144256` 新建）。**主工作树及其未提交 WIP 完全未动**（`src/services/localDaemon.ts`、`test/daemon-ipc.test.ts` 哈希保持 `085f22fe…eb9d` / `dec90b66…f2b7`）。**未推送、未合入 master、未发版、未调用真实模型、未连接真实微信、未使用个人数据**；交接包原件保持只读、未整体提交，本报告不写入真实绝对路径/wxid/密钥。
+> 工作方式：独立 git worktree（`weflow-panel-review`，分支 `review/weflow-agent-phase3`，从 `f144256` 新建）。**主工作树及其未提交 WIP 完全未动**（`src/services/localDaemon.ts`、`test/daemon-ipc.test.ts` 哈希保持 `085f22fe…eb9d` / `dec90b66…f2b7`）。**2027-01-02 决定合入 master 并推送（代码提交 `533cceb`、`9fa0d01`，交付记录 `3fce2ee`；未发版）**；未调用真实模型、未连接真实微信、未使用个人数据；交接包原件保持只读、未整体提交，本报告不写入真实绝对路径/wxid/密钥。
 
 ## 0. 摘要与提交
 
 - 父提交：`f144256a242fdf2cdcb5032b1b8347b496d23cf6`（`master` = `origin/master`）。
 - 选择的路线：**直连路线**——只应用 `patches/01-topic-api.patch` 与 `patches/02-topic-panel.patch`；`optional/phase2/01–04` **未应用**；本地 `review/weflow-agent-batch2` 分支的 T02/T05 未合入 `f144256`，本批**不含**。理由与预检见 §1。
-- 本地提交（分支 `review/weflow-agent-phase3`，均未推送）：
+- 提交（先在分支 `review/weflow-agent-phase3` 本地提交，2027-01-02 快进合入 `master` 并推送）：
   1. `533cceb` **patch 01**：`feat(panel): 本机专题只读预览接口`（3 文件，+151）
   2. `9fa0d01` **patch 02**：`feat(panel): 黄色窗口专题预览与草稿交接`（11 文件，+506/−3）
-  3. 本报告所在提交：`docs(ops): 第三批面板专题预览交付记录`（新增本报告、更新 `docs/PROJECT_STATE.md`、追加 D-303；不改运行时代码）
+  3. `3fce2ee` 交付记录：`docs(ops): 第三批面板专题预览交付记录（直连路线 / D-303）`（新增本报告、更新 `docs/PROJECT_STATE.md`、追加 D-303；不改运行时代码）
+  4. 后续文档修复提交（紧随 `3fce2ee`，仅文档）：改正本报告/D-303 对未合入批次决定号的引用，并回填推送与 CI 记录；不涉及运行时代码
 - 两笔代码提交合计相对 `f144256`：**13 个跟踪文件，+657/−3**，与 `IMPLEMENT.md` 声明一致（`ARCHITECTURE.md` 测试文件数 407→**408**：232 TS / 176 Python）。
 - **Agent 版本保持 1.6.1**（`IMPLEMENT.md`：本批沿用现有窗口约定，既有 Agent 版本不变；未 bump）。包版本仍 1.40.2。决策记录为 **D-303**。
 
@@ -41,7 +42,7 @@
 
 - 合并统计（`git diff --stat f144256..9fa0d01`）：13 files changed, 657 insertions(+), 3 deletions(-)。
 - 未改动：`scripts/topic_space.py`、`src/services/assistantToolTopics.ts`、MCP 工具面、`src/services/agentVersion.ts`（仍 1.6.1）、`package.json`。
-- 本报告所在提交只动文档：新增本文件、`docs/PROJECT_STATE.md`、`docs/DECISIONS.md`（追加 D-303）。
+- `3fce2ee` 与后续文档提交只动文档：新增本文件、更新 `docs/PROJECT_STATE.md`、追加 `docs/DECISIONS.md` 的 D-303、修正引用并回填推送/CI 记录。
 
 ## 3. 构建与测试
 
@@ -62,6 +63,7 @@
 - `npm run test:full` 退出码 1，仅因 Node 阶段一项失败：`test/daemon-ipc.test.ts:300` 在清理临时目录 `weflow-daemon-old-VuUi1n` 时 Windows `EPERM`（`rmSync` 删除被占用/受限的临时目录）。该测试与守护进程 IPC 相关，**第三批未改动 `src/services/localDaemon.ts`、daemon IPC 或该测试**；同一环境在前两批全量运行时也出现同一项失败，属既有 Windows 环境问题，不计为第三批回归。因 Node 阶段非零退出，`test:full` 编排脚本未继续执行 Python 阶段（输出 `node 返回 1，后续步骤未执行`），故**单独**以同一环境变量运行全量 Python；结果为 2215 tests OK、skipped=5、退出 0。包内 `tests.json` 的全量数字（1953/2194）来自"optional phase2 + 第三批"组合路线，直连路线包内只记录定向 260，不能直接对比。
 - 11 项 skipped 为仓库既有条件跳过（无真实环境/可选依赖类），非第三批新增；Node 与 Python 全量均无第三批相关失败。
 - 未改 `test/daemon-ipc.test.ts`，也未为让它通过而改动用户 WIP。
+- **推送与 CI（2027-01-02）**：`review/weflow-agent-phase3` 快进合入 `master` 并推送 `f144256..3fce2ee`。GitHub Actions run `53253279886`（head `3fce2ee`）为 **8/9 job 通过**：windows、python、macos、linux-write-path、release-consistency、python311-legacy、python313-preview、node26-preview 全绿；`node` job 失败于 `test/decision-refs.test.ts`——`DECISIONS.md` 与本报告误引用了仅存在于未合入第二批分支的决定号（`D-nnn` 引用必须在当前 `DECISIONS.md` 中存在）。已在紧随的文档修复提交中改写引用并重推；复跑结果在确认后回填。
 
 ## 4. 本机 HTTP、浏览器与 Electron 覆盖
 
@@ -143,12 +145,12 @@
 ## 7. 回退步骤
 
 - 代码按逆序回退：`git revert 9fa0d01`（面板 UI 与脚本）→ `git revert 533cceb`（本机接口与投影），然后 `npm run build` 重建 `dist`（gitignore 产物，不入库）并确认服务编译产物与 `resources/panel` 同步。
-- 仅回退文档：丢弃本报告所在提交即可；D-303 与 PROJECT_STATE 注记随之撤回，不影响运行时。
+- 仅回退文档：依次 `git revert` 后续文档提交与 `3fce2ee` 即可；D-303 与 PROJECT_STATE 注记随之撤回，不影响运行时。
 - 本批未新增数据文件/存储迁移/配置键，回退无需清理业务数据；回退后旧面板回到原来的四个快捷入口，无专题预览脚本被加载。
-- 分支 `review/weflow-agent-phase3` 仅在本地、未推送未合入，无需远端回滚；不要用 `reset --hard` 处理已合入后的回退。
+- 第三批已推送在 `master` 上（`3fce2ee` 及后续文档提交）；已推送后的回退用新的 `git revert` 提交再推送，不改写已公开历史、不使用 `reset --hard`/强推。
 
-## 8. 待决定事项
+## 8. 决定与后续
 
-- 是否合入/推送本分支（本批按指南**不推送、不发布**）。
-- 是否另行评审 `optional/phase2`（与第三批的组合路线，对应 QA 05/06）或本地第二批 T02/T05 分支；若之后合并，本分支 **D-303** 与第二批分支的 D-303/D-304 编号会冲突，合入时需按顺序顺延重编号（或在维护者裁定下保留先合入者）。
-- 是否更新发布版本/CHANGELOG/发布流程（本批未动）；真实 Electron/平台验收（QA 22/23）由后续平台验收完成。
+- **合入与推送：已完成**（2027-01-02 由维护者授权 Agent 决定：第三批合入 `master` 并推送；**未发版**）。`review/weflow-agent-phase3` 保留为指向同一提交的本地分支。
+- **`optional/phase2`（组合路线，对应 QA 05/06）与本地第二批 T02/T05 分支：已决定暂缓**，保持本地未合入、未推送；后续推进需单独评审（phase2 涉及模型路由，第二批涉及“拒绝保存”的语义与待办现值/来源覆盖）。若之后合并第二批分支，其决策条目编号与本分支 D-303 相撞，合入时需按合入顺序重编号（或在维护者裁定下保留先合入者）。
+- **发布未动**：包版本/CHANGELOG/发布流程均未改；真实 Electron/平台验收（QA 22/23）由后续平台验收完成。
