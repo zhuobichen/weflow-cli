@@ -70,7 +70,7 @@
 
 - 新增测试全部加在既有测试文件内（不新增测试文件；`ARCHITECTURE.md` 的 408 文件/232 TS/176 Python 不变，未改 `ARCHITECTURE.md`）。
 - `daily_reader_test.py` 原有 `Mock()` 处理器改为 `MagicMock()`（因 `_handle_notes_get` 现在使用 `with self._notes_lock:`）；断言语义不变。
-- **CI 与推送**：待推送后回填（先推送代码与文档，再按先例把 CI run 写入本报告/D-304/PROJECT_STATE）。
+- **CI 与推送**：快进合入 `master` 并推送 `ee36423..a2a9e0b`；GitHub Actions run `53275993692`（head `a2a9e0b`）**9/9 job 全绿**（详见 §5）。
 
 ## 4. 兼容性、已知限制与回退
 
@@ -89,4 +89,4 @@
 ## 5. 决定与回填记录
 
 - 处理原则：审核 §1 三件优先修全部修；§2 六项顺手修全部修；§3 明确可保留的（第三批“当前状态待核”、界面风格、低频参数、模块大小）不动。`optional/phase2` 与本地第二批 T02/T05 仍暂缓、保持本地未推送（与第三批决定一致）。
-- 推送与 CI（2027-01-02）：待推送后回填。
+- 推送与 CI（2027-01-02）：分支 `fix/reliability-review` 快进合入 `master` 并推送 `ee36423..a2a9e0b`。GitHub Actions run **`53275993692`**（head `a2a9e0b`）**9/9 job 全绿**：`node`（全量 `npm test`，含本轮新增 E2E/MCP/并发测试）、`node26-preview`、`windows`、`python`、`python311-legacy`、`python313-preview`、`release-consistency`、`linux-write-path`、`macos`。后续 CI 回填提交仅文档改动，不改变代码与测试结果。
