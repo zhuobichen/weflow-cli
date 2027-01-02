@@ -12,7 +12,8 @@
   1. `533cceb` **patch 01**：`feat(panel): 本机专题只读预览接口`（3 文件，+151）
   2. `9fa0d01` **patch 02**：`feat(panel): 黄色窗口专题预览与草稿交接`（11 文件，+506/−3）
   3. `3fce2ee` 交付记录：`docs(ops): 第三批面板专题预览交付记录（直连路线 / D-303）`（新增本报告、更新 `docs/PROJECT_STATE.md`、追加 D-303；不改运行时代码）
-  4. 后续文档修复提交（紧随 `3fce2ee`，仅文档）：改正本报告/D-303 对未合入批次决定号的引用，并回填推送与 CI 记录；不涉及运行时代码
+  4. `fdc48aa` 文档修复与回填：`docs(ops): 修正第三批文档对未合入决定号的引用并回填合入/推送状态`（仅文档：改正本报告/D-303 对未合入批次决定号的引用，并回填推送与 CI 记录）
+  5. 后续 CI 回填提交（仅文档）：把 CI run `53254052211` 的 9/9 全绿结果与首轮失败原因载入本报告/PROJECT_STATE/D-303（不改运行时代码）
 - 两笔代码提交合计相对 `f144256`：**13 个跟踪文件，+657/−3**，与 `IMPLEMENT.md` 声明一致（`ARCHITECTURE.md` 测试文件数 407→**408**：232 TS / 176 Python）。
 - **Agent 版本保持 1.6.1**（`IMPLEMENT.md`：本批沿用现有窗口约定，既有 Agent 版本不变；未 bump）。包版本仍 1.40.2。决策记录为 **D-303**。
 
@@ -63,7 +64,7 @@
 - `npm run test:full` 退出码 1，仅因 Node 阶段一项失败：`test/daemon-ipc.test.ts:300` 在清理临时目录 `weflow-daemon-old-VuUi1n` 时 Windows `EPERM`（`rmSync` 删除被占用/受限的临时目录）。该测试与守护进程 IPC 相关，**第三批未改动 `src/services/localDaemon.ts`、daemon IPC 或该测试**；同一环境在前两批全量运行时也出现同一项失败，属既有 Windows 环境问题，不计为第三批回归。因 Node 阶段非零退出，`test:full` 编排脚本未继续执行 Python 阶段（输出 `node 返回 1，后续步骤未执行`），故**单独**以同一环境变量运行全量 Python；结果为 2215 tests OK、skipped=5、退出 0。包内 `tests.json` 的全量数字（1953/2194）来自"optional phase2 + 第三批"组合路线，直连路线包内只记录定向 260，不能直接对比。
 - 11 项 skipped 为仓库既有条件跳过（无真实环境/可选依赖类），非第三批新增；Node 与 Python 全量均无第三批相关失败。
 - 未改 `test/daemon-ipc.test.ts`，也未为让它通过而改动用户 WIP。
-- **推送与 CI（2027-01-02）**：`review/weflow-agent-phase3` 快进合入 `master` 并推送 `f144256..3fce2ee`。GitHub Actions run `53253279886`（head `3fce2ee`）为 **8/9 job 通过**：windows、python、macos、linux-write-path、release-consistency、python311-legacy、python313-preview、node26-preview 全绿；`node` job 失败于 `test/decision-refs.test.ts`——`DECISIONS.md` 与本报告误引用了仅存在于未合入第二批分支的决定号（`D-nnn` 引用必须在当前 `DECISIONS.md` 中存在）。已在紧随的文档修复提交中改写引用并重推；复跑结果在确认后回填。
+- **推送与 CI（2027-01-02）**：`review/weflow-agent-phase3` 快进合入 `master` 并推送 `f144256..3fce2ee`。GitHub Actions run `53253279886`（head `3fce2ee`）为 **8/9 job 通过**：windows、python、macos、linux-write-path、release-consistency、python311-legacy、python313-preview、node26-preview 全绿；`node` job 失败于 `test/decision-refs.test.ts`——`DECISIONS.md` 与本报告误引用了仅存在于未合入第二批分支的决定号（`D-nnn` 引用必须在当前 `DECISIONS.md` 中存在）。已在文档修复提交 `fdc48aa` 中改写引用并重推；CI run `53254052211`（head `fdc48aa`）**9/9 job 全绿**（node、node26-preview、windows、python、python311-legacy、python313-preview、release-consistency、linux-write-path、macos）。修复与回填均为文档改动：`decision-refs` 等文档守卫本地 25/25 通过，CI 的 `node` job 全量 `npm test` 也随复跑通过。
 
 ## 4. 本机 HTTP、浏览器与 Electron 覆盖
 
