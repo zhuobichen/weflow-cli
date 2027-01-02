@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.zhuobichen/weflow-cli",
   "title": "weflow-cli",
-  "description": "本地优先的微信数据工具：聊天记录查询导出、公众号日报与个人知识库（CLI + MCP）。",
+  "description": "让 AI 整理微信，结果有据可查。用 CLI、MCP 或 Agent Skill 查聊天、整理收藏与朋友圈、读公众号日报、建知识库、生成年度报告。",
   "repository": {
     "url": "https://github.com/zhuobichen/weflow-cli",
     "source": "github"

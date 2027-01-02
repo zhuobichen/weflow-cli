@@ -8,6 +8,8 @@
 
 ## 入口与适用条件
 
+接已有宿主，可先看[五款客户端配置](MCP-CLIENTS.md)和[合成数据验证](MCP-VERIFY.md)。在终端运行 `weflow-cli mcp-config --json-result` 只显示配置。核对使用本机 `weflow-cli mcp`，旧版如生成以同名别名为包名的 npx 命令，请用配置指南中的条目。
+
 **先看保存范围。** 在内置对话里说「不要记」，会限制本轮长期事实写入。提问仍可能留在本机工作窗口与对话流水中，并作为同一身份后续提问的上下文交给所选模型。对不能留存的内容，请勿在此输入。
 
 用自己的宿主，直接选 CLI JSON 或 MCP。想让内置助手沿用偏好，先在本机看 `weflow-cli check --json` 和 `weflow-cli agent --dry-run --json`。不要分享原始输出。确认身份、数据范围和模型去向后，运行 `weflow-cli agent` 进入对话。只在终端提问，无需先登录消息通道。

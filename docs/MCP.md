@@ -1,5 +1,7 @@
 # MCP
 
+[五款客户端配置](MCP-CLIENTS.md) · [无微信合成验证与 CI](MCP-VERIFY.md)
+
 ## 读取侧会话可见性（readVisibility）
 
 `weflow-cli config set readVisibility off|blacklist|whitelist`（默认 `off`）。复用 `whitelist` / `blacklist` 条目的规范 wxid；黑名单优先，`whitelist` 模式空名单隐藏全部。开启后 MCP/只读层的会话列表、联系人、消息、搜索、增量、导出、图片/附件、本机统计（年度报告、关系、欠账、线索、存储榜）都会在源头排除隐藏会话；隐藏会话的单会话查询与不存在返回同一“未找到”。发送权限的 `whitelist`/`blacklist` 语义不变。语义索引（`search_semantic`/`rag_chat`）启用可见性后，旧索引中缺少规范 `talkerId` 的聊天记录会 fail closed，需要 `search-index --full --yes` 全量重建，并重建 `--phrase` 短语索引；旧语音清单（无 `talkerId`/非 `voice:v2:`）同样 fail closed，需重转写；专题存量条目在读侧过滤。非 chat 专题来源（待办/收藏）与历史 `chat-notes`/`wechat-vault` 派生知识库除外（见 `docs/DECISIONS.md` D-250）。 Integration
@@ -302,8 +304,8 @@ client-local config that is not in version control.
 | `wechat.topic_scan` | Incrementally associate new chat / official-account / favourite / todo items with a topic (or all active topics). Local only; writes the topic file under `<output_root>/topics/`. | Decrypted WeChat FTS index, `output/biz-daily/`, favourites DB, `~/.weflow-cli/todos.json` |
 | `wechat.get_topic` | Read a topic's items: source, time, title, snippet, and why it was matched. Read-only; does not change read state. | `<output_root>/topics/` |
 
-This table lists the tools shipped today; `weflow-cli mcp-config` prints the authoritative list for the
-installed version. **`wechat.look_at_image` is deliberately not on it**: that tool works by handing the image to
+This table lists the tools shipped today; `weflow-cli mcp-config` summarizes the built-ins. Use `tools/list` for the
+running server, including any configured naming convention and plugins. **`wechat.look_at_image` is deliberately not on it**: that tool works by handing the image to
 the assistant's own model through a side channel, and MCP returns only the tool's *text* - the image would go
 nowhere while the reply still said "you can see it now". A tool that cannot do its job on a transport is not
 offered on it (the same rule `unavailableToolReason` applies elsewhere). The chat-data tools share service code with the optional `weflow-cli assistant` WeChat bot, but access is still controlled by the MCP client's permissions and local configuration. The bot and MCP transport are not interchangeable message channels.

@@ -3,21 +3,27 @@
     <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/hero-dark.png">
     <img src="./docs/assets/hero-light.png" width="600" alt="weflow-cli">
   </picture>
-  <h2>Connect your WeChat data to the AI agent you already use</h2>
-  <p>weflow-cli is a local WeChat toolkit with a CLI, an MCP server and an agent skill.<br>Search and export chats, browse Favorites and Moments, read daily digests, build a knowledge base and generate annual reports.</p>
+  <h2>Organize WeChat with AI. Check the results yourself.</h2>
+  <p>Search chats, organize Favorites and Moments, and turn articles into digests, a knowledge base or an annual review.<br>Use the local CLI, MCP server or Agent Skill with your own assistant.</p>
+  <p><a href="https://github.com/zhuobichen/weflow-cli/actions/workflows/ci.yml"><img src="https://github.com/zhuobichen/weflow-cli/actions/workflows/ci.yml/badge.svg?branch=master" alt="CI"></a> <a href="https://www.npmjs.com/package/weflow-cli"><img src="https://img.shields.io/npm/v/weflow-cli" alt="npm"></a> · <a href="./docs/MCP-VERIFY.md">Verify with synthetic data</a> · <a href="./docs/MCP-CLIENTS.md">Five MCP clients</a></p>
   <p><a href="#connect-an-agent"><b>Connect an agent</b></a> · <a href="#install-and-check">Install the CLI</a> · <a href="./skills/weflow-cli/SKILL.md">Skill</a> · <a href="./docs/MCP.md">MCP</a> · <a href="./docs/README.md">Docs</a> · <a href="./README.md">简体中文</a></p>
   <p><b>Preview without connecting WeChat</b>　<a href="#annual-report">Annual report</a>　·　<a href="./docs/images/daily-reader.png">Digest reader</a>　·　<a href="https://github.com/zhuobichen/weflow-cli/raw/refs/heads/master/docs/showcase/annual-report-sample.html">Interactive report · 6 themes</a>　·　<a href="./docs/showcase/export-readback-experiment.md">Synthetic export readback · 4 / 2 / 0 messages</a><br><sub>Fictional data. Save the interactive report link as an .html file, then open it in your browser.</sub></p>
 </div>
 
-**Where to start**
-
-- **Have WeChat and want to connect an agent**: `npm install -g weflow-cli` → `weflow-cli setup` → `weflow-cli check --json` → `weflow-cli mcp-config`; details under [Connect an agent](#connect-an-agent).
-- **Prefer the built-in assistant?** Continue a question in the terminal or local panel. The same memory bucket can carry preferences and scenes across sessions. Check configuration locally with `weflow-cli agent --dry-run --json` and read the [entry guide](./docs/AGENT.md#入口与适用条件). This sends no question. Keep the output private because it contains identity details.
-- **No WeChat yet, just try the demo**: Python 3.11+ (3.12 recommended) and the source tree only — run `python examples/daily-reader.py` as described under "Try the reader without WeChat" (eight synthetic articles + demo digest).
-
 ## Connect an agent
 
-Agents with local shell access can use **CLI + JSON**. For MCP, inspect `weflow-cli mcp-config` and verify that the client launches `weflow-cli mcp`. The [skill](./skills/weflow-cli/SKILL.md) covers command selection and permissions.
+**Try it without WeChat.** Can an agent tell when a digest is missing a source? Will an unread preview leave a topic untouched? The [synthetic check](./docs/MCP-VERIFY.md) exercises both tools over stdio.
+
+Agents with local shell access can use **CLI + JSON** and the [Skill](./skills/weflow-cli/SKILL.md). For MCP, [install the CLI](#install-and-check) on the client machine. Merge the entry below into clients that use `mcpServers`.
+
+```json
+{"mcpServers":{"weflow":{"command":"weflow-cli","args":["mcp"]}}}
+```
+
+Check `weflow-cli mcp-config --json-result`. If an older release suggests another command, use the entry above. For Codex, Claude Code, Cursor, Claude Desktop and VS Code, see the [client guide](./docs/MCP-CLIENTS.md). List tools before granting access to personal data.
+
+- **Prefer the built-in assistant?** Continue a question in the terminal or local panel. The same memory bucket can carry preferences and scenes across sessions. Check configuration locally with `weflow-cli agent --dry-run --json` and read the [entry guide](./docs/AGENT.md#入口与适用条件). This sends no question. Keep the output private because it contains identity details.
+- **No WeChat yet, just try the demo**: Python 3.11+ (3.12 recommended) and the source tree only — run `python examples/daily-reader.py` as described under "Try the reader without WeChat" (eight synthetic articles + demo digest).
 
 [Agent guide](./docs/AGENT.md) · [Prompts](./docs/prompts.md) · [Built-in assistant](#ai-assistant-and-mcp)
 
@@ -41,10 +47,23 @@ Do not export files or change settings.
 
 ## Install and check
 
+Use Node.js 24 LTS and Python 3.12 on the computer signed in to your account. [Platform coverage](./docs/COMPATIBILITY.md)
+
+<details>
+<summary>Supported runtime versions and earlier releases</summary>
+
 Use a computer signed into your own WeChat account with **Node.js 24+ (Node 24 LTS; Node 26 previewed in CI) and Python 3.11+ (3.12 recommended; 3.13 native dependencies tested on Windows)** (Node 22's upstream maintenance ends on 2027-04-30; by maintainer decision it is dropped early on 2027-01-01 and no longer supported from this branch; 1.40.2 is the last release line supporting Node 22. Python 3.10 reached end of upstream maintenance on 2026-10-01 and is no longer supported because the locked `numpy==2.3.5` requires Python >=3.11; Python 3.11 is a legacy environment and exits after upstream maintenance ends in October 2027). Review [tested platforms](./docs/COMPATIBILITY.md) for Windows, macOS and Linux.
+
+</details>
 
 ```bash
 npm install -g weflow-cli
+weflow-cli setup --dry-run --json
+```
+
+Review the plan locally before installing the managed Python environment.
+
+```bash
 weflow-cli setup
 weflow-cli check --json
 ```
@@ -243,7 +262,7 @@ In local mode, choose 专题 (Topics) below the input to review saved material o
 weflow-cli agent --dry-run --json
 weflow-cli agent
 weflow-cli assistant status
-weflow-cli mcp-config
+weflow-cli mcp-config --json-result
 ```
 
 Preview a resident service with `weflow-cli assistant start --dry-run --json`. Opening the panel may start a daemon that remains active after the window closes. Review the channel, allowlist and model settings first. Opening the panel and starting the daemon require `--yes` in `--json` mode. Plain text mode can run immediately. Confirmation applies to the current action only.

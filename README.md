@@ -3,21 +3,27 @@
     <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/hero-dark.png">
     <img src="./docs/assets/hero-light.png" width="600" alt="weflow-cli">
   </picture>
-  <h2>把微信数据接入你常用的 AI Agent</h2>
-  <p>weflow-cli 是一套本地微信数据工具箱，支持 CLI、MCP 和 Agent Skill。<br>查询和导出聊天记录，整理收藏与朋友圈，阅读公众号日报，构建知识库，生成年度报告。</p>
+  <h2>让 AI 整理微信，结果有据可查</h2>
+  <p>用你常用的助手查聊天、整理收藏与朋友圈，读公众号日报、建知识库、做年度报告。<br>weflow-cli 在本机运行，提供 CLI、MCP 和 Agent Skill。</p>
+  <p><a href="https://github.com/zhuobichen/weflow-cli/actions/workflows/ci.yml"><img src="https://github.com/zhuobichen/weflow-cli/actions/workflows/ci.yml/badge.svg?branch=master" alt="CI"></a> <a href="https://www.npmjs.com/package/weflow-cli"><img src="https://img.shields.io/npm/v/weflow-cli" alt="npm"></a> · <a href="./docs/MCP-VERIFY.md">用合成数据验证</a> · <a href="./docs/MCP-CLIENTS.md">五款客户端配置</a></p>
   <p><a href="#接入-agent"><b>接入 Agent</b></a> · <a href="#安装与检查">安装</a> · <a href="./skills/weflow-cli/SKILL.md">Skill</a> · <a href="./docs/MCP.md">MCP</a> · <a href="./docs/README.md">文档</a> · <a href="./README.en.md">English</a></p>
   <p><b>不接微信，先看效果</b>　<a href="#年度报告">年报封面</a>　·　<a href="./docs/images/daily-reader.png">日报实机截图</a>　·　<a href="https://github.com/zhuobichen/weflow-cli/raw/refs/heads/master/docs/showcase/annual-report-sample.html">交互年报 · 6 套版式</a>　·　<a href="./docs/showcase/export-readback-experiment.md">合成读取回读实验 · 4/2/0 条</a><br><sub>均为虚构数据。体验交互年报，请将链接另存为 .html 文件，再用浏览器打开。</sub></p>
 </div>
 
-**从哪里开始**
-
-- **已有微信、要接入助手**：`npm install -g weflow-cli` → `weflow-cli setup` → `weflow-cli check --json` → `weflow-cli mcp-config`；细节见下方 [接入 Agent](#接入-agent)。
-- **想用内置助手**，可在终端或本机面板接着查同一件事。同一身份下可沿用偏好与场景。先在本机运行 `weflow-cli agent --dry-run --json` 检查配置，再看[如何开始](./docs/AGENT.md#入口与适用条件)。预检不提问，输出含身份信息，请勿公开粘贴。
-- **没有微信、先试样例**：只需 Python 3.11+（推荐 3.12）与源码，按「不接微信，试读内置阅读器」跑 `python examples/daily-reader.py`（8 篇虚构文章 + 演示日报）。
-
 ## 接入 Agent
 
-能运行本机命令的助手可以直接用 **CLI + JSON**。支持 MCP 的客户端可用 `weflow-cli mcp-config` 查看配置，核对启动命令为 `weflow-cli mcp`。加载 [Skill](./skills/weflow-cli/SKILL.md) 后，助手可以参考其中的命令选择和权限说明。
+**可以先不接微信。** 日报少了一个来源，助手能看出来吗？预览专题后，未读提醒还在吗？[用合成数据跑一次](./docs/MCP-VERIFY.md)，核对两次真实工具调用。
+
+能运行本机命令的助手可直接用 **CLI + JSON** 和 [Skill](./skills/weflow-cli/SKILL.md)。要用 MCP，请先在客户端所在机器[安装 CLI](#安装与检查)。使用 `mcpServers` 的客户端可合并下面这项。
+
+```json
+{"mcpServers":{"weflow":{"command":"weflow-cli","args":["mcp"]}}}
+```
+
+用 `weflow-cli mcp-config --json-result` 核对。旧版若生成不同启动命令，以上方为准。Codex、Claude Code、Cursor、Claude Desktop 和 VS Code 见[分客户端配置](./docs/MCP-CLIENTS.md)。先只列工具，按需授权读取。
+
+- **想用内置助手**，可在终端或本机面板接着查同一件事。同一身份下可沿用偏好与场景。先在本机运行 `weflow-cli agent --dry-run --json` 检查配置，再看[如何开始](./docs/AGENT.md#入口与适用条件)。预检不提问，输出含身份信息，请勿公开粘贴。
+- **没有微信、先试样例**：只需 Python 3.11+（推荐 3.12）与源码，按「不接微信，试读内置阅读器」跑 `python examples/daily-reader.py`（8 篇虚构文章 + 演示日报）。
 
 [Agent 指南](./docs/AGENT.md) · [提示词](./docs/prompts.md) · [内置助手](#ai-助手与-mcp)
 
@@ -40,10 +46,23 @@
 
 ## 安装与检查
 
+推荐在本人登录微信的电脑上使用 Node.js 24 LTS 和 Python 3.12。[查看各平台实测范围](./docs/COMPATIBILITY.md)
+
+<details>
+<summary>支持的运行环境与旧版说明</summary>
+
 使用本人已登录微信的电脑，准备 **Node.js 24+（Node 24 LTS；26 为 CI 前瞻）和 Python 3.11+（推荐 3.12；3.13 已测 Windows 原生依赖）**（Node 22 上游维护结束日 2027-04-30，经负责人指示已于 2027-01-01 提前退出支持，1.40.2 是最后支持 Node 22 的发布线；Python 3.10 自 2026-10-01 已结束上游维护，且锁文件依赖 `numpy==2.3.5` 要求 Python ≥3.11，不再支持；3.11 是旧环境，上游 2027-10 结束维护后退出）。先看 [Windows、macOS、Linux 的实测范围](./docs/COMPATIBILITY.md)。
+
+</details>
 
 ```bash
 npm install -g weflow-cli
+weflow-cli setup --dry-run --json
+```
+
+先在本机看依赖计划，确认后再安装自管 Python 环境。
+
+```bash
 weflow-cli setup
 weflow-cli check --json
 ```
@@ -242,7 +261,7 @@ weflow-cli topic show "专题名称" --new
 weflow-cli agent --dry-run --json
 weflow-cli agent
 weflow-cli assistant status
-weflow-cli mcp-config
+weflow-cli mcp-config --json-result
 ```
 
 需要常驻时先运行 `weflow-cli assistant start --dry-run --json`。打开面板可能启动守护进程，关闭窗口后进程仍可运行。请先核对消息通道、白名单和模型配置。打开面板和启动守护进程在 `--json` 模式下要求 `--yes`，普通文本模式可能直接执行。`--yes` 只确认当前动作。

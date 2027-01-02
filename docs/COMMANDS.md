@@ -148,7 +148,7 @@
 | `weflow-cli skill` | 本机技能包怎么查、怎么体检？ | `skill list` / `show` / `check`；只扫本机技能目录；与 `plugin`（外部 MCP 插件）不同。 |
 | `weflow-cli plugin` | 是否已有可复用的 MCP 工具插件？ | `plugin list` / `doctor` 先看；插件进程外运行、默认每次调用需 `confirm`；`plugin trust` 是人工决定；见 [PLUGIN.md](./PLUGIN.md) 与 [SECURITY.md](../SECURITY.md)。 |
 | `weflow-cli mcp` | 要启动 MCP Server（stdio 或本机 HTTP）？ | 工具表、读写/确认/外发边界见 [MCP.md](./MCP.md)；先 `mcp-config` 接入；stdio 不要暴露到网络；本机 HTTP 要 token。 |
-| `weflow-cli mcp-config` | 已有 DSH 等宿主怎么接？ | 先确认客户端能力；输出配置并先只列工具；写文件需 `--dry-run` 预览、`--yes` 确认；不把本机标识/路径贴到公开渠道。 |
+| `weflow-cli mcp-config` | [常用客户端配置](MCP-CLIENTS.md) · 已有 DSH 等宿主怎么接？ | 先确认客户端能力；输出配置并先只列工具；写文件需 `--dry-run` 预览、`--yes` 确认；不把本机标识/路径贴到公开渠道。 |
 
 ### 安全、通道与受限入口
 

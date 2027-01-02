@@ -52,6 +52,8 @@ scripts/regen_wsl_keys.mjs
 !docs/DECISIONS.md
 !docs/TESTING.md
 !docs/AGENT.md
+!docs/MCP-CLIENTS.md
+!docs/MCP-VERIFY.md
 !docs/AGENT_ITERATIONS.md
 !docs/ASK_EVIDENCE_MAP.md
 !docs/AGENT_EXPERIMENTS.md

@@ -37,6 +37,8 @@ jobs:
         run: |
           python scripts/check_readme_commands.py --self-test
           python scripts/check_readme_commands.py
+      - name: MCP stdio · list tools and verify synthetic digest and unread preview
+        run: node examples/verify-mcp.mjs
       - name: npm test
         # 失败时把挂了哪几条**发成 annotation**：日志本体存在 blob 存储上，本机那条路径
         # 时通时断（2026-10-11 实测：`gh run view --log-failed` 连试 12 次全超时，

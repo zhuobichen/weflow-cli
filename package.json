@@ -2,7 +2,7 @@
   "name": "weflow-cli",
   "version": "1.40.2",
   "mcpName": "io.github.zhuobichen/weflow-cli",
-  "description": "让 AI 读懂你的微信 — 公众号日报·聊天导出·知识库搜索·MCP Server",
+  "description": "让 AI 整理微信，结果有据可查。用 CLI、MCP 或 Agent Skill 查聊天、整理收藏与朋友圈、读公众号日报、建知识库、生成年度报告。",
   "type": "module",
   "bin": {
     "weflow-cli": "cli.cjs",

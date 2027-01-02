@@ -135,3 +135,24 @@ test('mcp-config 输出本包入口，保留源码模式', () => {
       : { command: 'weflow-cli', args: ['mcp'] })
   }
 })
+
+test('README 与客户端 JSON 均启动本机 weflow-cli mcp，VS Code 单独使用 servers', () => {
+  const entry = { command: 'weflow-cli', args: ['mcp'] }
+  const standard = { mcpServers: { weflow: entry } }
+  const vscode = { servers: { weflow: { type: 'stdio', ...entry } } }
+  const blocks = (file: string) => Array.from(
+    readFileSync(join(ROOT, file), 'utf8').matchAll(/```json\r?\n([\s\S]*?)\r?\n```/g),
+    m => m[1],
+  )
+  for (const file of ['README.md', 'README.en.md']) {
+    const snippets = blocks(file).filter(raw => raw.includes('"mcpServers"'))
+    assert.ok(snippets.length, file)
+    for (const raw of snippets) assert.deepEqual(JSON.parse(raw), standard)
+  }
+  const guide = 'docs/MCP-CLIENTS.md'
+  assert.deepEqual(blocks(guide).map(raw => JSON.parse(raw)), [standard, standard, vscode])
+  const text = readFileSync(join(ROOT, guide), 'utf8')
+  assert.match(text, /codex mcp add weflow -- weflow-cli mcp/)
+  assert.match(text, /claude mcp add --transport stdio --scope local weflow -- weflow-cli mcp/)
+  assert.match(text, /\[mcp_servers\.weflow\]\r?\ncommand = "weflow-cli"\r?\nargs = \["mcp"\]/)
+})

@@ -24,6 +24,7 @@ Node.js >= 24 (Node 24 LTS; 26 previewed in CI; Node 22 EOL 2027-04-30 and dropp
 
 ## MCP server
 
+- Client-specific examples: docs/MCP-CLIENTS.md. Evidence and synthetic probe: docs/MCP-VERIFY.md. For the live server use tools/list. Do not run tools just to verify discovery.
 - Print client config: `weflow-cli mcp-config --json-result` (writes `.mcp.json` only with `--output ... --yes`; preview with `--dry-run`)
 - stdio: `weflow-cli mcp` from PATH. On older builds, replace stale npx entries manually. The bin alias is not a package identifier.
 - HTTP (opt-in, loopback + token): `weflow-mcp --http --token=<random>`
