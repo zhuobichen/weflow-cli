@@ -146,6 +146,108 @@ test('exportJsonl：resume 的 from/to 不一致要拒绝；retryMedia 能补已
   }
 })
 
+test('exportJsonl：源消息仍在时 --retry-media 只补已有行（不追加），同步检查点且可续传', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'weflow-jsonl-retry-ok-'))
+  const original = (chatService as any).getMessagesInRange
+  let stub: any[] = []
+  ;(chatService as any).getMessagesInRange = async () => stub
+  try {
+    const m1 = msg(1, 100), m2 = msg(2, 200)
+    const file = join(dir, `${TALKER}_messages.jsonl`)
+    const cpPath = jsonlCheckpointPath(dir, TALKER)
+    // 源消息仍在：补媒体时查询仍返回这两条（旧实现会再追加一遍 → 4 行）。
+    stub = [m1, m2]
+    const r1 = await exportService.exportJsonl(TALKER, dir, { incremental: true })
+    assert.equal(r1.success, true, r1.error)
+    assert.equal(readFileSync(file, 'utf8').trim().split('\n').length, 2)
+    const cp1 = JSON.parse(readFileSync(cpPath, 'utf8'))
+    mkdirSync(join(dir, `${TALKER}_assets`), { recursive: true })
+    writeFileSync(join(dir, `${TALKER}_assets`, 'manifest.json'), JSON.stringify({
+      messages: {
+        '1:100': { path: 'assets/a.jpg', kind: 'image' },
+        '2:200': { path: 'assets/b.pdf', kind: 'file', name: 'b.pdf' },
+      },
+    }))
+    const r2 = await exportService.exportJsonl(TALKER, dir, { retryMedia: true })
+    assert.equal(r2.success, true, r2.error)
+    assert.equal(r2.retryMediaUpdated, 2)
+    const rows2 = readFileSync(file, 'utf8').trim().split('\n').map(l => JSON.parse(l))
+    assert.equal(rows2.length, 2, '源消息仍在也不能重复追加')
+    assert.deepEqual(rows2.map(r => r.localId), [1, 2])
+    assert.equal(rows2[0].media, 'assets/a.jpg')
+    assert.equal(rows2[1].mediaKind, 'file')
+    const cp2 = JSON.parse(readFileSync(cpPath, 'utf8'))
+    assert.equal(cp2.fileSha256, sha256File(file), '补媒体后检查点摘要同步更新')
+    assert.equal(cp2.count, 2)
+    assert.equal(cp2.lastCreateTime, cp1.lastCreateTime)
+    assert.deepEqual(cp2.boundary, cp1.boundary)
+
+    // 再补一次：顺序/条数/边界/摘要不变，不新增行。
+    const before = readFileSync(file)
+    const r3 = await exportService.exportJsonl(TALKER, dir, { retryMedia: true })
+    assert.equal(r3.success, true, r3.error)
+    assert.equal(r3.retryMediaUpdated, 0, '第二次没有可补的字段')
+    assert.deepEqual(readFileSync(file), before)
+    assert.deepEqual(JSON.parse(readFileSync(cpPath, 'utf8')), cp2)
+
+    // 续传：文件仍与检查点一致；没有新增消息 → 追加 0 条、总 2 条。
+    const r4 = await exportService.exportJsonl(TALKER, dir, { resume: true })
+    assert.equal(r4.success, true, r4.error)
+    assert.equal(r4.appended, 0)
+    assert.equal(r4.total, 2)
+    assert.equal(readFileSync(file, 'utf8').trim().split('\n').length, 2)
+  } finally {
+    ;(chatService as any).getMessagesInRange = original
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('exportJsonl：--retry-media 不新建文件；检查点损坏/摘要不符时拒绝且不改动文件', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'weflow-jsonl-retry-guard-'))
+  const emptyDir = mkdtempSync(join(tmpdir(), 'weflow-jsonl-retry-none-'))
+  const original = (chatService as any).getMessagesInRange
+  let stub: any[] = [msg(1, 100), msg(2, 200)]
+  ;(chatService as any).getMessagesInRange = async () => stub
+  try {
+    // 目标文件不存在：单独补媒体不能凭查询结果新建一份（那是普通导出/--append 的活）。
+    const r0 = await exportService.exportJsonl(TALKER, emptyDir, { retryMedia: true })
+    assert.equal(r0.success, false)
+    assert.match(String(r0.error), /没有可补媒体的已有/)
+    assert.equal(existsSync(join(emptyDir, `${TALKER}_messages.jsonl`)), false)
+
+    const file = join(dir, `${TALKER}_messages.jsonl`)
+    const cpPath = jsonlCheckpointPath(dir, TALKER)
+    const r1 = await exportService.exportJsonl(TALKER, dir, { incremental: true })
+    assert.equal(r1.success, true, r1.error)
+    mkdirSync(join(dir, `${TALKER}_assets`), { recursive: true })
+    writeFileSync(join(dir, `${TALKER}_assets`, 'manifest.json'), JSON.stringify({
+      messages: { '1:100': { path: 'assets/a.jpg', kind: 'image' } },
+    }))
+    const goodFile = readFileSync(file)
+    const goodCp = readFileSync(cpPath)
+
+    // 检查点损坏：拒绝补媒体，导出文件原样保留。
+    writeFileSync(cpPath, '{bad')
+    const r2 = await exportService.exportJsonl(TALKER, dir, { retryMedia: true })
+    assert.equal(r2.success, false)
+    assert.match(String(r2.error), /检查点.*无法补媒体/)
+    assert.deepEqual(readFileSync(file), goodFile, '检查点损坏时不改动导出文件')
+
+    // 文件已与检查点摘要不符（被改过）：拒绝补媒体，也不覆盖这份被改动的文件。
+    writeFileSync(cpPath, goodCp)
+    writeFileSync(file, readFileSync(file, 'utf8') + '{"tamper":1}\n')
+    const tampered = readFileSync(file)
+    const r3 = await exportService.exportJsonl(TALKER, dir, { retryMedia: true })
+    assert.equal(r3.success, false)
+    assert.match(String(r3.error), /sha256/)
+    assert.deepEqual(readFileSync(file), tampered)
+  } finally {
+    ;(chatService as any).getMessagesInRange = original
+    rmSync(dir, { recursive: true, force: true })
+    rmSync(emptyDir, { recursive: true, force: true })
+  }
+})
+
 test('exportJsonl：--incremental/--resume 与 --limit 不允许一起用', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'weflow-jsonl-limit-'))
   const original = (chatService as any).getMessagesInRange

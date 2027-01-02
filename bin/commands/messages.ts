@@ -216,12 +216,16 @@ export function registerMessagesCommands(program: Command): void {
         const msg = error instanceof Error ? error.message : String(error)
         // B2/C5：真实读取失败/游标溢出不能伪装成"没有新消息"；沿用既有错误形状，
         // 溢出单独给出可识别 code（JSON 一行，不混文案帧）。
-        const code = error instanceof NewMessagesError && error.code === 'BOUNDARY_OVERFLOW'
-          ? 'BOUNDARY_OVERFLOW' : 'NEW_MESSAGES_FAILED'
+        const code = error instanceof NewMessagesError
+          ? (error.code === 'BOUNDARY_OVERFLOW' ? 'BOUNDARY_OVERFLOW'
+            : error.code === 'READ_INCOMPLETE' ? 'NEW_MESSAGES_INCOMPLETE' : 'NEW_MESSAGES_FAILED')
+          : 'NEW_MESSAGES_FAILED'
         const next = error instanceof NewMessagesError ? error.failure?.next : undefined
+        const meta = error instanceof NewMessagesError ? error.meta : undefined
         if (opts.json) {
           console.log(JSON.stringify({
             success: false, code, error: msg.slice(0, 240), ...(next ? { next } : {}),
+            ...(meta ? { meta } : {}),
           }))
         } else {
           console.log(chalk.red(`获取新消息失败：${msg.slice(0, 240)}`))

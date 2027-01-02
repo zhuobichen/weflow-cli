@@ -76,7 +76,7 @@
 | `weflow-cli sessions` | 不记得群名，先找最近会话？ | `sessions` 列出最近会话；空列表与读取失败分开；`--json` 给结构化结果；序号可用于后续命令。 |
 | `weflow-cli messages` | 核对某段对话的上下文与原话？ | `messages "示例群" -n 20 --json`；看 `meta.coverage` / `shards` / 分页；最近 N 条可能漏掉更早的命中；不唯一时用 `--non-interactive` 或完整标识。 |
 | `weflow-cli search-messages` | 记得关键词、不记得会话，想按时间找候选？ | `search-messages -q "最终版" --since 30d --json`；支持 `--scope`、`--talker`、`--with-text`、`--sort`；纯本地；零命中看 `coverage`；交互终端零命中按覆盖/索引/过滤条件给一条下一步（管道与 JSON 不追加）；`--index-status` 看补充索引，`--build-index` 覆盖纯媒体/文件。 |
-| `weflow-cli new-messages` | 上次看完以后有什么新消息？ | `new-messages --since 1h --json`；按时间窗跨会话，带可续传 `cursor`；不是微信未读；读取失败整轮报错且不推进游标；`--watch` 持续轮询（JSONL 不掺文案）；窗口/上限/游标边界见 `--help`。 |
+| `weflow-cli new-messages` | 上次看完以后有什么新消息？ | `new-messages --since 1h --json`；按时间窗跨会话，带可续传 `cursor`；不是微信未读；读取失败、已知缺片或提前截断时整轮报错且不推进游标（`NEW_MESSAGES_INCOMPLETE`，恢复后按原游标重试；无分片报告的后端在 `coverage.shardReport` 标注 `unavailable`）；`--watch` 持续轮询（JSONL 不掺文案）；窗口/上限/游标边界见 `--help`。 |
 | `weflow-cli contacts` | 同名联系人/群/公众号怎么选对人？ | `contacts` 查显示名；区分群、公众号与联系人；条目数不是好友数；可 `--export csv|md|json`（产物不含 wxid）。 |
 | `weflow-cli extras` | 群里主要分享什么文件、小程序、红包转账？ | `extras files` / `extras money` / `extras mini`；只读本地；`--days`；不做内容语义判断。 |
 
@@ -117,8 +117,8 @@
 
 | 入口 | 适用问题 | 下一步 / 边界 |
 | --- | --- | --- |
-| `weflow-cli export` | 把已确认的会话留下来？ | `export "联系人A" <json|txt|html|excel|markdown|csv|jsonl>`；`--media` / `--contract weflow-v1`；JSONL 的 `--incremental` / `--resume` / `--append` / `--retry-media`；`--append` 不去重；分片未读全时写盘前拒绝。 |
-| `weflow-cli export-batch` | 多会话归档时哪几项失败了？ | `export-batch html --batch "联系人A,联系人B"`；逐项失败隔离，可 `--zip`；先明确范围与输出目录；汇总区分成功/失败与成功项中覆盖待核数（`pendingCoverage`）。 |
+| `weflow-cli export` | 把已确认的会话留下来？ | `export "联系人A" <json|txt|html|excel|markdown|csv|jsonl>`；`--media` / `--contract weflow-v1`；JSONL 的 `--incremental` / `--resume` / `--append` / `--retry-media`（单独补媒体只补已有行、不追加，并同步检查点摘要）；`--append` 不去重；分片未读全时写盘前拒绝；`--zip` 分页 HTML 打包本次全部分页；同名显示名的不同会话不互相覆盖（冲突时文件名追加稳定短标识）。 |
+| `weflow-cli export-batch` | 多会话归档时哪几项失败了？ | `export-batch html --batch "联系人A,联系人B"`；逐项失败隔离，可 `--zip`（省略 `-o` 时从实际产物路径取目录）；`--all` 读取会话列表失败时非零退出并返回 `READ_FAILED`（不再报 0 个会话成功），真实空列表仍成功，`--max` 截断保留；先明确范围与输出目录；汇总区分成功/失败与成功项中覆盖待核数（`pendingCoverage`）。 |
 | `weflow-cli sync` | 昨天同步到哪里、覆盖是否可信？ | `sync run` 记录检查点；`sync status` / `sync verify` 核对已有覆盖；`sync cursor-probe` 看稳定增量游标还差什么；`partial` 与未知分开，缺片不当完成。 |
 | `weflow-cli media-export` | 备份已授权会话的本机媒体？ | 解 `.dat` 图、复制视频；按 `--since`/`--until` 或 `--talker` 限定；未缓存/缺少/成功分开计数；本地只读源、写出到输出目录。 |
 | `weflow-cli emoji` | 想归档表情包？ | `emoji export` 按专辑导出；仅本地可得的范围；未缓存/无 seed 如实说明。 |

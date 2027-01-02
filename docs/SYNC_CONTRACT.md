@@ -117,6 +117,7 @@ CLI 无法知道那个分片里有没有本会话的消息。如实标成 `unver
 - 清除条件统一为：**范围覆盖**（`--full`，即 `window.from === null`，覆盖任意 pending 下界，包括日期缺口；有日期的请求只能覆盖不晚于它的日期下界，不能替代全历史）+ **到达结束时间** + **`failedShards` 都在本次报告里存在且打开干净**。全历史缺口在第二次 `--full` 时同样要过 `failedShards` 复核，不会因本次是 `--full` 提前清空；任何失败分片消失/改名/仍不可读都保留 pending（`shard-missing`）。默认续跑仍是 `newest - overlap`，不会清除旧缺口。
 - `status --json` 的 `scopes[].coverage` 是**累计值**（pending 存在时 `unverified`/`partial`），`lastRunCoverage` 才是本次结果；`pendingCoverage` 原样给出。`status <会话> --json` 的 `state` 同含该字段。
 - `verify` 增加 `pending-coverage` 检查：pending 存在时 `success:false`、退出码 1；核验不会清除 pending，也不会替代重读。
+- `verify` 还对照检查点里曾读到本会话的分片（`shards.items` 中 `rowsForTalker > 0`，或表存在但行数未知的已打开分片）：分片**消失**、打不开/读取失败、或 `rowsForTalker` 变少都会让 `recorded-shards-readable` 失败，`success:false`、退出码 1，且返回的 `coverage` 降为 `unverified`（只读，不改写状态文件；恢复分片后重新 `verify` 即通过）。读取层有明确 `failure` 时 `read-ok` 也失败；后端不报分片时该项 `skipped`（`backend-does-not-report-shards`）。
 - 读旧 v1 检查点（无 `pendingCoverage` 字段）时，把其已记录的 `coveredFrom..coveredTo` 视为 `legacy-checkpoint` 待核对（`unverified`），不追溯为完整历史；重放该范围即可清除，不强制全量重建。新写入的文件总是带该字段（`null` 或对象），不会被误判为旧文件。
 
 `partial` 仍会令本次运行 `success:false`、`code:SYNC_PARTIAL`；`unverified` 的本次运行可 `success:true`（可读部分可用），但 `cumulativeCoverage`/`status.coverage` 保持未确认，不能由本次 `success` 推导历史完整。

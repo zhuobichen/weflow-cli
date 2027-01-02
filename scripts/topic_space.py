@@ -260,6 +260,8 @@ def _candidates_articles(topic: dict) -> tuple[list[dict], str | None]:
     """公众号日报（`biz-daily/<date>/.articles.json`）里的标题/摘要/标签命中。
 
     每个日期目录里有当天所有文章的结构化数据；标题里有 URL，点进去就是原文。
+    key 优先用稳定链接（同日同题不同链接是不同的两篇）；没有链接才退回来源+标题。
+    同时带上旧版“日期+标题哈希”key，供 `scan_topic` 兼容按旧规则收录/忽略过的专题。
     """
     root = pathlib.Path(output_root()) / 'biz-daily'
     if not root.is_dir():
@@ -283,7 +285,10 @@ def _candidates_articles(topic: dict) -> tuple[list[dict], str | None]:
                 continue
             title = str(a.get('title') or '')
             date_str = str(a.get('date') or day.name)
-            key = 'article:%s:%s' % (date_str, hashlib.sha1(title.encode('utf-8')).hexdigest()[:10])
+            legacy_key = 'article:%s:%s' % (date_str, hashlib.sha1(title.encode('utf-8')).hexdigest()[:10])
+            link = str(a.get('url') or '').strip()
+            basis = ('url\n' + link) if link else ('meta\n%s\n%s' % (a.get('source') or '', title))
+            key = 'article:%s:%s' % (date_str, hashlib.sha1(basis.encode('utf-8')).hexdigest()[:10])
             out.append({
                 'key': key, 'source': 'article',
                 'title': title, 'text': str(a.get('summary') or '')[:TEXT_CAP],
@@ -291,11 +296,41 @@ def _candidates_articles(topic: dict) -> tuple[list[dict], str | None]:
                 'ref': {'date': date_str, 'url': a.get('url') or '',
                         'source': a.get('source') or '', 'title': title},
                 'why': f'公众号文章关键词「{kw}」',
+                'legacyKey': legacy_key,
             })
     return out, None
 
 
 # ------------------------------------------------------------- 数据源：待办
+
+def _todo_created_epoch(it: dict) -> int:
+    """待办创建时间（秒）：兼容旧字段 `createdAt`（数字秒）与 extract_todos 写的
+    `created_at`（`YYYY-MM-DD HH:MM`，UTC+8 本地时间）。读不出来返回 0（显示为 ?）。"""
+    for key in ('createdAt', 'created_at'):
+        raw = it.get(key)
+        if raw is None or raw == '':
+            continue
+        if isinstance(raw, (int, float)):
+            return int(raw)
+        text = str(raw).strip()
+        if not text:
+            continue
+        if text.isdigit():
+            return int(text)
+        try:
+            iso = text[:-1] + '+00:00' if text.endswith('Z') else text
+            dt = datetime.fromisoformat(iso)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=TZ)
+            return int(dt.timestamp())
+        except ValueError:
+            for fmt in ('%Y-%m-%d %H:%M:%S', '%Y-%m-%d %H:%M', '%Y-%m-%d'):
+                try:
+                    return int(datetime.strptime(text, fmt).replace(tzinfo=TZ).timestamp())
+                except ValueError:
+                    continue
+    return 0
+
 
 def _candidates_todos(topic: dict) -> tuple[list[dict], str | None]:
     """待办（`~/.weflow-cli/todos.json`，extract_todos.py 的产物）。"""
@@ -322,7 +357,7 @@ def _candidates_todos(topic: dict) -> tuple[list[dict], str | None]:
             'title': str(it.get('task') or it.get('text') or it.get('title') or '(待办)'),
             'text': ('urgency=%s deadline=%s' % (it.get('urgency') or '?',
                                                   it.get('deadline') or '未提及'))[:TEXT_CAP],
-            'when': int(it.get('createdAt') or 0),
+            'when': _todo_created_epoch(it),
             'ref': {'id': tid, 'deadline': it.get('deadline') or '',
                     'urgency': it.get('urgency') or '', 'status': it.get('status') or ''},
             'why': f'待办关键词「{kw}」',
@@ -372,6 +407,21 @@ def scan_topic(topic: dict) -> dict:
     """扫描一个专题：收集候选 → 去重（已有 + dismiss）→ 写回。"""
     seen = {it.get('key') for it in topic.get('items') or []}
     seen |= {d.get('key') for d in topic.get('dismissed') or []}
+    # 旧版文章 key 只按“日期+标题哈希”：记录旧 key 对应条目实际来自哪个链接，
+    # 这样同一标题、不同链接的新文章不会被旧 key 误并（旧条目没有记录链接时才保守跳过）。
+    legacy_owner_urls: dict[str, set[str]] = {}
+    for it in topic.get('items') or []:
+        if it.get('source') != 'article':
+            continue
+        ref = it.get('ref') or {}
+        if ref.get('title') is None:
+            continue
+        date_str = str(ref.get('date') or '')
+        if not date_str:
+            parts = str(it.get('key') or '').split(':')
+            date_str = parts[1] if len(parts) > 2 else ''
+        old_key = 'article:%s:%s' % (date_str, hashlib.sha1(str(ref.get('title')).encode('utf-8')).hexdigest()[:10])
+        legacy_owner_urls.setdefault(old_key, set()).add(str(ref.get('url') or '').strip())
     by_source = {}
     errors = []
     added = 0
@@ -387,6 +437,13 @@ def scan_topic(topic: dict) -> dict:
         for c in cands:
             if c['key'] in seen:
                 continue
+            legacy = c.get('legacyKey')
+            if legacy and legacy in seen:
+                cand_url = str((c.get('ref') or {}).get('url') or '').strip()
+                owners = legacy_owner_urls.get(legacy)
+                if owners is None or not cand_url or any(not u or u == cand_url for u in owners):
+                    continue
+            c.pop('legacyKey', None)
             seen.add(c['key'])
             c['addedAt'] = _now_iso()
             c['read'] = False
@@ -517,8 +574,11 @@ def cmd_show(args) -> int:
     if args.json:
         payload = _summarize(t, with_items=False, only_new=False)
         payload['newCount'] = len(unread_before)
+        # 序号始终是“完整可见列表”里的位置：`show --new` 只显示未读时，屏幕上的编号
+        # 仍能直接交给 `dismiss <序号>`，不会移走另一条已读条目。
+        visible_pos = {id(it): i for i, it in enumerate(visible, 1)}
         payload['items'] = [
-            {'key': it.get('key'), 'source': it.get('source'), 'title': it.get('title'),
+            {'index': visible_pos[id(it)], 'key': it.get('key'), 'source': it.get('source'), 'title': it.get('title'),
              'text': it.get('text'), 'when': it.get('when'), 'ref': it.get('ref'),
              'why': it.get('why'), 'read': it.get('read')} for it in shown]
         ok(topic=payload)
@@ -530,7 +590,9 @@ def cmd_show(args) -> int:
           f"上次扫描：{t.get('lastScanAt') or '从未'}")
     if args.new:
         print(f'  —— 自上次查看以来新增 {len(shown)} 条（已标为已读） ——')
-    for i, it in enumerate(shown, 1):
+    visible_pos = {id(it): i for i, it in enumerate(visible, 1)}
+    for it in shown:
+        i = visible_pos[id(it)]
         when = (datetime.fromtimestamp(it.get('when') or 0, TZ).strftime('%m-%d %H:%M')
                 if it.get('when') else '?')
         mark = '' if it.get('read') else ' [新]'

@@ -58,7 +58,7 @@ export function resolveExportDateRange(options: {
 }
 
 /**
- * 助手工具用的时间表达式：`2026-09-16`（本地零点）、`3d` / `2w` / `12h`、以及裸数字（= 天数）。
+ * 助手工具用的时间表达式：`2026-09-16`（本地零点）、`30m` / `12h` / `3d` / `2w`、以及裸数字（= 天数）。
  * 回**秒**——与消息里的 `createTime` 同一单位。
  *
  * 为什么允许相对写法：模型没法可靠地把"上周三"算成日期（系统提示里给了当前时间也只是够用），
@@ -123,11 +123,13 @@ export function resolveSince(value: unknown, nowMs = Date.now()): number | undef
   if (bounds) return parseLocalDateOrIso(bounds.since)
   const text = normalizeRelativeDate(raw)
   if (!text) return undefined
-  const relative = text.match(/^(\d+)\s*([dhw])$/i)
+  const relative = text.match(/^(\d+)\s*([dhmw])$/i)
   if (relative) {
     const amount = Number(relative[1])
     const unit = relative[2].toLowerCase()
     if (unit === 'h') return Math.floor((nowMs - amount * 3_600_000) / 1000)
+    // 分钟与小时一样是精确时长（`30m` = 30 分钟前），不按自然日零点取整。
+    if (unit === 'm') return Math.floor((nowMs - amount * 60_000) / 1000)
     return startOfLocalDayMinusDays(nowMs, amount * (unit === 'w' ? 7 : 1))
   }
   if (/^\d+$/.test(text)) return startOfLocalDayMinusDays(nowMs, Number(text))
@@ -266,7 +268,7 @@ export function resolveTimeWindow(
   } catch {
     return {
       ok: false,
-      message: '(时间看不懂：since/until 可以写 2026-09-16 或 3d / 2w / 12h；收到的是'
+      message: '(时间看不懂：since/until 可以写 2026-09-16 或 30m / 12h / 3d / 2w；收到的是'
         + ` since=${JSON.stringify(since)} until=${JSON.stringify(until)})`,
     }
   }

@@ -25,7 +25,7 @@
  * 3. **不认识的工具原样返回**：没有 schema 就没有依据，宁可不动。
  *
  * 与 pi 的差别：pi 转完还跑一遍 JSON Schema 严格校验；我们的校验散在 31 个 `case` 里
- * （而且错误文案都带业务语义，如"since/until 可以写 3d / 2w / 12h"），
+ * （而且错误文案都带业务语义，如"since/until 可以写 30m / 12h / 3d / 2w"），
  * 所以这一层只做**类型抹平**，校验仍旧交给各工具自己——见 D-178。
  */
 import { TOOL_DEFS } from './assistantTools.js'

@@ -306,13 +306,20 @@ export function listImports(): ImportListEntry[] {
       const data: any = JSON.parse(readFileSync(join(dir, f), 'utf-8'))
       if (data?.schema !== IMPORT_SCHEMA) continue
       const times = (data.messages ?? []).map((m: any) => Number(m.createTime) || 0).filter(Boolean)
+      // 循环求极值：导入清单可能含十几万条消息，展开成 `Math.min/max(...times)` 实参会栈溢出。
+      let oldest: number | null = null
+      let newest: number | null = null
+      for (const t of times) {
+        if (oldest === null || t < oldest) oldest = t
+        if (newest === null || t > newest) newest = t
+      }
       out.push({
         id: String(data.session?.id ?? ''),
         name: String(data.session?.name ?? ''),
         type: String(data.session?.type ?? ''),
         messages: (data.messages ?? []).length,
-        oldestCreateTime: times.length ? Math.min(...times) : null,
-        newestCreateTime: times.length ? Math.max(...times) : null,
+        oldestCreateTime: oldest,
+        newestCreateTime: newest,
         importedAt: String(data.importedAt ?? ''),
       })
     } catch { /* 单个损坏文件不挡住清单 */ }

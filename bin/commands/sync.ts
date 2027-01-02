@@ -10,7 +10,7 @@ import { chatService } from '../../src/services/chatService.js'
 import { effectiveCoverage } from '../../src/services/readCoverage.js'
 import { configService } from '../../src/services/configService.js'
 import { probeCursorReadiness } from '../../src/services/cursorProbe.js'
-import { SyncRangeRequiredError, runSync } from '../../src/services/syncService.js'
+import { SyncRangeRequiredError, messageTimeBounds, runSync } from '../../src/services/syncService.js'
 import { SYNC_SCHEMA, SYNC_SOURCE, syncStateStore } from '../../src/services/syncState.js'
 import { DateRangeError, parseLocalDateOrIso } from '../../src/utils/dateRange.js'
 import { resolveTalker as resolveTalkerCore } from '../../src/utils/talkerUtils.js'
@@ -405,15 +405,14 @@ export function registerSyncCommands(program: Command): void {
       // Re-read and compare. This is the count summary of §4.4 in the absence
       // of a local index.
       const read = await chatService.getMessagesWithShards(state.talker, 0, 0)
+      checks.push({ name: 'read-ok', ok: !read.failure, ...(read.failure ? { code: read.failure.code } : {}) })
       const fromSeconds = state.coveredFrom ? Math.floor(Date.parse(state.coveredFrom) / 1000) : null
       const inWindow = fromSeconds === null
         ? read.messages
         : read.messages.filter(m => Number(m.createTime) >= fromSeconds)
       checks.push({ name: 'window-re-readable', ok: inWindow.length > 0, returned: inWindow.length })
 
-      const newest = read.messages.length
-        ? Math.max(...read.messages.map(m => Number(m.createTime) || 0))
-        : null
+      const { newest } = messageTimeBounds(read.messages)
       checks.push({
         name: 'newest-message-present',
         ok: newest !== null && newest >= (state.checkpoint?.newestCreateTime ?? 0),
@@ -430,6 +429,42 @@ export function registerSyncCommands(program: Command): void {
                       reason: 'backend-does-not-report-shards' })
       }
 
+      // 对照检查点里曾读到本会话的分片：消失、打不开、读失败或行数变少都算"待核"，
+      // 恢复后再通过。verify 只读、不改状态文件；但返回的 coverage 不能仍是 complete。
+      const recordedContributors = ((state.shards?.items ?? []) as Array<Record<string, any>>).filter(i =>
+        i && i.opened && !i.reason &&
+        ((typeof i.rowsForTalker === 'number' && i.rowsForTalker > 0) ||
+         (i.rowsForTalker == null && i.hasTalkerTable === true)))
+      let recordedShardGap = false
+      if (recordedContributors.length) {
+        if (!read.shards) {
+          checks.push({ name: 'recorded-shards-readable', ok: true, skipped: true,
+                        reason: 'backend-does-not-report-shards' })
+        } else {
+          const current = new Map((read.shards.items || []).map(i => [String(i.name || ''), i]))
+          const missing: string[] = []
+          const unreadable: string[] = []
+          const rowsDropped: string[] = []
+          for (const recorded of recordedContributors) {
+            const name = String(recorded.name || '')
+            const now = current.get(name)
+            if (!now) { missing.push(name); continue }
+            if (!now.opened || !!now.reason) { unreadable.push(name); continue }
+            if (typeof recorded.rowsForTalker === 'number' && typeof now.rowsForTalker === 'number'
+                && now.rowsForTalker < recorded.rowsForTalker) rowsDropped.push(name)
+          }
+          const ok = missing.length === 0 && unreadable.length === 0 && rowsDropped.length === 0
+          if (!ok) recordedShardGap = true
+          checks.push({
+            name: 'recorded-shards-readable', ok,
+            recorded: recordedContributors.length,
+            ...(missing.length ? { missing } : {}),
+            ...(unreadable.length ? { unreadable } : {}),
+            ...(rowsDropped.length ? { rowsDropped } : {}),
+          })
+        }
+      }
+
       const pending = state.pendingCoverage ?? null
       checks.push({
         name: 'pending-coverage', ok: !pending,
@@ -438,7 +473,7 @@ export function registerSyncCommands(program: Command): void {
           from: pending.from, to: pending.to, reasons: pending.reasons,
         } : {}),
       })
-      const cumulative = effectiveCoverage(state.coverage, pending)
+      const cumulative = recordedShardGap ? 'unverified' : effectiveCoverage(state.coverage, pending)
       const success = checks.every(c => c.ok || c.skipped)
       if (opts.json) {
         console.log(JSON.stringify({
@@ -452,7 +487,14 @@ export function registerSyncCommands(program: Command): void {
       console.log(chalk.cyan(`\n核对 — ${state.scope}\n`))
       for (const check of checks) {
         const mark = check.skipped ? '–' : check.ok ? '✓' : '✗'
-        console.log(`  ${mark} ${check.name}${check.skipped ? chalk.gray(` (跳过: ${check.reason})`) : ''}`)
+        const gapParts: string[] = []
+        if (check.name === 'recorded-shards-readable' && !check.ok) {
+          if ((check.missing as string[] | undefined)?.length) gapParts.push(`消失：${(check.missing as string[]).join('、')}`)
+          if ((check.unreadable as string[] | undefined)?.length) gapParts.push(`读不出：${(check.unreadable as string[]).join('、')}`)
+          if ((check.rowsDropped as string[] | undefined)?.length) gapParts.push(`行数变少：${(check.rowsDropped as string[]).join('、')}`)
+        }
+        console.log(`  ${mark} ${check.name}${check.skipped ? chalk.gray(` (跳过: ${check.reason})`) : ''}`
+          + (gapParts.length ? chalk.gray(`（${gapParts.join('；')}）`) : ''))
       }
       console.log('')
       if (!success) process.exit(1)

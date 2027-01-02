@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import io
+import hashlib
 import json
 import os
 import pathlib
@@ -13,6 +14,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
+from datetime import datetime
 from unittest.mock import patch
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -32,6 +34,17 @@ def _run(argv):
     out = buf.getvalue().strip()
     data = json.loads(out.splitlines()[-1]) if out else {}
     return code, data
+
+
+def _run_plain(argv):
+    """跑一次文本模式 CLI；返回 (exit_code, stdout)。"""
+    buf = io.StringIO()
+    with patch.object(sys, 'argv', ['topic_space.py'] + argv), redirect_stdout(buf):
+        try:
+            code = ts.main()
+        except SystemExit as e:
+            code = int(e.code or 0)
+    return code, buf.getvalue()
 
 
 class TempOutputMixin:
@@ -191,6 +204,42 @@ class ShowAndDismissTests(TempOutputMixin, unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(out['key'], first_key)
 
+    def test_show_new_uses_full_visible_index_for_dismiss(self):
+        """`show --new` 只显示未读，但屏幕序号必须仍是完整可见列表里的位置：
+        否则看到第 1 条是"示例进度"，`dismiss 1` 却移走已读的"示例公告"。"""
+        self._create_and_scan()
+        topic_file = ts.topics_root() / f"{ts.find_topic('团建')['id']}.json"
+        _, shown = _run(['show', '团建'])
+        keys = [it['key'] for it in shown['topic']['items']]
+        first_key, second_key = keys[0], keys[1]
+
+        def set_read(first_read: bool, second_read: bool):
+            data = json.loads(topic_file.read_text(encoding='utf-8'))
+            by_key = {it['key']: it for it in data['items']}
+            by_key[first_key]['read'] = first_read
+            by_key[second_key]['read'] = second_read
+            topic_file.write_text(json.dumps(data, ensure_ascii=False), encoding='utf-8')
+
+        # 第 1 条已读、第 2 条未读：--new 只列第 2 条，文本编号是 2（不是 1）。
+        set_read(True, False)
+        code, plain = _run_plain(['show', '团建', '--new'])
+        self.assertEqual(code, 0)
+        self.assertIn('  2.', plain)
+        self.assertNotIn('  1.', plain)
+
+        # JSON 同样带完整列表序号；拿它去 dismiss 移走的正是第 2 条（未读那条）。
+        set_read(True, False)
+        code, out = _run(['show', '团建', '--new'])
+        self.assertEqual(code, 0)
+        self.assertEqual(len(out['topic']['items']), 1)
+        self.assertEqual(out['topic']['items'][0]['key'], second_key)
+        self.assertEqual(out['topic']['items'][0]['index'], 2)
+        code, out = _run(['dismiss', '团建', str(out['topic']['items'][0]['index'])])
+        self.assertEqual(code, 0)
+        self.assertEqual(out['key'], second_key, 'dismiss 2 必须移走 show --new 显示的那一条')
+        _, left = _run(['show', '团建'])
+        self.assertEqual([it['key'] for it in left['topic']['items']], [first_key])
+
     def test_dismiss_unknown_item_fails(self):
         self._create_and_scan()
         code, out = _run(['dismiss', '团建', 'nope'])
@@ -221,6 +270,78 @@ class SourceMatcherTests(TempOutputMixin, unittest.TestCase):
         self.assertEqual(c['ref']['url'], 'https://example.invalid/a')
         self.assertGreater(c['when'], 0)
 
+    def _write_daily(self, articles):
+        day = self.root / 'biz-daily' / '2026-12-10'
+        day.mkdir(parents=True, exist_ok=True)
+        day.joinpath('.articles.json').write_text(
+            json.dumps({'articles': articles}, ensure_ascii=False), encoding='utf-8')
+
+    def test_same_title_different_links_are_distinct_articles(self):
+        """同日 3 篇同题文章（两篇来源/链接不同 + 一篇无链接）：key 优先稳定链接，不能按标题误并。"""
+        self._write_daily([
+            {'title': '数学建模竞赛通知', 'summary': 'A', 'date': '2026-12-10', 'time': '10:00',
+             'url': 'https://example.invalid/a', 'source': '号甲'},
+            {'title': '数学建模竞赛通知', 'summary': 'B', 'date': '2026-12-10', 'time': '11:00',
+             'url': 'https://example.invalid/b', 'source': '号乙'},
+            {'title': '数学建模竞赛通知', 'summary': 'C', 'date': '2026-12-10', 'time': '12:00',
+             'url': '', 'source': '号丙'},
+        ])
+        cands, err = ts._candidates_articles({'keywords': ['数学建模'], 'talkers': []})
+        self.assertIsNone(err)
+        self.assertEqual(len(cands), 3)
+        self.assertEqual(len({c['key'] for c in cands}), 3, '同题不同链接必须是不同 key')
+        self.assertTrue(all(c['key'].startswith('article:2026-12-10:') for c in cands))
+
+    def test_same_title_articles_are_all_collected_on_scan(self):
+        self._write_daily([
+            {'title': '数学建模竞赛通知', 'summary': 'A', 'date': '2026-12-10', 'time': '10:00',
+             'url': 'https://example.invalid/a', 'source': '号甲'},
+            {'title': '数学建模竞赛通知', 'summary': 'B', 'date': '2026-12-10', 'time': '11:00',
+             'url': 'https://example.invalid/b', 'source': '号乙'},
+            {'title': '数学建模竞赛通知', 'summary': 'C', 'date': '2026-12-10', 'time': '12:00',
+             'url': '', 'source': '号丙'},
+        ])
+        for name in ('_candidates_chat', '_candidates_todos', '_candidates_favorites'):
+            p = patch.object(ts, name, lambda topic: ([], None))
+            p.start()
+            self.addCleanup(p.stop)
+        _run(['create', '--name', '比赛', '--keywords', '数学建模'])
+        code, out = _run(['scan', '比赛'])
+        self.assertEqual(code, 0)
+        self.assertEqual(out['results'][0]['new'], 3, '同日 3 篇应全部收录（旧实现只收 2 篇）')
+        self.assertEqual(out['results'][0]['bySource']['article'], 3)
+
+    def test_legacy_title_key_does_not_swallow_a_different_link(self):
+        """旧专题按"日期+标题哈希"收过链接 A；重扫时同题链接 B 应作为新文章补进来。"""
+        self._write_daily([
+            {'title': '数学建模竞赛通知', 'summary': 'A', 'date': '2026-12-10', 'time': '10:00',
+             'url': 'https://example.invalid/a', 'source': '号甲'},
+            {'title': '数学建模竞赛通知', 'summary': 'B', 'date': '2026-12-10', 'time': '11:00',
+             'url': 'https://example.invalid/b', 'source': '号乙'},
+        ])
+        old_key = 'article:2026-12-10:' + hashlib.sha1('数学建模竞赛通知'.encode('utf-8')).hexdigest()[:10]
+        ts.save_topic({
+            'schema': ts.SCHEMA, 'id': 'lab', 'name': 'lab', 'status': 'active',
+            'keywords': ['数学建模'], 'talkers': [],
+            'items': [{'key': old_key, 'source': 'article', 'title': '数学建模竞赛通知', 'text': '旧',
+                       'when': 1, 'read': True,
+                       'ref': {'date': '2026-12-10', 'url': 'https://example.invalid/a',
+                               'source': '号甲', 'title': '数学建模竞赛通知'},
+                       'why': '旧'}],
+            'dismissed': [],
+        })
+        for name in ('_candidates_chat', '_candidates_todos', '_candidates_favorites'):
+            p = patch.object(ts, name, lambda topic: ([], None))
+            p.start()
+            self.addCleanup(p.stop)
+        code, out = _run(['scan', 'lab'])
+        self.assertEqual(code, 0)
+        self.assertEqual(out['results'][0]['new'], 1, '只补链接 B 这一篇，不重复收录链接 A')
+        _, shown = _run(['show', 'lab'])
+        keys = [it['key'] for it in shown['topic']['items']]
+        self.assertIn(old_key, keys)
+        self.assertEqual(len(keys), 2)
+
     def test_todos_are_matched_from_todos_json(self):
         home = self.root / '.weflow-cli'
         home.mkdir(parents=True)
@@ -234,6 +355,25 @@ class SourceMatcherTests(TempOutputMixin, unittest.TestCase):
         self.assertEqual(len(cands), 1)
         self.assertEqual(cands[0]['key'], 'todo:t1')
         self.assertEqual(cands[0]['source'], 'todo')
+
+    def test_todo_created_at_is_parsed_as_utc8_local_time(self):
+        """extract_todos 写 `created_at`（UTC+8 的 YYYY-MM-DD HH:MM）；旧字段 `createdAt`（秒）仍兼容。"""
+        home = self.root / '.weflow-cli'
+        home.mkdir(parents=True)
+        home.joinpath('todos.json').write_text(json.dumps({'items': [
+            {'id': 't1', 'task': '确认数学建模的最终模型', 'urgency': '高', 'deadline': '周五',
+             'created_at': '2027-01-02 12:34'},
+            {'id': 't2', 'task': '数学建模旧格式待办', 'urgency': '中', 'deadline': '未提及',
+             'createdAt': 1767197100},
+        ]}, ensure_ascii=False), encoding='utf-8')
+        with patch.object(pathlib.Path, 'home', return_value=self.root):
+            cands, err = ts._candidates_todos({'keywords': ['数学建模'], 'talkers': []})
+        self.assertIsNone(err)
+        by_key = {c['key']: c for c in cands}
+        expected = int(datetime(2027, 1, 2, 12, 34, tzinfo=ts.TZ).timestamp())
+        self.assertEqual(by_key['todo:t1']['when'], expected, 'created_at 应按 UTC+8 解析，不能变成 0')
+        self.assertNotEqual(by_key['todo:t1']['when'], 0)
+        self.assertEqual(by_key['todo:t2']['when'], 1767197100, '旧的 createdAt 秒级时间戳继续生效')
 
 
 class TodoRescanSnapshotTests(TempOutputMixin, unittest.TestCase):

@@ -12,6 +12,8 @@
 import { chatService, type MessagesDetailedResult } from './chatService.js'
 import { messageIdentity } from './syncService.js'
 import { classifyReadError, type ReadFailure } from './readFailure.js'
+import { buildReadMeta, mergeShardReports, type ReadMeta } from './readCoverage.js'
+import type { ShardReport } from '../core/ntCore.js'
 import type { ChatSession, Message } from '../types.js'
 
 export const NEW_MESSAGES_LIMIT_DEFAULT = 50
@@ -68,10 +70,18 @@ export interface NewMessagesResult {
     sessionsMatched: number
     limitReached: boolean
     sessionsLimitReached: boolean
+    /**
+     * 分片覆盖是否齐全：`complete` = 读到的分片报告齐全且无失败/截断；
+     * `unavailable` = 后端不提供分片报告（旧实现或无分片能力的后端）——单独标注，
+     * 不把它当作"完整"（这些后端仍按旧行为交付，不因拿不到报告而失败）。
+     */
+    shardReport: 'complete' | 'unavailable'
+    /** 分片报告不可用时的提示码（`SHARD_REPORT_UNAVAILABLE`）；齐全时为空数组。 */
+    warnings: string[]
   }
 }
 
-export type NewMessagesErrorCode = 'READ_FAILED' | 'BOUNDARY_OVERFLOW'
+export type NewMessagesErrorCode = 'READ_FAILED' | 'BOUNDARY_OVERFLOW' | 'READ_INCOMPLETE'
 
 /**
  * 整轮失败：抛出表示**本轮没有交付任何消息**，调用方必须保留输入 cursor。
@@ -83,11 +93,13 @@ export type NewMessagesErrorCode = 'READ_FAILED' | 'BOUNDARY_OVERFLOW'
 export class NewMessagesError extends Error {
   readonly code: NewMessagesErrorCode
   readonly failure?: ReadFailure
-  constructor(code: NewMessagesErrorCode, message: string, failure?: ReadFailure) {
+  readonly meta?: ReadMeta
+  constructor(code: NewMessagesErrorCode, message: string, failure?: ReadFailure, meta?: ReadMeta) {
     super(message)
     this.name = 'NewMessagesError'
     this.code = code
     this.failure = failure
+    this.meta = meta
   }
 }
 
@@ -154,19 +166,22 @@ async function readMessages(
   svc: NewMessagesReader,
   talker: string,
   since: number,
-): Promise<{ messages: Message[]; failure?: ReadFailure }> {
+): Promise<{ messages: Message[]; failure?: ReadFailure; shards?: ShardReport; truncatedEarly?: boolean; detailed: boolean }> {
   try {
     if (typeof svc.getMessagesInRangeDetailed === 'function') {
       const detailed = await svc.getMessagesInRangeDetailed(talker, 0, since, undefined)
       return {
         messages: Array.isArray(detailed?.messages) ? detailed.messages : [],
         ...(detailed?.failure ? { failure: detailed.failure } : {}),
+        ...(detailed?.shards ? { shards: detailed.shards } : {}),
+        ...(detailed?.truncatedEarly === true ? { truncatedEarly: true } : {}),
+        detailed: true,
       }
     }
     const messages = await svc.getMessagesInRange(talker, 0, since, undefined)
-    return { messages: Array.isArray(messages) ? messages : [] }
+    return { messages: Array.isArray(messages) ? messages : [], detailed: false }
   } catch (error) {
-    return { messages: [], failure: classifyReadError(errorText(error)) }
+    return { messages: [], failure: classifyReadError(errorText(error)), detailed: true }
   }
 }
 
@@ -230,6 +245,14 @@ export async function collectNewMessages(
   let sessionsScanned = 0
   let sessionsMatched = 0
   let sessionsLimitReached = false
+  const shardReports: Array<ShardReport | undefined> = []
+  let reads = 0
+  let truncatedEarly = false
+  const noteRead = (body: { shards?: ShardReport; truncatedEarly?: boolean }): void => {
+    reads += 1
+    shardReports.push(body.shards)
+    if (body.truncatedEarly === true) truncatedEarly = true
+  }
 
   if (options.talker) {
     const talker = options.talker
@@ -248,6 +271,7 @@ export async function collectNewMessages(
     }
     sessionsScanned = 1
     sessionsMatched = 1
+    noteRead(body)
     for (const message of body.messages) collected.push({ session: session || { username: talker } as ChatSession, talker, message })
   } else {
     let list: ChatSession[]
@@ -282,8 +306,26 @@ export async function collectNewMessages(
           body.failure,
         )
       }
+      noteRead(body)
       for (const message of body.messages) collected.push({ session, talker: session.username, message })
     }
+  }
+
+  // 已知缺片（分片报告失败/打不开）或读取提前截断时，**本轮不交付、不推进游标**：
+  // 交付较新的可读分片再推进游标，会把缺失分片里更早的消息永久跳过。调用方保留原
+  // cursor，待分片恢复后原样重试即可两条各收到一次。
+  // 拿不到分片报告的后端（旧实现/无分片能力）不在这里失败，而是在结果里单独标注。
+  const mergedShards = mergeShardReports(shardReports)
+  const hasShardReport = mergedShards !== undefined
+  const meta = buildReadMeta({ shards: mergedShards, failure: false, truncatedEarly })
+  if (reads > 0 && (truncatedEarly || (hasShardReport && meta.coverage !== 'complete'))) {
+    const why = meta.warnings.length ? meta.warnings.join(', ') : 'RANGE_TRUNCATED_EARLY'
+    throw new NewMessagesError(
+      'READ_INCOMPLETE',
+      `读取覆盖未确认（${why}）：可能缺少分片或读取提前截断；本轮不交付消息、不推进游标，待恢复后从原游标重试`,
+      undefined,
+      meta,
+    )
   }
 
   const seen = new Set<string>()
@@ -336,6 +378,10 @@ export async function collectNewMessages(
     cursor: { since: nextSince, boundary: keptBoundary },
     count: picked.length,
     messages: picked.map(p => formatNewMessageItem(p.session, p.message)),
-    coverage: { sessionsScanned, sessionsMatched, limitReached, sessionsLimitReached },
+    coverage: {
+      sessionsScanned, sessionsMatched, limitReached, sessionsLimitReached,
+      shardReport: hasShardReport ? 'complete' : 'unavailable',
+      warnings: hasShardReport ? [] : ['SHARD_REPORT_UNAVAILABLE'],
+    },
   }
 }

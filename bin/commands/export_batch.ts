@@ -53,7 +53,24 @@ program
     if (opts.batch) {
       targets = String(opts.batch).split(',').map((x: string) => x.trim()).filter(Boolean)
     } else if (opts.all) {
-      const sessions = await chatService.listSessions(undefined, maxSessions)
+      // 用详细读取：`listSessions` 在库连不上/查询失败时返回 []，会把"读取失败"伪装成
+      // "确实没有会话"并成功退出。详细读取把 failure 带出来，失败必须非零退出。
+      const detailed = await chatService.listSessionsDetailed(undefined, maxSessions)
+      if (detailed.failure) {
+        const msg = `读取会话列表失败：${detailed.failure.message}`
+        if (opts.json) {
+          console.log(JSON.stringify({
+            success: false, code: 'READ_FAILED', error: msg,
+            ...(detailed.failure.next ? { next: detailed.failure.next } : {}),
+          }))
+        } else {
+          console.log(chalk.red(`✗ ${msg}`))
+          if (detailed.failure.next) console.log(chalk.gray(`  下一步：${detailed.failure.next}`))
+        }
+        process.exit(1)
+      }
+      // 详细读取不替调用方截断；`--max` 的语义仍在这里保留。
+      const sessions = (detailed.sessions || []).slice(0, maxSessions)
       targets = sessions.map((x) => x.username).filter(Boolean)
     } else {
       const msg = '要给 --batch <序号/wxid/昵称>，或者 --all'
@@ -72,7 +89,7 @@ program
     try {
       const range = resolveExportDateRange({
         date: opts.date, from: opts.from, to: opts.to,
-        preserveDateForRichHtml: format === 'html',
+        preserveDateForRichHtml: format === 'html' || format === 'md',
       })
       from = range.from
       to = range.to

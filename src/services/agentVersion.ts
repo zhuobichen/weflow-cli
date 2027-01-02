@@ -14,7 +14,7 @@
  * 单一真相源：`capabilities --json` 从这里读，用户与脚本都能查询当前安装的版本。
  */
 export const AGENT_VERSION = {
-  version: '1.6.1',
-  released: '2027-01-01',
-  note: '专题预览标注 UTC+08:00 和展示上限，保留未读时不推断最近是否有新增。',
+  version: '1.6.2',
+  released: '2027-01-02',
+  note: '可靠性修复：专题同题不同链接文章分别收录、待办兼容 created_at、show --new 序号与 dismiss 一致；MCP 新消息缺片/提前截断不再交付并保留游标提示重试。',
 } as const

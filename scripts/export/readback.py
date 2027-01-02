@@ -426,6 +426,17 @@ def readback(path: Path) -> dict:
         return _fail('EMPTY_FILE', '文件大小为 0')
     if size > MAX_REPORT_BYTES:
         return _fail('TOO_LARGE', f'文件超过 {MAX_REPORT_BYTES // (1024 * 1024)}MB，拒绝整体读入')
+    if path.name.endswith('.weflow-export-owners.json'):
+        # 同名会话冲突时写的内部归属记录（文件名前缀 → 会话短标识），不是消息导出产物。
+        # 隐藏文件本不该被当主文件回读；真被点名时也如实说明，而不是报「不支持/坏 JSON」。
+        try:
+            owners = json.loads(path.read_text(encoding='utf-8'))
+        except Exception as exc:
+            return _fail('BAD_JSON', f'归属记录不是合法 JSON：{exc}')
+        if not isinstance(owners, dict):
+            return _fail('BAD_JSON', '归属记录应为对象')
+        return {'ok': True, 'format': 'export-owners', 'schema': 'weflow-export-owners/v1',
+                'count': None, 'entries': len(owners), 'roundtrip': True}
     ext = path.suffix.lower()
     if ext == '.xlsx':
         result = _read_xlsx(path)
