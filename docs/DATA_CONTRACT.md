@@ -55,7 +55,8 @@ This is a best-effort synchronization recipe. It must not treat a timestamp as a
 `weflow-cli export <talker> jsonl` writes `<talker>_messages.jsonl` — one message object per line
 (the same element shape as `raw` JSON — with optional `media`, `mediaKind`, `mediaName` when the
 media manifest exists; `--media` runs the extractor first, `--retry-media` fills missing media
-fields in already-written lines from `<talker>_assets/manifest.json`).
+fields in already-written lines from `<talker>_assets/manifest.json`). `--retry-media` on its own
+only updates existing lines — it never appends fetched messages and never creates a missing file.
 
 Incremental mode keeps a checkpoint at `<output>/.checkpoints/<talker>_messages.jsonl.json`:
 
@@ -78,6 +79,11 @@ Incremental mode keeps a checkpoint at `<output>/.checkpoints/<talker>_messages.
   fetches from `lastCreateTime` and de-duplicates messages on that boundary by `messageIdentity`
   (`syncService.ts`), then appends and atomically rewrites the checkpoint.
 - `--append`: append fetched lines to an existing file without using a checkpoint (no de-dupe; repeating the same range duplicates rows).
+- `--retry-media`: without `--append` / `--incremental` / `--resume` it only fills `media` fields in
+  existing lines (no rows appended, no file created, and a no-op run does not rewrite the file). If
+  a checkpoint exists for this export, the file must still match its sha256 before the rewrite; after
+  a successful rewrite only `fileSha256` is updated (`count` / `boundary` / `lastCreateTime` stay),
+  so `--resume` can continue.
 - `--incremental` / `--resume` refuse `--limit > 0` (the fetch returns newest-first; a limit would skip messages between the checkpoint and the newest page and leave a permanent hole).
 - `--contract` is only meaningful for `json`; `jsonl` always writes raw message objects (CLI rejects `--contract` on jsonl).
 - The checkpoint file name/field carries the talker (usually the wxid); it lives under `<output>/.checkpoints/` — do not share that directory publicly.
@@ -99,6 +105,13 @@ duplicates or holes:
 - Cross-conversation mode scans the latest `--sessions` (default 200) sessions from `listSessions`,
   skips sessions whose `lastTimestamp < since` (assumption: the session table timestamp is current),
   and reports `coverage.sessionsLimitReached` when the session list may be truncated.
+- **Missing shards / early truncation stop the round**: if a detailed read reports an unreadable
+  shard, `truncatedEarly`, or a shard report that is not complete, the call fails
+  (`code: READ_INCOMPLETE`; CLI JSON code `NEW_MESSAGES_INCOMPLETE`, non-zero exit) and delivers
+  **no** messages, so the caller keeps its original cursor and retries after the shard recovers.
+  Backends that cannot report shards at all keep working and are annotated:
+  `coverage.shardReport: "unavailable"` + `coverage.warnings: ["SHARD_REPORT_UNAVAILABLE"]`
+  (a complete report is `coverage.shardReport: "complete"`).
 - The cursor is **mode-specific**: do not reuse a cursor from cross-conversation mode with a
   `contact`-scoped call (boundary identities include the talker).
 - Deduplication uses `messageIdentity` (`serverId`, falling back to `localId+createTime`; the same
@@ -120,7 +133,7 @@ Rules downstream can rely on (the same rules are stated for integrators in
 
 - Keep the existing `export <contact> json` command working.
 - Use `--from` and `--to` for bounded exports when available; dates are interpreted in local time for date-only values.
-- `--date YYYY-MM-DD` applies the same local calendar-day bound to JSON, TXT, HTML, and Excel exports. It cannot be combined with `--from` or `--to`.
+- `--date YYYY-MM-DD` applies the same local calendar-day bound to JSON, TXT, HTML, Markdown, and Excel exports (HTML/Markdown pass the date to the Python exporter). It cannot be combined with `--from` or `--to`.
 - Add `--json` for a machine-readable operation result containing the output path and exported message count; this flag does not change the file format selected by the positional `format` argument.
 - Use `--limit 0` for a complete export. With date filters, a positive limit applies to matching messages after the time range is evaluated.
 - Preserve unknown fields so new media and message metadata can be adopted without breaking consumers.
