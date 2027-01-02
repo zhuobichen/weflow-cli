@@ -233,6 +233,7 @@ export async function startPanelServer(options: PanelServerOptions): Promise<Pan
   const startedAt = new Date().toISOString()
   let inFlight = false
   let remoteInFlight = false
+  let previews = 0
 
   const server: Server = createServer((req, res) => {
     void handle(req, res).catch(() => {
@@ -394,6 +395,30 @@ export async function startPanelServer(options: PanelServerOptions): Promise<Pan
         quickReplies: String(configService.get('quickReplyContacts') || '')
           .split(',').map(item => item.trim()).filter(Boolean).slice(0, 20),
       }))
+      return
+    }
+
+    // 本机专题独立于模型配置与记忆桶。请求不得指定路径、账号、写操作或远程目标。
+    if (url.pathname === '/api/local/topics') {
+      if (req.method !== 'POST') { json(res, 405, { ok: false, code: 'METHOD_NOT_ALLOWED' }); return }
+      if (url.search || req.headers['x-weflow-target'] !== 'local') {
+        json(res, 400, { ok: false, code: 'LOCAL_ONLY' }); return
+      }
+      if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? '')) {
+        json(res, 415, { ok: false, code: 'UNSUPPORTED_MEDIA_TYPE' }); return
+      }
+      const body = await readBody(req)
+      if (!body.ok) { json(res, body.code === 'PAYLOAD_TOO_LARGE' ? 413 : 400, { ok: false, code: body.code }); return }
+      const { topicSelection, topicPreview } = await import('./topicPreview.js')
+      const choice = topicSelection(body.text)
+      if (!choice) { json(res, 400, { ok: false, code: 'INVALID_SELECTION' }); return }
+      if (previews >= 2) { json(res, 429, { ok: false, code: 'BUSY' }); return }
+      previews++
+      try {
+        const result = await topicPreview(choice)
+        json(res, result.ok ? 200 : 503, result)
+      } catch { json(res, 503, { ok: false, code: 'TOPIC_UNAVAILABLE' }) }
+      finally { previews-- }
       return
     }
 

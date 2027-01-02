@@ -600,3 +600,68 @@ test('独立目标仍需凭据、同源和显式选择，只给固定服务提�
     await server.close()
   }
 })
+
+
+test('本机专题：只接受本机显式、精确的预览参数，未授权不触发读取', async () => {
+  const { server, base, token, stub } = await boot()
+  const { setScriptRunner } = await import('../src/services/pythonBridge.js')
+  const headers = { authorization: 'Bearer ' + token, 'x-weflow-target': 'local', 'content-type': 'application/json' }
+  let reads = 0
+  setScriptRunner(async () => { reads++; return { stdout: '', stderr: '', code: 1 } })
+  try {
+    const url = base + '/api/local/topics'
+    const post = (body: unknown, change = {}) =>
+      fetch(url, { method: 'POST', headers: { ...headers, ...change }, body: JSON.stringify(body) })
+    assert.equal((await fetch(url, { headers })).status, 405)
+    assert.equal((await post({}, { authorization: '' })).status, 401)
+    assert.equal((await post({}, { origin: 'https://example.invalid' })).status, 403)
+    assert.equal((await post({}, { 'x-weflow-target': 'remote' })).status, 400)
+    assert.equal((await post({}, { 'content-type': 'text/plain' })).status, 415)
+    for (const body of [[], null, { bucket: 'sample' }, { scan: true }, { id: 'lab' },
+      { id: '--new', unread: true }, { id: 'lab', unread: 'false' }, { id: 'lab', unread: false, path: 'other' }]) {
+      assert.equal((await post(body)).status, 400)
+    }
+    assert.equal(reads, 0)
+    const failed = await post({})
+    assert.equal(failed.status, 503)
+    assert.deepEqual(await failed.json(), { ok: false, code: 'TOPIC_UNAVAILABLE' })
+    assert.equal(reads, 1)
+    assert.equal(stub.calls.length, 0)
+  } finally { setScriptRunner(null); await server.close() }
+})
+
+test('本机专题：普通预览不消费未读，返回字段白名单，模糊命中丢弃', async () => {
+  const { server, base, token, stub } = await boot()
+  const { setScriptRunner } = await import('../src/services/pythonBridge.js')
+  const calls: string[][] = []
+  const row = { id: 'lab', name: '示例专题', talkers: ['PRIVATE'], keywords: ['PRIVATE'], total: 2, newCount: 1 }
+  const topic = { ...row, scanHealth: { chat: 'failed', todo: 'PRIVATE', other: 'PRIVATE' }, items: [
+    { source: 'todo', title: '示例待办', text: 'deadline=D1', why: 'PRIVATE', ref: { id: 'PRIVATE' } },
+    { source: 'chat', read: true, title: '示例群', key: 'PRIVATE', text: 'hello' },
+  ] }
+  setScriptRunner(async (file, args) => {
+    calls.push(args)
+    assert.match(file, /topic_space\.py$/)
+    return { code: 0, stderr: '', stdout: JSON.stringify({ success: true, topics: [row], topic, dir: 'PRIVATE' }) }
+  })
+  try {
+    const post = async (body: unknown) => {
+      const res = await fetch(base + '/api/local/topics', { method: 'POST', headers: {
+        authorization: 'Bearer ' + token, 'x-weflow-target': 'local', 'content-type': 'application/json',
+      }, body: JSON.stringify(body) })
+      assert.match(res.headers.get('cache-control') || '', /no-store/)
+      const d: any = await res.json()
+      assert.doesNotMatch(JSON.stringify(d), /PRIVATE/)
+      return d
+    }
+    assert.equal((await post({})).topics[0].unread, 1)
+    const all = await post({ id: 'lab', unread: false })
+    assert.deepEqual(all.items.map((it: any) => it.read), [false, true])
+    assert.equal(all.health.todo, 'unknown')
+    assert.match(all.items[0].excerpt, /当前状态待核/)
+    assert.equal((await post({ id: 'lab', unread: true })).items.length, 1)
+    assert.equal((await post({ id: 'la', unread: false })).ok, false)
+    assert.deepEqual(calls, [['--json','list'], ['--json','show','lab'], ['--json','show','lab'], ['--json','show','la']])
+    assert.equal(stub.calls.length, 0)
+  } finally { setScriptRunner(null); await server.close() }
+})
