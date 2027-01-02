@@ -111,7 +111,27 @@ test('weflow-cli mcp 子命令真能起 stdio MCP 服务（registry 清单依赖
     assert.match(String(client.getInstructions() || ''), /weflow-cli MCP/)
     const { tools } = await client.listTools()
     assert.ok(tools.length >= 30, `工具太少：${tools.length}`)
+    const proc = spawnSync(process.execPath, [
+      '--import', 'tsx', join(ROOT, 'bin', 'weflow-cli.ts'), 'mcp-config',
+    ], { encoding: 'utf8', timeout: 15_000, env: { ...process.env, FORCE_COLOR: '0' } })
+    assert.equal(proc.status, 0, proc.stderr)
+    const names = Array.from(proc.stdout.matchAll(/^  (wechat\.[a-z0-9_]+)\s/gm), m => m[1])
+    assert.equal(names.length, new Set(names).size, '内置工具不得重复')
+    assert.deepEqual(names.sort(), tools.map(t => t.name).sort())
   } finally {
     await client.close()
+  }
+})
+
+test('mcp-config 输出本包入口，保留源码模式', () => {
+  for (const source of [false, true]) {
+    const proc = spawnSync(process.execPath, [
+      '--import', 'tsx', join(ROOT, 'bin', 'weflow-cli.ts'), 'mcp-config',
+      '--json-result', ...(source ? ['--source'] : []),
+    ], { encoding: 'utf8', timeout: 15_000 })
+    assert.equal(proc.status, 0, proc.stderr)
+    assert.deepEqual(JSON.parse(proc.stdout).mcpServers.weflow, source
+      ? { command: 'npx', args: ['tsx', 'mcp-server/index.ts'], cwd: '${workspaceFolder}' }
+      : { command: 'weflow-cli', args: ['mcp'] })
   }
 })

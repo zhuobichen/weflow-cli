@@ -216,6 +216,10 @@ test('MCP configuration file writes require preview and explicit confirmation', 
     assert.equal(existsSync(output), true)
     assert.equal(written.stdout.includes(output), false)
 
+    assert.deepEqual(JSON.parse(readFileSync(output, 'utf8')), {
+      mcpServers: { weflow: { command: 'weflow-cli', args: ['mcp'] } },
+    })
+
     const obsoletePort = runCli(home, ['mcp-config', '--port', '9000'])
     assert.equal(obsoletePort.status, 1, obsoletePort.stderr || obsoletePort.stdout)
     assert.match(obsoletePort.stderr, /unknown option/)

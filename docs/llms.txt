@@ -10,7 +10,7 @@
 - Check commitments: `weflow-cli promises --days 30 --json`, or `weflow-cli ask "我答应过谁什么" --profile offline --json`. `ask` implements only `promises` / `search_chats` / `stats`; read `success` (command ran), `verdict=unimplemented` + `answer:null` (not implemented; follow `note` / `suggest`), `verdict=answered` + `verified=true` + `citations` (evidence), `verdict=insufficient` (implemented, not enough evidence). Built-in assistant has no same-name `promises`/`leads` tools; use CLI `promises` or the implemented `ask` route. MCP has hand-written `wechat.promises` / `wechat.leads`.
 - Follow a topic: `topic create` → `topic scan` → `topic show`. Creating/scanning update local topic files; `topic show` does not consume unread; only `topic show "…" --new` marks items read. MCP `wechat.get_topic` previews (including `new_only=true`) without consuming; `wechat.topic_scan` writes local files and must be called explicitly.
 - Read vs generate daily: `daily-server` and MCP `wechat.get_daily` read an existing digest; `daily` generates (fetch + optional AI + write); `daily --no-ai` disables AI but may still fetch/write; `daily --dry-run` only previews.
-- Existing host (DSH, etc.): use CLI `--json` or MCP; do not require installing the built-in assistant. Run `weflow-cli mcp-config` first and list tools before reading data.
+- Existing host (DSH, etc.): use CLI `--json` or MCP; do not require installing the built-in assistant. Run `weflow-cli mcp-config --json-result` first and list tools before reading data.
 - Draft vs send: `draft` only produces candidate text; `--pick N --send --yes` actually sends. `--yes` confirms only the current explicit action, never a blanket skip; do not auto-add it.
 - Built-in assistant: `agent` is the terminal entry (shares memory/scenes by bucket; quota and serial queue are per process); `assistant` is the daemon/message-channel carrier; `panel` is the local window; message-channel login (`login-wechat`) is separate from local data readiness and model availability.
 
@@ -24,8 +24,8 @@ Node.js >= 24 (Node 24 LTS; 26 previewed in CI; Node 22 EOL 2027-04-30 and dropp
 
 ## MCP server
 
-- Print client config: `weflow-cli mcp-config` (writes `.mcp.json` only with `--output ... --yes`; preview with `--dry-run`)
-- stdio: `npx -y weflow-mcp` (or `npx -y weflow-cli mcp`)
+- Print client config: `weflow-cli mcp-config --json-result` (writes `.mcp.json` only with `--output ... --yes`; preview with `--dry-run`)
+- stdio: `weflow-cli mcp` from PATH. On older builds, replace stale npx entries manually. The bin alias is not a package identifier.
 - HTTP (opt-in, loopback + token): `weflow-mcp --http --token=<random>`
 - Strict clients (tool names must match `^[a-zA-Z0-9_-]+$`): set `WEFLOW_MCP_TOOL_SEP=_` or pass `--tool-prefix <prefix> --tool-sep <.|_>`
 - Local HTTP API (read-only JSON + SSE, token + loopback): `weflow-cli serve` — see docs/HTTP_API.md

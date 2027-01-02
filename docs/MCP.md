@@ -95,31 +95,27 @@ External article fetching accepts only credential-free HTTPS URLs on the exact `
 
 ## Configure a client
 
-From the project root, generate the baseline configuration:
-
-```powershell
-weflow-cli mcp-config --output .mcp.json --dry-run --json-result
-weflow-cli mcp-config --output .mcp.json --yes
-```
-
-Without `--output`, `weflow-cli mcp-config` remains a read-only command that prints the configuration to stdout.
-
-The generated server starts the `weflow-mcp` binary shipped with the npm package — no `tsx`, no source
-checkout, and no `cwd` required:
+Install `weflow-cli` on the client host and ensure the client can find it on PATH.
+Use `weflow-cli mcp-config --json-result` to print only JSON. For older builds that print an
+`npx` invocation of the similarly named package, replace just the `weflow` launch command and
+arguments with the ones below. The `weflow-mcp` bin alias is not an npm package identifier for this project.
 
 ```json
 {
   "mcpServers": {
     "weflow": {
-      "command": "npx",
-      "args": ["-y", "weflow-mcp"]
+      "command": "weflow-cli",
+      "args": ["mcp"]
     }
   }
 }
 ```
 
-If the CLI is installed globally, `weflow-mcp` can be used directly as `command` instead of `npx`.
-Copy this entry into your MCP client's configuration and restart the client after saving.
+Merge only this entry and restart your client. Preserve existing servers and environment settings.
+VS Code uses `servers` and an explicit `type`. For a GUI without PATH use the absolute Node
+executable and the absolute installed `cli.cjs` path followed by `mcp`.
+`weflow-cli mcp-config --output weflow.example.json --dry-run --json-result` previews a file write.
+Removing `--dry-run` and using `--yes` **replaces** the destination, without merging.
 
 **Do not use `npx -y weflow-cli` as the MCP command**: with no arguments `weflow-cli` starts its
 interactive menu, not the MCP server, so the client will never complete the `initialize` handshake.
@@ -146,8 +142,8 @@ tools as `wechat_*` instead - the tool table, arguments and behavior are unchang
 {
   "mcpServers": {
     "weflow": {
-      "command": "npx",
-      "args": ["-y", "weflow-mcp"],
+      "command": "weflow-cli",
+      "args": ["mcp"],
       "env": { "WEFLOW_MCP_TOOL_SEP": "_" }
     }
   }

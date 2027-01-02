@@ -22,18 +22,16 @@ program
 // ==================== Interactive Menu (no arguments) ====================
 program
   .command('mcp-config')
-  .description('输出 MCP Server 配置，粘贴到 .mcp.json 即可让 AI 操作本工具')
+  .description('输出 MCP Server 配置，默认使用 PATH 中的 weflow-cli mcp')
   .option('-o, --output <file>', '写入文件', '')
   .option('--dry-run', '仅预览文件写入，不修改文件')
   .option('--yes', '确认写入配置文件')
-  .option('--json-result', '写入模式输出 JSON 结果，不返回本地路径')
+  .option('--json-result', '仅输出配置 JSON，写入模式仅返回操作结果')
   .option('--source', '生成源码开发模式配置（npx tsx mcp-server/index.ts）；默认是 npm 安装模式')
   .action(async (opts) => {
     const { writeFileSync } = await import('fs')
-    // 默认走 npm 安装模式：`weflow-mcp` 这个 bin 直接启动编译产物，不需要 devDependency 的
-    // tsx，也不依赖 cwd 指向源码目录——旧配置对 `npm i -g weflow-cli` 的用户根本跑不起来
-    // （`npx -y weflow-cli` 无参数启动的是交互菜单，不是 MCP server）。
-    // `--source` 保留原来的源码开发模式给仓库内开发用。
+    // weflow-mcp 是本包的 bin 别名，同名 npm 包另有其主。仅启动已安装的 CLI，
+    // 缺少 PATH 时明确失败，避免 npx 按同名包解析。--source 仅供源码开发。
     const config = opts.source
       ? {
           mcpServers: {
@@ -47,8 +45,8 @@ program
       : {
           mcpServers: {
             weflow: {
-              command: 'npx',
-              args: ['-y', 'weflow-mcp'],
+              command: 'weflow-cli',
+              args: ['mcp'],
             },
           },
         }
@@ -90,18 +88,11 @@ program
       // 写路径本来就早退发 JSON，所以只有读路径这一处漏）。
       if (opts.jsonResult) return
     }
-    console.log(chalk.cyan('\n可用的 MCP 工具：'))
+    console.log(chalk.cyan('\n内置 MCP 工具（默认名称）：'))
     const STATIC_TOOLS: Array<[string, string]> = [
       ['wechat.search_articles', '搜索知识库文章'],
       ['wechat.get_daily', '获取公众号日报(完整版)'],
-      ['wechat.get_review', '获取 AI 学习日报'],
-      ['wechat.get_stats', '统计概览(知识库+微信数据)'],
-      ['wechat.get_concepts', '概念图谱索引'],
       ['wechat.get_concept', '读取概念 Wiki 页'],
-      ['wechat.format_article', 'Markdown 转公众号排版'],
-      ['wechat.list_themes', '排版主题列表'],
-      ['wechat.fetch_article', '抓取公众号文章'],
-      ['wechat.search_public', '搜索全网公众号文章'],
       ['wechat.export_messages', '按稳定数据契约读取会话消息'],
       ['wechat.read_image', '按会话+消息编号读取单张聊天图片'],
       ['wechat.read_attachment', '按会话+消息编号读取单条附件（图片/语音/文件/视频）'],
@@ -115,7 +106,7 @@ program
     const { MCP_TOOL_DEFS } = await import('../../src/services/assistantTools.js')
     const all = [
       ...STATIC_TOOLS,
-      ...MCP_TOOL_DEFS.filter(t => t.function.name !== 'get_stats')
+      ...MCP_TOOL_DEFS
         .map(t => [`wechat.${t.function.name}`, t.function.description.split(/[。(]/)[0]] as [string, string]),
     ]
     for (const [n, d] of all) {
@@ -125,7 +116,7 @@ program
     if (opts.output) {
       console.log(chalk.gray(`配置已写入 ${opts.output}，重启 AI 编辑器即可生效`))
     } else {
-      console.log(chalk.gray('复制以上 JSON 到你的 .mcp.json 文件即可'))
+      console.log(chalk.gray('请将 weflow 条目合并到客户端配置，保留已有服务器。确保客户端能找到配置中的命令。'))
     }
   })
 }
