@@ -20,6 +20,19 @@ All notable user-facing changes are recorded here. This project follows [Semanti
 
 > 1.29.0 及更早版本见 [docs/archive/CHANGELOG-1.0-1.29.md](docs/archive/CHANGELOG-1.0-1.29.md)。
 
+## 1.41.0
+
+> 验证过的微信：**4.2.1.11**（`WECHAT_VERIFIED`，沿用 1.40.0 基线；本版未新增客户端版本读取验证——新增的是运行时支持范围、导出/同步/专题/MCP 接入与面板首次启动体验）。
+
+- **运行时支持范围（D-296 / D-300）** Node.js 最低支持升到 **24.0.0**（Node 22 上游 EOL 2027-04-30，经负责人指示已于 2027-01-01 提前退出；最后支持 Node 22 的发布为 1.40.2；Node 26 仅 CI 前瞻、非阻塞）；Python 最低 3.11、3.12 为主用/CI/Release 基线、3.13 原生依赖与全量验证（3.10 退出；3.11 保留旧环境 job 对照）。升级与回退见 `docs/UPGRADING.md` 与 `docs/SETUP.md`。
+- **MCP 首次接入（D-305）** `weflow-cli mcp-config` 默认配置改为 `{"command":"weflow-cli","args":["mcp"]}`，不再生成 `npx -y weflow-mcp`（同名 npm 包另有其主，npx 未命中本机 bin 时可能按别的包解析）；`--source` 仍生成源码模式；`--json-result` 只输出配置 JSON/写入结果；写文件仍先 `--dry-run` 再 `--yes`（整体覆盖、不合并，提示保留其他服务器与 env）。旧版配置只需替换 `weflow` 条目的启动字段。内置工具清单去重为 47 行，与实时 `tools/list` 的 47 个唯一工具一致；新增 [五客户端配置](docs/MCP-CLIENTS.md)（Claude Code / Claude Desktop / Codex / Cursor / VS Code）与 [合成验证说明](docs/MCP-VERIFY.md)。README 中英首屏改为“让 AI 整理微信，结果有据可查。”并同步接入区；`package.json`/`server.json` 描述更新；CI `node` job 新增 `node examples/verify-mcp.mjs`（47 个唯一工具、日报缺口提示、未读预览不消费、结构化结果、专题文件不变）。
+- **MCP 协议与结构化结果（D-289–D-292）** MCP SDK v1→v2，stdio 双代（2026-07-28 与 2025-11-25）；`wechat.get_daily` / `wechat.get_topic` 声明 `outputSchema` 并返回 `structuredContent`（`get_daily` 另给 `hasSourceGap`；文本与旧客户端兼容）；本地 HTTP 双代（legacy 旧传输 JSON 响应不变 + modern MCP handler）；`search_knowledge` 的 MCP 语义兜底加 `confirm:true` 门（不传只查本地并说明），`export_messages` 全坏分片返回结构化 `failure`，`search_messages`/`search_articles` 分页与零命中说明补全。
+- **面板：本机专题只读预览（D-303）** 本机模式新增“专题”入口：列表/搜索/全部未读/空与零未读/截断提示/来源与待核提示、草稿保护、仅空草稿时“填入提问框”（只带编号与问题、不复制摘要、不自动提交）。只读接口 `POST /api/local/topics` 仅本机凭据与同源、`X-Weflow-Target: local`、严格参数、字段白名单投影、并发上限 2；不调用模型、不扫描、不消费未读；旧数据缺来源诊断时显示“扫描覆盖未知”、待办显示“当前状态待核”。预览的只读保证不延伸到发送之后。
+- **可靠性审核修复（D-304，Agent 1.6.2）** 失败不再毁掉上次成果：空日期仅显式 HTML 才写空日期页（`--media`/`md` 不覆盖旧网页）；日报笔记/收藏状态文件损坏时原样保留并报错、锁内读改写+原子替换、并发保存不丢更新。导出可用：分页 HTML ZIP 纳入本次全部分页与媒体报告（`ExportResult.files`）；JSONL 单独 `--retry-media` 只补已有行、不追加不新建，有检查点先校验 sha 再同步文件摘要；同名显示名的不同会话导出用输出目录隐藏的 `.weflow-export-owners.json`（仅存前缀→会话短标识哈希，不入 ZIP）在冲突时追加 `<显示名>_<短标识>`，旧无归属文件保守不覆盖；空日期/`md --date`、`export-batch --all` 读取失败 `READ_FAILED` 非零退出（真实空列表仍成功、`--max` 保留）、批量 ZIP 省略 `-o` 从产物目录打包。缺片与读取覆盖：`new-messages`/MCP 已知缺片、提前截断或分片报告不完整时整轮 `NEW_MESSAGES_INCOMPLETE`（服务层 `READ_INCOMPLETE`）不交付、不推进游标并提示重试（无分片报告后端仍交付但标 `coverage.shardReport:"unavailable"`）；`sync verify` 新增 `read-ok`、`recorded-shards-readable`（检查点里曾读到的分片消失/读不出/行数变少 → `success:false` + `coverage:"unverified"`，恢复后通过）；`messages`/`export` 外层 `meta` 覆盖提示与 `sync` 的 `pendingCoverage` 继续生效；`sync`/`verify` 以及证据清单/导入清单改用循环求时间极值（15 万条消息不再因展开参数栈溢出）。专题工具：`show --new` 序号与 `dismiss` 对齐，文章按稳定链接去重并兼容旧标题 key，待办创建时间兼容 `created_at`；`30m` 相对时间可用；`md --date` 单条与批量生效。
+- **导出、回读与下游兼容（D-293 / D-297）** 导出落盘原子写（失败/被占用不覆盖上次成功文件）；新增纯标准库 `scripts/export/readback.py` 回读 json/jsonl/csv/xlsx/txt/md/html，并附两份离线样本（格式读取 / 覆盖缺口）与零依赖独立消费者；缺字段保持未知不猜；升级/回滚回放说明。
+- **数据与阅读器回归（D-294 / D-295 / D-298）** 年报跨年回归：六套版式同口径、空年、时区边界（修收藏分桶时区）、资料缺口与旧 CSS 告警、海报 Canvas 隐私与合成素材规则；本地阅读器/邮件：三种宽度、已读不依赖颜色、打印回退保留、关图与失败占位、减少动画、原文入口；偏好与账号隔离：用户拒绝记忆时 `save_memory`/自动抽取不落盘、记忆切换/清空/授权变更即时生效、多入口同桶一致。
+- **CLI 与 Python 结构治理（D-283–D-285 等）** 命令面可见性分层（14 个低频/探针/维护入口归入 `--help` 的“维护与进阶”，83 个顶层命令零增删）；新增启动基准与 CLI 编译缓存；`generate_html`/`biz_daily`/`semantic_search`/`export_chat_html` 等重型脚本迁入领域子包，原路径保留薄转发壳；MCP 与 SDK/依赖锁同步；年报/导出/读取可靠性修复详见 D-283–D-298。
+
 ## 1.40.2
 
 > 验证过的微信：**4.2.1.11**（`WECHAT_VERIFIED`，沿用 1.40.0 基线；本版只修发布面与嵌入契约，未新增客户端验证）。

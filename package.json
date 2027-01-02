@@ -1,6 +1,6 @@
 {
   "name": "weflow-cli",
-  "version": "1.40.2",
+  "version": "1.41.0",
   "mcpName": "io.github.zhuobichen/weflow-cli",
   "description": "让 AI 整理微信，结果有据可查。用 CLI、MCP 或 Agent Skill 查聊天、整理收藏与朋友圈、读公众号日报、建知识库、生成年度报告。",
   "type": "module",
@@ -119,7 +119,7 @@
     "@modelcontextprotocol/client": "^2.6.0"
   },
   "optionalDependencies": {
-    "weflow-cli-wcdb-win32-x64": "1.40.2",
+    "weflow-cli-wcdb-win32-x64": "1.41.0",
     "lz4": "^0.6.5"
   },
   "devDependencies": {

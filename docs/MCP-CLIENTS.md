@@ -6,7 +6,7 @@
 
 在微信数据所在的可信电脑上运行本地 stdio 服务。若客户端连接 SSH、容器或云工作区，先确认它在哪里启动命令。远端 PATH 和文件系统与本机不同。不要复制数据库、凭据或整份诊断输出到远端。
 
-1. 建议 Node.js 24 LTS 和 Python 3.12。运行 `node -v` 和 `python3 --version`，Windows 可用 `py -3.12 --version`。源码最低 Node 24，已发布的 1.40.2 仍接受 22.13+。
+1. 建议 Node.js 24 LTS 和 Python 3.12。运行 `node -v` 和 `python3 --version`，Windows 可用 `py -3.12 --version`。源码最低 Node 24；1.41.0 起发布的包要求 Node 24，1.40.2 是最后支持 Node 22 的版本。
 2. 安装 `npm install -g weflow-cli` 后检查 `weflow-cli --version`。若只试协议，先看[合成验证](MCP-VERIFY.md)。准备实际读取前先看 `weflow-cli setup --dry-run --json`，确认后再用 `weflow-cli setup` 安装自管虚拟环境依赖。运行 `weflow-cli check --json`，按 `readiness.tasks`、`configuration.initialized` 和 `nextSteps` 判断。检查命令成功不代表读到消息。
 3. 下面只选一个客户端。备份配置，已有 weflow 时仅替换启动项，保留其他服务和需要的 env。`mcp-config --output … --yes` 会覆盖整个文件。旧版若给出以 `weflow-mcp` 为包名的 npx 配置，按下方手动改。`weflow-mcp` 是项目提供的命令别名，同名 npm 包来自另一仓库。`weflow-cli` 不带 `mcp` 会进入菜单。
 
