@@ -68,6 +68,7 @@ const STATIC_FILES: Record<string, string> = {
   '/panel': 'index.html',
   '/panel/': 'index.html',
   '/panel/index.html': 'index.html',
+  '/panel/topic-preview.js': 'topic-preview.js',
   '/panel/renderer.js': 'renderer.js',
   '/panel/harness.png': 'harness.png',
   '/panel/harness-peek0.png': 'harness-peek0.png',

@@ -236,6 +236,8 @@ weflow-cli topic show "专题名称" --new
 
 先用 `weflow-cli panel --dry-run --json` 检查启动影响，确认后运行 `weflow-cli panel --yes` 打开 **weflow-cli harness**。默认查询本机。选「远程」需要另行启动兼容的本机桥接服务，发送时只转发这次提问。两边的草稿和对话分别保留在当前窗口。
 
+在本机模式点输入框下方的「专题」，可以先核对已收录的资料，按未读筛选。预览不调用模型、不重新扫描，也不会标成已读。要继续问，可把带专题编号的问题填进空白输入框，编辑后再发送。
+
 ```bash
 weflow-cli agent --dry-run --json
 weflow-cli agent

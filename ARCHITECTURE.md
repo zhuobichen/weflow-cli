@@ -49,7 +49,7 @@ Node 原生层 src/core/                    Python 工作流 scripts/
 | `src/panel/` | 本机面板的入口：回环 HTTP 服务（`127.0.0.1:8766`，每进程一个随机 token，写 `~/.weflow-cli/assistant_endpoint.json`）、Electron/Edge 启动决策、CLI 侧客户端。 |
 | `scripts/` | 130 个 Python 工作流（约 2.8 万行）：NT 数据读取与解密、知识卡（文章 / 聊天 / 收藏 / 自写笔记）、概念页编译与体检、日报与报告、搜索与 RAG、图谱页面、判断层与评测。 公共件拆到 `scripts/common/`（`formatting.py` / `paths.py` / `io_atomic.py`），`_utils.py` 保留 re-export 兼容层（WP4）；4 个重型脚本实现已迁入领域子包 `scripts/{daily,search,export}/`（`generate_html` / `biz_daily` / `semantic_search` / `export_chat_html`），原路径保留薄转发壳（`runpy` 执行实现、`import` 走 `sys.modules` 别名），`nt_decrypt.py` 因 vendored 拷贝集 ≤10 文件仍留顶层（D-285，layout-v5）。`scripts/bench-startup.py` 是同机启动耗时基准（`--baseline` 可与旧 checkout 交替配对；WP4 验收 / D-284，不进 CI 门槛）。 |
 | `mcp-server/` | 用**两种传输**暴露受控工具：stdio（默认）与 Streamable HTTP（`--http`，回环 `127.0.0.1:8790`，强制 Bearer token，含 DNS-rebinding 防护）。两种传输的工具表相同。 |
-| `test/` | Node 和 Python 回归测试（407 个文件：231 TS / 176 Python），优先使用合成数据。 |
+| `test/` | Node 和 Python 回归测试（408 个文件：232 TS / 176 Python），优先使用合成数据。 |
 | `resources/` | 随主包发布的只读资源：Electron 面板应用与吉祥物素材、`wx_key` 原生 DLL、`js/graph3d`（2D/3D 图谱页面用的库，版本与许可记在同目录 `NOTICE.txt`）。WCDB 原生库已移到可选平台包 `packages/wcdb-win32-x64/`（见 layout-v3）。 |
 
 ## 主要数据流

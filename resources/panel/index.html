@@ -90,6 +90,9 @@
       </div>
       <textarea id="input" rows="2" aria-label="向助手提问" placeholder="问问本机助手…"></textarea>
       <div class="tools">
+        <button id="show-topics" type="button" aria-haspopup="dialog" aria-controls="topic-window" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 3h9v11H3zM3 9h9"/></svg>专题
+        </button>
         <button id="templates" type="button" aria-expanded="false" aria-controls="tray">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 17.5h7M17.5 14v7"/></svg>提问模板
         </button>
@@ -98,6 +101,30 @@
       </div>
     </form>
     <footer id="foot"></footer>
+    <dialog id="topic-window" aria-labelledby="topic-heading">
+      <div class="tp-head">
+        <img src="/panel/harness.png" width="36" height="36" alt="">
+        <strong id="topic-heading">本机专题</strong>
+        <span>预览不改已读 · 不调用模型</span>
+        <button id="tp-close" type="button" aria-label="关闭专题" autofocus>×</button>
+      </div>
+      <div class="tp-grid">
+        <div class="tp-left">
+          <label for="tp-search">我的专题</label>
+          <input id="tp-search" type="search" autocomplete="off" maxlength="96" placeholder="搜索专题名">
+          <div id="tp-list" aria-label="专题列表"></div>
+        </div>
+        <div class="tp-right">
+          <button type="button" id="tp-back">← 全部专题</button>
+          <div id="tp-page" tabindex="-1"></div>
+          <div class="tp-foot" hidden>
+            <div id="tp-note"></div>
+            <button id="tp-draft" type="button">填入提问框</button>
+          </div>
+        </div>
+      </div>
+      <span class="tp-sr" id="tp-say" role="status"></span>
+    </dialog>
     <dialog id="reader" aria-labelledby="read-title">
       <div class="readhead">
         <strong id="read-title">阅读回答</strong>
@@ -129,6 +156,7 @@
     <div id="tail" aria-hidden="true"></div>
   </div>
 
+  <script src="/panel/topic-preview.js"></script>
   <script src="/panel/renderer.js"></script>
 </body>
 </html>

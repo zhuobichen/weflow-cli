@@ -237,6 +237,8 @@ Existing agents can use the CLI or MCP directly. The built-in assistant has **43
 
 Preview startup with `weflow-cli panel --dry-run --json`. When ready, open **weflow-cli harness** with `weflow-cli panel --yes`. It starts in local mode. Remote mode requires a separately running compatible bridge on this computer. Only the submitted question is forwarded. Drafts and transcripts stay separate in the current window.
 
+In local mode, choose 专题 (Topics) below the input to review saved material or filter unread items. Previewing uses no model, runs no scan and leaves read status unchanged. You can place a question containing the topic ID in an empty composer and edit it before sending.
+
 ```bash
 weflow-cli agent --dry-run --json
 weflow-cli agent

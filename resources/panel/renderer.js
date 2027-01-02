@@ -460,6 +460,13 @@ function lockTarget() {
     b.title = busy ? '本轮处理完成后可以切换' : ''
   }
 }
+// 专题预览没有发送接口。只允许它把可见草稿交给现有本机输入框。
+const topicView = typeof mountTopicPreview === 'function' ? mountTopicPreview({
+  local: () => target === 'local',
+  prepare: () => { toggleTray(false); closeMemory() },
+  canFill: () => localReady && !input.disabled && !input.value.trim(),
+  fill: text => { if (target === 'local') fillDraft(text, true) },
+}) : null
 function switchTarget(next) {
   if (next === target || localBusy || waiting.length || composing || !['local', 'remote'].includes(next)) return
   const before = contexts[target]
@@ -468,6 +475,7 @@ function switchTarget(next) {
   before.scroll = log.scrollTop
   before.content.append(...log.childNodes)
   target = next
+  topicView?.reset()
   generation++
   checkId++
   const remote = target === 'remote'
@@ -713,6 +721,7 @@ async function refreshStatus() {
       const body = await res.json().catch(() => ({}))
       if (id !== checkId) return
       localReady = false
+      topicView?.reset()
       updateComposer()
       statusEl.dataset.state = 'down'
       statusEl.textContent = explain(body.code, '连接异常')
@@ -723,6 +732,7 @@ async function refreshStatus() {
     const s = await res.json()
     if (id !== checkId) return
     localReady = s.aiConfigured !== false
+    topicView?.status(s.memoryBucket, s.startedAt, localReady)
     statusEl.dataset.state = localReady ? 'ok' : 'down'
     updateComposer()
     quickReplies = Array.isArray(s.quickReplies) ? s.quickReplies.filter(n => typeof n === 'string') : []
@@ -748,7 +758,7 @@ async function refreshStatus() {
     if (!localReady) {
       const warn = document.createElement('div')
       warn.className = 'warn'
-      warn.textContent = '请先为本机助手配置模型。'
+      warn.textContent = topicView ? '可直接预览本机专题，提问需先配置模型。' : '请先为本机助手配置模型。'
       line.remove()
       foot.appendChild(warn)
       statusEl.textContent = '本机模型待配置'
@@ -758,6 +768,7 @@ async function refreshStatus() {
     localReady = false
     updateComposer()
     statusEl.dataset.state = 'down'
+    topicView?.reset()
     statusEl.textContent = '连不上本机入口'
     setBallState('offline')     // 暖色且停住流动：不动的东西才会被注意到
   }
@@ -1162,6 +1173,7 @@ function applyMode(payload) {
       if (payload.peek === 'right') document.body.classList.add('ball-peek-right')
     }
   }
+  if (!anchorOnly && mode === 'ball') topicView?.reset()
   if (!anchorOnly && mode === 'ball' && reader?.open) reader.close()
   if (!anchorOnly) document.body.classList.add(mode === 'chat' ? 'mode-chat' : 'mode-ball')
   if (mode === 'chat') {

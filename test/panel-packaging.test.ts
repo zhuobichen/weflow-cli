@@ -23,7 +23,7 @@ const PANEL = join(ROOT, 'resources', 'panel')
  * "新增了一张图、忘了登记"不会有任何东西红（变异检查实测：从单子里删掉
  * `mascot-happy.png`，整个测试文件照样全绿）。下面那条对账测试补上这个缺口。
  */
-const PANEL_FILES = ['index.html', 'renderer.js', 'panel.css', 'main.cjs', 'preload.cjs',
+const PANEL_FILES = ['index.html', 'renderer.js', 'topic-preview.js', 'panel.css', 'main.cjs', 'preload.cjs',
   'ball-position.cjs', 'tray-menu.cjs', 'quick-menu.cjs',
   'mascot.png', 'mascot-happy.png', 'mascot-thinking.png', 'mascot-sorry.png',
   'mascot-tired.png', 'mascot-base.png', 'mascot-iris.png', 'mascot-peek.png',
